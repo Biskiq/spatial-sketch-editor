@@ -1,7 +1,9 @@
 # G4 · Architectural decision record
 
-**Proposed for final planning acceptance on draft #586.** This is the design for future
-implementation. The [programme](./g4-programme.md) owns sequencing, research coverage and gates.
+**Physical and computational invariants.** The [programme](./g4-programme.md) owns the research
+register and qualification gates. For work after the reviewed checkpoints on #647, the
+[synthesis](./g4-synthesis.md) and [replacement roadmap](./g4-roadmap.md) propose the new design
+and execution sequence for owner review.
 The [adjudications](./g4-adjudications.md) document the code audit, calculations and limitations.
 The [commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) sets the outcome.
 Where older planning text conflicts, use this record. No production change is authorized here.
@@ -14,6 +16,11 @@ then give each contribution one path owner and one presentation owner. Keep a se
 caustic solution. A coarse world product remains useful in motion. A settled pixel can replace the
 whole estimate for its footprint. Seamless relighting, adaptive exchange and view queries consume
 the same field generation.
+
+**Demand and refinement.** [Semantic demand](#semantic-demand-and-independent-refinement)
+orders work on this same measure. A remote mirror can require precise geometry and path evaluation
+while most receivers around it keep coarse light. The [synthesis](./g4-synthesis.md#cp3c25-semantic-demand)
+owns scope and acceptance. The proposal changes no current assignment or qualification rule.
 
 A single fixed RGB texture cannot answer directional or spectral response queries. An unbounded
 photon list cannot meet the Hall budget. Instead specify what a query integrates and bind a
@@ -387,7 +394,11 @@ bounce+1 and `hasSpecular: true`. The scored diffuse branch ending never termina
 independently admitted specular continuation. Multiple incident observations along one
 specular lineage are allowed only with distinct histories and event IDs; re-scoring the same
 event ID is rejected. Proposal weights retain the S-only, full-mixture or
-label-after-direction denominators defined above.
+label-after-direction denominators defined above. Production proposes S only: the reflection of
+a coat always goes on, at its own small share of the power, and roulette spares a path until it
+holds less than 4% of its launch. Picking the reflection by its label gives the same mean, but
+one photon in some 25 then lands with all of the power, which a settled picture shows as a
+bright square.
 
 Throughout this document `T` means an exchange-breaking straight-sheet transmission: it is
 transparent to the class flags, yet D1 `exchange.classify` rejects such inter-patch connections.
@@ -734,6 +745,173 @@ The scene host owns the caustic generation store; main owns only descriptors and
   DEV-only JSON-schema byte counts so descriptor/reference transfers are visible. The transfer
   rule remains: renderers receive fresh transfer buffers, never live engine arrays; resident
   generations are referenced, not copied per tile.
+
+### Semantic demand and independent refinement
+
+**Separate physical participation, achieved accuracy and residency.** Keep the accepted World
+queryable at full optical fidelity. Retain complete coarse illumination and let individual
+supports mature at different rates. Reserve device space for detail by its measured value.
+A distant surface can be a required blocker, a precise specular interface, a contributor to
+diffuse return and a low-priority receiver at the same time. Distance alone answers none of
+those questions. These are derived indices and decisions on the existing optical scene,
+outside F2. Keep the four [partitions](#4-adaptive-conservative-reconstruction) distinct.
+
+#### From a reading to the work it depends on
+
+1. **Address the reading.** Use stable covered chart fragments, D1 patches and fixed WS6
+   objectives. Prioritize visible footprints including disocclusions and surfaces read through
+   reflections or transmission, accepted edits at both positions, and protected lit, dark,
+   seam and peak controls. Also serve off-camera and full-World objectives. Stage and Preview
+   provide device-local requests using Camera-core projections. A route can hint at later demand
+   through already evaluated views. No new navigation graph or camera-dependent World keys.
+2. **Index possible connections before the first hit.** Extend the C1 directory with sparse
+   forward and reverse ranges. Map construction pieces, occurrence, side, material lobes,
+   emitter and medium to covered support and spatial bounds. Link support to reconstruction
+   neighbours, patch overlaps, reciprocal rows, source strata, C2 path prefixes and consumers.
+   Use stable handles across reordering. Keep spatial work areas independent of Rooms.
+   Group sources and casters by bounds so a query can visit promising groups first.
+   Keep the rest in the search or general sampler. Avoid a dense source × caster × page
+   table and a scan of every retained edge on each request.
+3. **Meet forward and reverse searches.** From emitters and redirecting surfaces propagate
+   possible positions and directions. From receivers search back through apertures, exchange
+   rows and optical interfaces. Intersect constraints on the **same ray** over each straight
+   span, then apply the actual scattering law at the next event. Reuse C2's clipping and
+   competing densities. Record the source, ordered faces, side, medium, wavelength regime,
+   support, proof or uncertainty, and affected input ranges. A hit list alone misses paths
+   born on an edit. Retain failed tests, empty spans and conservative bundle envelopes too.
+4. **Cover paths the index misses.** Evaluated Layout [Openings](../../../apps/editor/src/lib/render/layout-apertures.ts),
+   Space boundaries, repeated Forms and [D3](./transport.md#d3--portal-sampling-and-correlated-differences)
+   histograms seed candidates. An Opening may be occupied by glass or blocked. Virtual edges,
+   open stairs, exterior routes, missing or tilted aperture metadata, imported meshes and gaps
+   can bypass those candidates. Query V1 against all accepted geometry. Cull only the precise
+   family whose emptiness is proved, including tolerances. A blocked direct segment says
+   nothing about a redirected path. Unknowns retain full support and explicit uncertainty.
+
+**Dispatch by consequence.** Within I1 reserve first-valid work, existing fairness and a positive
+remote share with ageing. Then rank whole eligible tasks by estimated reduction in the largest
+demanded error relative to its own target per incremental service time, subject to I2 admission.
+Handle zero targets as explicit obligations without division. Use spare measured headroom to
+admit additional ready batches and detail, backing off on frame, queue or memory pressure.
+Use current geometry, independent pilots, measured costs and conservative bounds. Include
+discovery, dependent closure, uploads and presentation. Protect dark endpoints, small bright
+sources and unexplored strata even when expected benefit is tiny. Break ties by stable ID,
+coalesce repeated demands and use hysteresis under pressure. Batch ready tasks by locality
+within those constraints. An importance score can change order. It cannot establish zero,
+change an estimator or certify a result.
+
+#### Hierarchical diffuse exchange
+
+Keep the [D1 equations](#retained-scalar-solution) for ordinary and Q return on their respective
+operators. U stays explicit. Start with the current physical patch scale. Represent broad light
+by covered area averages and exact accumulated extensive inputs, preserving each sharp local
+term. For a region keep its internal rows, incoming and outgoing cross-region links, loss and
+per-source right sides. A boundary consists of **every exchange link crossing the partition**,
+including exterior links. Aggregate patch areas and directed blocks from actual links.
+Preserve reciprocal exchange areas before albedo, escape, attenuation and internal feedback.
+An Opening has no emitted power. Averaging portal colours and injecting them again would lose
+angular correlation and duplicate paths.
+
+Reuse proved independent components verbatim. Inside a connected component, first try sparse
+updates from the previous solution and propagate changes in both directions as required by
+pairing, balance and return. Reuse unchanged row certificates only if all their inputs, including
+incoming values or enclosing intervals, still match. Renew affected bounds through reverse
+links and reduce them over the **whole** operator. A change to balance can reach the whole
+component. Keep the conventional solve available. [D2](./transport.md#d2--architectural-multigrid-as-a-guarded-acceleration)
+can propose a correction via area-weighted restriction and constant prolongation on verified
+links. Test it on the original rows. A new physical patch split still needs new observations,
+balance and operator generation. No coarse correction can restore a missing ray.
+
+**When can local detail advance alone?** Compare the actual projected right sides after
+reconstruction, including every affected overlap and halo. With the same K, masks, basis and
+identical `P(ρE_c)` for every required source, lane and replicate, the certified Q solution
+still applies. Replace the sharper local term and refresh affected suffixes. For example, on
+one uniform patch with ρ = ½, changing equal-area half densities from (1,1) to (2,0) preserves
+the reflected mean ½. Across two patches it changes their right sides from (½,½) to (1,0).
+Even within one footprint, reflectances (¼,¾) change the reflected mean from ½ to ¼.
+Preserving total incident power alone fails both controls. Propagate a changed right side
+before promotion. Check ordinary and directional consumers independently.
+
+**When is remote detail immaterial?** For one frozen nonnegative K with the existing contraction
+proof and candidate x, enclose the absolute defect of the intended system componentwise.
+
+```text
+d ≥ |b + Kx − x|                         include numerical and input allowances
+u ≥ 0,   u ≥ d + K u                     checked with outward rounding
+|B − x| ≤ u,   |cᵀ(B − x)| ≤ |c|ᵀu       for a fixed linear reading cᵀB
+```
+
+The inverse of `I − K` is the nonnegative sum of powers of K. Apply it to the defect bounds.
+With approximate inputs include `|Δb| + |ΔK| |x|` in d and enclose the action of the true K
+on u as well. Use the existing weighted bound to start. A candidate regional test uses
+positive weights w and blocks I,J. Bound `D_I ≥ max(i∈I) d_i/w_i` and
+`H_IJ ≥ max(i∈I) Σ(j∈J) K_ij w_j/w_i`. Then `v ≥ D + H v`, `v ≥ 0` gives
+`u_i = w_i v_I` by substitution. This covers the worst member of each block.
+The separate maxima can be too loose even for a contracting K. Split, tighten per patch or
+run the full solve. Charge construction and refresh of the bounds. A missing block needs a
+valid enclosure or actual evaluation.
+
+For a few readings, `(I − K)ᵀ z = c` gives exact defect sensitivity `zᵀ(b + Kx − x)`.
+Include area in c for integrated quantities. For density inner products use the
+[weighted adjoint](./g4-synthesis.md#connection-to-a-house-of-impressions). Approximate reverse
+weights rank work only. Prefer the existing forward responses for many readings and few sources.
+Neither approach relaxes global or local D1 tolerances. A solve certificate covers its discrete
+inputs. Keep separate allowances for geometry, transport support, discretization, sampling,
+projection and nonlinear outputs under [WS6](./ws6-statistics.md). A coarse residual cannot
+certify finer physics, an unseen focus or a clipped pixel.
+
+**Counterexample to a fixed radius.** Take 100 equal-area patches in a chain, zero outside,
+`K(i,i±1) = q/2`, all other entries zero. Set x to zero and b to one on patches 12–100,
+zero elsewhere. The first 11 powers starting at identity contribute nothing at patch 1.
+The tail is at most `q¹¹/(1−q)`, below 0.000977 at q = 0.5 and below 89.54 at q = 0.99.
+Solving `B_i = b_i + q(B_{i−1}+B_{i+1})/2` by rational tridiagonal elimination gives
+0.0000007484 and 2.7760 respectively at patch 1. Add a unit redirected arrival to b₁ in
+the first case and it becomes 1.0718. This is a discrete algebra check. The length of
+a diffuse chain gives no bound on a specular shortcut or on browser work.
+
+#### Focused transport and publication
+
+**Refine the path and its destination separately.** For a mirror throwing light across several
+galleries, admit the source, mirror law, intervening geometry and receiving footprint at the
+accuracy demanded by that path. Retain the coarse light of unrelated receivers beside the
+mirror. Unfold a delta reflector where justified. For polished GGX the ideal image guides
+discovery only. Resolve rough tails, mixed events, dispersion, sides, folds and alternative
+orders through the [C2 partition](./g4-synthesis.md#one-estimator). Keep eye reflections,
+focused first arrivals, ordinary light and returned light under their existing owners.
+An aimed task may score outside the requested page. Route every such score normally.
+
+**Use one committed draw set.** Freeze the World design, physical objectives, independent pilot
+choices, proposal laws, R8 counts and balanced milestones independently of the view and
+estimation draws. Reorder eligible tasks within that design. Never let the fastest-finishing
+roots, a bright estimate or the current viewport select the published sample population.
+Advance the committed root population only at frozen balanced milestones. Within a milestone
+refine different supports at fixed counts. When counts advance, update *all* affected supports,
+even zero-hit pages whose normalization changed. Preserve overlapping guide
+densities and the general floor. Replay changed densities or use the predeclared compatible
+mixture blocks. A change to the enclosing sky aperture, D3 proposal or source-wide count can
+invalidate distant work even if no new ray hit it.
+
+**Track readiness per support and term in the same directory.** Bind physical input and operator
+versions, committed ranges, parent or replacement coverage, achieved scale, error evidence,
+unresolved reasons and dependencies. Track residency and reader leases separately. Keep the
+first complete balanced coarse generation over all required sources and supports. Before it
+exists use the current valid fallback. After it, promote disjoint refinements independently
+only with their complete dependency closure. Rebin or replay history, replace the parent once,
+close seam and reconstruction neighbours, update restrictions, certify global returns and
+atomically bind matching ordinary, Q/U, suffix masks and coverage. Coalesce promotions so view
+tiles finish. Promote coupled changes together or retain the last compatible generation.
+A new directory may reference immutable unchanged pages. Never splice stale results, expose
+partial iterates or infer physical zero from absence.
+
+Motion and rest may reorder already authorized work and page in existing results. They create
+no World draws, exchange, new design or physical invalidation. An evicted result without a
+compatible finer read reveals its valid parent. Regeneration requiring transport belongs to
+the World job, never a camera miss. Under pressure reduce optional residency and concurrency
+first. A cheaper calibrated design requires an explicit labelled boundary. If even the complete
+base cannot fit, report the shortfall and withhold safely. At rest drain the full frozen plan.
+Distinguish refining coverage, terminal `limited` and withheld terms. Local readiness never
+advances the World completion marker or confers qualification.
+
+### Change classes
 
 Each change class yields one explicit decision per artifact: **reuse-unconditional**,
 **reuse-conditional** (only with a verified `DependencyProof` matching change, artifact,

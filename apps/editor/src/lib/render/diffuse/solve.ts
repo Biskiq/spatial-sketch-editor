@@ -35,14 +35,18 @@ export type Solution = {
 	 * coefficient or solution value. `unsupported-lossless`: see `losslessWithheld`.
 	 */
 	status: 'converged' | 'unconverged' | 'unbounded' | 'invalid' | 'unsupported-lossless';
+	/** False when the sweeps ran out before dim patches were as settled as bright ones. */
+	settledLocally: boolean;
 	/** Per patch: 1 when a lossless component with a source withholds it. */
 	withheld: Uint8Array;
+	/** Set where the links are on the device and it solved there. */
+	device?: true;
 	/** D2 accelerator diagnostics; null when the conventional sweep is the whole solve. */
 	multigrid: MultigridStats | null;
 	milliseconds: number;
 };
 
-const LOSSLESS = 1 - 1e-12;
+export const LOSSLESS = 1 - 1e-12;
 
 /** `F x` on the frozen reciprocal operator. */
 export function exchangeMultiply(op: Operator, x: Float64Array, out: Float64Array) {
@@ -171,6 +175,22 @@ export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Arra
 	return q;
 }
 
+/** The most that entries which are off by `op.off` may add to `diag(rho) F x`; `null` where none is. */
+function strayOf(op: Operator, rho: Float64Array, x: Float64Array): Float64Array | null {
+	const { off } = op;
+	if (!off) return null;
+	const size = x.map(Math.abs);
+	const [own, theirs] = [new Float64Array(x.length), new Float64Array(x.length)];
+	exchangeMultiply(op, size, own);
+	exchangeMultiply(
+		op,
+		size.map((v, k) => v * off[k]!),
+		theirs,
+	);
+	// A share so small that what its exponential is over it is far less than a hundredth.
+	return own.map((v, k) => 1.01 * rho[k]! * (off[k]! * v + theirs[k]!));
+}
+
 const WEIGHT_TERMS = 64;
 
 type Weights = { readonly w: Float64Array; readonly q: number };
@@ -227,6 +247,69 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 	return drainSteps(weightSteps(op, rho, withheld));
 }
 
+/** Light below this share of the brightest patch is too little to solve for on its own. */
+export const LOCAL_FLOOR = 1e-6;
+
+/**
+ * Propagates residual + packed operator perturbation into a patch-by-patch solution error bound
+ * via supersolution tightening `e_{t+1} = min(e_t, d + K e_t + stray(e_t))` starting from the
+ * valid global weighted-norm supersolution `w * max(d/w) / (1 - qUsed)`.
+ * Returns true only when every patch-channel's certified solution error is within local tolerance.
+ */
+function certifiedLocally(
+	op: Operator,
+	rho: Float64Array,
+	withheld: Uint8Array,
+	r: Float64Array,
+	stray: Float64Array | null,
+	w: Float64Array,
+	qUsed: number,
+	x: Float64Array,
+	tolerance: number,
+): boolean {
+	if (!(qUsed < 1) || !Number.isFinite(qUsed)) return false;
+	const len = r.length;
+	let peak = 0;
+	for (let k = 0; k < len; k++) peak = Math.max(peak, Math.abs(x[k]!));
+	const floor = LOCAL_FLOOR * peak;
+	const d = new Float64Array(len);
+	let weighted = 0;
+	for (let k = 0; k < len; k++) {
+		const dk = Math.abs(r[k]!) + (stray?.[k] ?? 0);
+		d[k] = dk;
+		weighted = Math.max(weighted, dk / w[k]!);
+	}
+	const scale = weighted / (1 - qUsed);
+	if (!Number.isFinite(scale)) return false;
+	const far = new Float64Array(len);
+	for (let k = 0; k < len; k++) far[k] = w[k]! * scale;
+	const ok = () => {
+		for (let k = 0; k < len; k++) {
+			if (withheld[(k / 3) | 0]) continue;
+			if (!(far[k]! <= tolerance * Math.max(Math.abs(x[k]!), floor))) return false;
+		}
+		return true;
+	};
+	if (ok()) return true;
+	const kFar = new Float64Array(len);
+	for (let step = 0; step < 12; step++) {
+		exchangeMultiply(op, far, kFar);
+		const farStray = strayOf(op, rho, far);
+		let moved = false;
+		for (let k = 0; k < len; k++) {
+			const i = (k / 3) | 0;
+			const next = withheld[i] ? 0 : d[k]! + rho[k]! * kFar[k]! + (farStray?.[k] ?? 0);
+			if (next < far[k]!) {
+				far[k] = next;
+				moved = true;
+			}
+		}
+		if (ok()) return true;
+		if (!moved) break;
+	}
+	return ok();
+}
+
 export function solve(
 	op: Operator,
 	rho: Float64Array,
@@ -240,11 +323,13 @@ export function solve(
 	accelerator?: Accelerator,
 	/** Already-reflected Q-only caustic first response, added to the ordinary RHS. */
 	causticRhs?: Float64Array | null,
+	/** What patches reflect of `h0`, when they pass bounced light on by another share. */
+	of: Float64Array = rho,
 ): Solution {
 	const start = performance.now();
 	const n = op.n;
 	const b = new Float64Array(3 * n);
-	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	for (let k = 0; k < b.length; k++) b[k] = of[k]! * h0[k]!;
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
@@ -263,12 +348,15 @@ export function solve(
 	};
 	let norm = residual(op, rho, b, x, r);
 	let sweeps = 0;
-	const bound = () => {
-		if (!(q < 1)) return Infinity;
+	const bound = (stray: Float64Array | null = null, by = q) => {
+		if (!(by < 1)) return Infinity;
 		let weighted = 0;
-		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
-		return (peakWeight * weighted) / (1 - q);
+		for (let k = 0; k < r.length; k++)
+			weighted = Math.max(weighted, (Math.abs(r[k]!) + (stray?.[k] ?? 0)) / w[k]!);
+		return (peakWeight * weighted) / (1 - by);
 	};
+	/** Entries that are off take a part of the tolerance, so the residual may have half of it. */
+	const aim = () => (op.off ? 0.5 : 1) * target();
 	if (solver === 'cg') {
 		sweeps = drainSteps(conjugateSteps(op, rho, b, x, withheld, maxSweeps));
 		norm = residual(op, rho, b, x, r);
@@ -289,7 +377,11 @@ export function solve(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while (bound() > target() && sweeps < maxSweeps) {
+	while (
+		(bound() > aim() ||
+			!certifiedLocally(op, rho, withheld, r, null, w, q, x, (op.off ? 0.5 : 1) * tolerance)) &&
+		sweeps < maxSweeps
+	) {
 		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;
@@ -303,7 +395,10 @@ export function solve(
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
-	const finalBound = bound();
+	const slack = strayOf(op, rho, w);
+	const qUsed = slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q;
+	const stray = strayOf(op, rho, x);
+	const finalBound = bound(stray, qUsed);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&
@@ -316,7 +411,7 @@ export function solve(
 		x,
 		residual: norm,
 		bound: finalBound,
-		q,
+		q: qUsed,
 		sweeps,
 		multigrid: mg ? mg.stats : null,
 		status: !finite
@@ -328,6 +423,7 @@ export function solve(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
+		settledLocally: certifiedLocally(op, rho, withheld, r, stray, w, qUsed, x, tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};
@@ -359,11 +455,12 @@ export async function solveCooperative(
 	checkpoint: () => Promise<void>,
 	accelerator?: Accelerator,
 	causticRhs?: Float64Array | null,
+	of: Float64Array = rho,
 ): Promise<Solution> {
 	const start = performance.now();
 	const n = op.n;
 	const b = new Float64Array(3 * n);
-	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	for (let k = 0; k < b.length; k++) b[k] = of[k]! * h0[k]!;
 	if (causticRhs) for (let k = 0; k < b.length; k++) b[k] = b[k]! + causticRhs[k]!;
 	const withheld = losslessWithheld(op, rho, b);
 	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
@@ -383,12 +480,15 @@ export async function solveCooperative(
 	};
 	let norm = residual(op, rho, b, x, r);
 	let sweeps = 0;
-	const bound = () => {
-		if (!(q < 1)) return Infinity;
+	const bound = (stray: Float64Array | null = null, by = q) => {
+		if (!(by < 1)) return Infinity;
 		let weighted = 0;
-		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
-		return (peakWeight * weighted) / (1 - q);
+		for (let k = 0; k < r.length; k++)
+			weighted = Math.max(weighted, (Math.abs(r[k]!) + (stray?.[k] ?? 0)) / w[k]!);
+		return (peakWeight * weighted) / (1 - by);
 	};
+	/** Entries that are off take a part of the tolerance, so the residual may have half of it. */
+	const aim = () => (op.off ? 0.5 : 1) * target();
 	if (options.solver === 'cg') {
 		sweeps = await runWith(conjugateSteps(op, rho, b, x, withheld, options.maxSweeps), checkpoint);
 		norm = residual(op, rho, b, x, r);
@@ -405,7 +505,21 @@ export async function solveCooperative(
 			? new Multigrid(op, rho, b, withheld, active)
 			: null;
 	let fresh = false;
-	while (bound() > target() && sweeps < options.maxSweeps) {
+	while (
+		(bound() > aim() ||
+			!certifiedLocally(
+				op,
+				rho,
+				withheld,
+				r,
+				null,
+				w,
+				q,
+				x,
+				(op.off ? 0.5 : 1) * options.tolerance,
+			)) &&
+		sweeps < options.maxSweeps
+	) {
 		if (mg?.enabled && sweeps + 2 <= options.maxSweeps) {
 			sweeps += mg.cycle(x, r);
 			norm = mg.lastNorm;
@@ -420,7 +534,10 @@ export async function solveCooperative(
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
-	const finalBound = bound();
+	const slack = strayOf(op, rho, w);
+	const qUsed = slack ? slack.reduce((most, v, k) => Math.max(most, q + v / w[k]!), q) : q;
+	const stray = strayOf(op, rho, x);
+	const finalBound = bound(stray, qUsed);
 	const finite =
 		allFinite(x) &&
 		allFinite(b) &&
@@ -433,7 +550,7 @@ export async function solveCooperative(
 		x,
 		residual: norm,
 		bound: finalBound,
-		q,
+		q: qUsed,
 		sweeps,
 		multigrid: mg ? mg.stats : null,
 		status: !finite
@@ -445,6 +562,7 @@ export async function solveCooperative(
 					: Number.isFinite(finalBound)
 						? 'unconverged'
 						: 'unbounded',
+		settledLocally: certifiedLocally(op, rho, withheld, r, stray, w, qUsed, x, options.tolerance),
 		withheld,
 		milliseconds: performance.now() - start,
 	};

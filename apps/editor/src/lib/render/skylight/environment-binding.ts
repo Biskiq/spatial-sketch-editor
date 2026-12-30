@@ -15,7 +15,7 @@
 import type { Node as Tsl } from 'three/webgpu';
 import type { SkylightRole } from '../resources/material-descriptor';
 import { MeshLambertMaterial, MeshStandardMaterial, type Material } from 'three';
-import { diffuseColor, diffuseContribution, uniform } from 'three/tsl';
+import { diffuseColor, diffuseContribution, float, metalness, step, uniform } from 'three/tsl';
 import {
 	LightingNode,
 	MeshLambertNodeMaterial,
@@ -52,8 +52,10 @@ class SpatialEnvironmentNode extends LightingNode {
 		private readonly capture = false,
 		/** WS2 navigation term: raw local incident Q irradiance (direct response once). */
 		private readonly caustic: Node | null = null,
-		/** WS2 navigation term: already-reflected patch return radiance. */
+		/** WS2 navigation term: irradiance that comes back from surfaces caustics lit. */
 		private readonly causticReturn: Node | null = null,
+		/** Whether it is a surface of the World, and not the open ground around it. */
+		private readonly interior = false,
 	) {
 		super();
 	}
@@ -62,6 +64,9 @@ class SpatialEnvironmentNode extends LightingNode {
 		const context = builder.context as {
 			iblIrradiance: Node;
 			irradiance: Node;
+			radiance: Node;
+			/** How much of its reflection a surface has from a picture of its Room, if it reads one. */
+			localReflectionShare?: Tsl<'float'>;
 			reflectedLight: { directDiffuse: Node; indirectDiffuse: Node };
 		};
 		if (this.capture) {
@@ -73,11 +78,30 @@ class SpatialEnvironmentNode extends LightingNode {
 			return null;
 		}
 		if (this.prior?.isLightingNode === true) this.prior.setup(builder);
+		// What comes back from surfaces that caustics lit is bounced light like any other.
+		const irradiance =
+			this.causticReturn === null ? this.irradiance : this.irradiance.add(this.causticReturn);
 		if (this.physical) {
 			const target = context.iblIrradiance;
-			target.assign(target.mul(this.geographic.oneMinus()).add(this.irradiance));
+			target.assign(target.mul(this.geographic.oneMinus()).add(irradiance));
+			if (this.interior) {
+				// Three takes from the diffuse light what the surface reflects, also where it is given
+				// nothing to reflect: rough paint, wood and plaster, which read no picture of the Room.
+				// Such a lobe is so wide that it reflects about the mean of all that arrives. Under any
+				// other sky than the geographic one the environment map is what they reflect.
+				const rest = float(1).sub(context.localReflectionShare ?? 0);
+				const dielectric = step(metalness, 0.5);
+				context.radiance.addAssign(
+					irradiance.mul(
+						rest
+							.mul(dielectric)
+							.mul(this.geographic)
+							.mul(1 / Math.PI),
+					),
+				);
+			}
 		} else {
-			context.irradiance.addAssign(this.irradiance);
+			context.irradiance.addAssign(irradiance);
 		}
 		if (this.correction !== null || this.caustic !== null) {
 			// Direct-response channel: `ρ_d/π`, the same Lambert diffuse response as
@@ -91,10 +115,6 @@ class SpatialEnvironmentNode extends LightingNode {
 				context.reflectedLight.directDiffuse.addAssign(this.correction.mul(brdf));
 			if (this.caustic !== null)
 				context.reflectedLight.directDiffuse.addAssign(this.caustic.mul(brdf));
-		}
-		if (this.causticReturn !== null) {
-			// Already-reflected return radiance: no second material multiply.
-			context.reflectedLight.indirectDiffuse.addAssign(this.causticReturn);
 		}
 		return null;
 	}
@@ -139,6 +159,7 @@ export function createMaterialBinding(input: {
 				false,
 				input.caustic?.() ?? null,
 				input.causticReturn?.() ?? null,
+				true,
 			) as never;
 		material.addEventListener('dispose', () => {
 			variants.get(material)?.dispose();

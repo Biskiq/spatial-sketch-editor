@@ -3,9 +3,11 @@
  *
  * Quantities (all linear RGB, per unit area):
  * - `H0` direct, transmitted and unreflected sky irradiance incident on a patch;
- * - `B` reflected diffuse exitance only (emitted exitance is a separate term);
+ * - `B` reflected exitance only (emitted exitance is a separate term);
  * - `H = H0 + F B` total incident irradiance, outgoing Lambert radiance `ρH/π`.
- * The patch system is `(I − diag(ρ)F) B = diag(ρ) H0`.
+ * The patch system is `(I − diag(ρ + γ)F) B = diag(ρ) H0`. Here `γ` is what a dull surface reflects
+ * off its interface (`gloss`). It only passes bounced light on: light that comes to it straight from
+ * a source belongs to G4, which follows it off every interface.
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { Arm } from './hierarchy';
@@ -83,6 +85,7 @@ export type ReflectanceTable = ReadonlyMap<
 		wet?: import('@portfolio/project-model/materials').Wettable;
 		wetRho?: Rgb;
 		rho: Rgb;
+		gloss?: Rgb;
 		labels?: readonly string[];
 	}
 >;

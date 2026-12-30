@@ -38,11 +38,15 @@ import { createRefusedSolidFallback } from '../resources/optical-solid-material'
 import type { D1Settled } from '../skylight/bounce-d1';
 import { participants } from '../skylight/participants';
 import type { OpticalCapacity } from '../optics/capacity';
+import type { SlotRun } from '../optics/gpu-slot';
+import type { ResidentPassLoan, ResidentPassTextures } from '../gpu-view/device';
 import {
 	createCausticPublicationBinding,
 	type CausticBindingStatus,
 	type CausticPresentationConsumer,
 	type CausticStageRequest,
+	type CausticConsumerOutcome,
+	type CausticStageSource,
 } from '../g4/publication-binding';
 import type { CausticAnyPublication, CausticSurface } from '../g4/publication';
 import type { TraceJob, TraceOutcome, TracePass } from './host';
@@ -73,11 +77,20 @@ export type TraceClient = {
 	): Promise<TraceOutcome>;
 	epoch(): Epoch;
 	stats?: () => { install: Install | null };
+	/** The GPU slot of this Canvas, for work that shows the light. */
+	gpuGroup?(work: () => Promise<void>): Promise<SlotRun | null>;
+	/** Lends textures of a view-tile pass that stayed on this device; all of them unless named. */
+	residentPass?(
+		key: string,
+		names?: readonly (keyof ResidentPassTextures)[],
+	): ResidentPassLoan | null;
 };
 
 export type G3StageOptions = {
 	readonly client: TraceClient;
 	readonly scene: () => Scene | null;
+	/** Something is drawn that the traced picture would cover: the drawn view stays, with its light. */
+	readonly drawnOnly?: () => boolean;
 	readonly camera: () => Camera | null;
 	readonly roots: () => readonly Object3D[];
 	readonly settled: () => G3LightInputs | null;
@@ -104,6 +117,7 @@ export type G3StageOptions = {
 		readonly owner?: string;
 		readonly read: () => CausticStageRequest | null;
 		readonly updating?: () => boolean;
+		readonly onOutcome?: CausticStageSource['onOutcome'];
 	};
 	/** Shared with the caustic controller so one shading table serves both. */
 	readonly shadingMemo?: TransportShadingMemo;
@@ -111,6 +125,8 @@ export type G3StageOptions = {
 	readonly denoiser?: DisplayDenoiser;
 	/** WS2 · caustic request observed for this frame (once per frame, before draw). */
 	readonly onCaustic?: (request: CausticStageRequest | null) => void;
+	/** True when an observer (e.g. DEV qualification pass capture) needs full CPU radiance/channel arrays. */
+	readonly wantsReadback?: () => boolean;
 };
 
 export type G3StageStats = {
@@ -128,6 +144,8 @@ export type G3StageStats = {
 	textureBytes: number;
 	/** Epoch of the overlay currently shown, or null. */
 	shownEpoch: string | null;
+	/** DEV: caustic publication of the overlay that was drawn last, '' for ordinary light only. */
+	drawnCaustic: string | null;
 	/** Frames on which a valid overlay was presented. */
 	presentationFrames: number;
 	/** Draws where a stale overlay reached presentation before the fail-closed hide. */
@@ -226,6 +244,7 @@ function initialStageStats(): G3StageStats {
 		last: null,
 		textureBytes: 0,
 		shownEpoch: null,
+		drawnCaustic: null,
 		presentationFrames: 0,
 		wrongEpochPresentations: 0,
 		lastPresentedAt: null,
@@ -242,6 +261,7 @@ function buildTraceJob(
 	shading: TransportShading,
 	interim: boolean,
 	caustic?: CausticAnyPublication['trace'],
+	readback?: boolean,
 ): TraceJob {
 	// DEV-only mounted qualification override: tests may cap the cumulative G3
 	// pass schedule (for a bounded browser Class P run) without changing
@@ -273,6 +293,7 @@ function buildTraceJob(
 		...(interim ? { passes: [1], interim } : passes ? { passes } : {}),
 		...(caustic ? { caustic } : {}),
 		...(byCpu ? { tracer: 'cpu' as const } : {}),
+		...(readback ? { readback: true } : {}),
 	};
 }
 
@@ -287,6 +308,7 @@ export function createG3Stage(options: G3StageOptions) {
 		caustic: string;
 		causticScene: string;
 		interim: boolean;
+		publication: CausticAnyPublication | null;
 	} | null = null;
 	const tile = createTileOverlay(
 		(camera) => shown !== null && camera === options.camera(),
@@ -310,6 +332,29 @@ export function createG3Stage(options: G3StageOptions) {
 		live: boolean;
 	} | null = null;
 	let activeCaustic: CausticAnyPublication | null = null;
+	/** What each publication was made of. */
+	const candidates = new WeakMap<CausticAnyPublication, CausticStageRequest['candidate']>();
+	/** The last outcome told, so that a view at rest tells it once. */
+	let told: { readonly candidate: object; readonly as: string } | null = null;
+	function tell(outcome: CausticConsumerOutcome) {
+		const as = outcome.status === 'drawn' ? `drawn:${outcome.version}` : outcome.reason;
+		if (told?.candidate === outcome.candidate && told.as === as) return;
+		told = { candidate: outcome.candidate, as };
+		options.caustic?.onOutcome?.(outcome);
+	}
+	/** The renderer is about to draw the tile that `shown` tells of. */
+	function drew(): true {
+		const publication = shown?.publication;
+		const candidate = publication && candidates.get(publication);
+		if (candidate)
+			tell({
+				status: 'drawn',
+				candidate,
+				version: publication.version,
+				labels: publication.labels ?? [],
+			});
+		return true;
+	}
 	/** Whether the view is to get a quick picture as soon as it has come to rest. */
 	let awaitsPicture = false;
 	/** The scene that the caustic light was solved for. */
@@ -335,6 +380,7 @@ export function createG3Stage(options: G3StageOptions) {
 		overlay.visible = false;
 		stats.shown = false;
 		stats.shownEpoch = null;
+		stats.drawnCaustic = null;
 		options.invalidate();
 	}
 
@@ -347,7 +393,9 @@ export function createG3Stage(options: G3StageOptions) {
 	function observeDraw(draw: TileOverlayDraw): boolean {
 		if (disposed || draw.camera !== options.camera()) return false;
 		if (epochProbe === null) {
-			return draw.visible && shown !== null && sameEpoch(shown.epoch, options.client.epoch());
+			return (
+				draw.visible && shown !== null && sameEpoch(shown.epoch, options.client.epoch()) && drew()
+			);
 		}
 		const current = epochKey(options.client.epoch());
 		const boundEpoch = injectedStaleEpoch ?? draw.boundEpoch;
@@ -365,6 +413,7 @@ export function createG3Stage(options: G3StageOptions) {
 		stats.presentationFrames = probe.presentedFrames;
 		stats.wrongEpochPresentations = probe.wrongEpochFrames;
 		stats.shownEpoch = overlay.visible && shown !== null ? epochKey(shown.epoch) : null;
+		stats.drawnCaustic = overlay.visible && shown !== null ? shown.caustic : null;
 		stats.lastPresentedAt = probe.lastPresentedAt;
 		stats.lastWrongShownEpoch = probe.lastWrongShownEpoch;
 		stats.lastWrongCurrentEpoch = probe.lastWrongCurrentEpoch;
@@ -384,7 +433,8 @@ export function createG3Stage(options: G3StageOptions) {
 			draw.visible &&
 			shown !== null &&
 			sameEpoch(shown.epoch, options.client.epoch()) &&
-			boundEpoch === epochKey(shown.epoch)
+			boundEpoch === epochKey(shown.epoch) &&
+			drew()
 		);
 	}
 
@@ -502,7 +552,16 @@ export function createG3Stage(options: G3StageOptions) {
 		};
 		const current = job;
 		stats.requested++;
-		const traceJob = buildTraceJob(key, settled, camera, size, shading, interim, causticTrace);
+		const traceJob = buildTraceJob(
+			key,
+			settled,
+			camera,
+			size,
+			shading,
+			interim,
+			causticTrace,
+			options.wantsReadback?.() === true,
+		);
 		const accept = (outcome: TraceOutcome, clean: object | null) => {
 			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
 			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
@@ -511,9 +570,20 @@ export function createG3Stage(options: G3StageOptions) {
 			// Only a pass bound to an active caustic publication reserves caustic
 			// overlay bytes; an ordinary fallback tile after invalid/withheld publishes
 			// without a caustic lease.
+			const lent =
+				!clean && outcome.pass.residentKey
+					? (options.client.residentPass?.(outcome.pass.residentKey, ['display']) ?? null)
+					: null;
+			const boundTexture = clean ?? lent?.display ?? null;
+			if (
+				!boundTexture &&
+				outcome.pass.radiance.length < outcome.pass.width * outcome.pass.height * 4
+			)
+				return;
 			if (caustic && activeCaustic) {
-				const expectedGpuBytes = overlayBytes(outcome.pass, clean !== null);
+				const expectedGpuBytes = overlayBytes(outcome.pass, boundTexture !== null);
 				if (!caustic.admitOverlayBytes(expectedGpuBytes)) {
+					lent?.release();
 					tile.clear();
 					overlay.visible = false;
 					shown = null;
@@ -522,7 +592,8 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 			}
-			tile.install(outcome.pass, epochKey(outcome.epoch), clean);
+			tile.install(outcome.pass, epochKey(outcome.epoch), boundTexture, lent?.release ?? null);
+			options.denoiser?.shown(boundTexture);
 			stats.textureBytes = tile.bytes();
 			if (caustic && activeCaustic && !caustic.reportOverlayBytes(tile.bytes())) {
 				tile.clear();
@@ -541,8 +612,9 @@ export function createG3Stage(options: G3StageOptions) {
 				caustic: current.caustic,
 				causticScene: current.causticScene,
 				interim: current.interim,
+				publication: activeCaustic,
 			};
-			overlay.visible = true;
+			tile.show(true);
 			stats.shown = true;
 			stats.shownEpoch = epochKey(outcome.epoch);
 			stats.published++;
@@ -621,6 +693,7 @@ export function createG3Stage(options: G3StageOptions) {
 					return;
 				}
 				attach(scene);
+				if (tile.comes()) options.invalidate();
 				const entries = participants(options.roots());
 				stats.refusedSolids = refusedSolids.sync(options.client.stats?.().install, entries);
 				camera.updateMatrixWorld();
@@ -640,9 +713,25 @@ export function createG3Stage(options: G3StageOptions) {
 					const observed = stats.withheldReason ? null : (options.caustic?.read() ?? null);
 					const requested = settled ? observed : null;
 					causticScene = requested?.identity.sceneRevision ?? '';
-					caustic.publish(requested);
+					const published = caustic.publish(requested);
+					if (requested && published) {
+						if (published.ok) candidates.set(published.publication, requested.candidate);
+						else
+							tell({
+								status: 'refused',
+								candidate: requested.candidate,
+								reason: published.reason,
+								labels: published.labels,
+							});
+					}
 					caustic.observeFrame();
 					navigation = settled ? observed : null;
+				}
+				if (options.drawnOnly?.()) {
+					hide();
+					abort();
+					endedFor = '';
+					return;
 				}
 				const causticVersion = activeCaustic?.version ?? '';
 				const shading = settled ? shadingMemo(entries, settled) : null;

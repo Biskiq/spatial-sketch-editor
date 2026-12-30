@@ -949,7 +949,8 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 					? []
 					: [
 							{
-								geometry: new PlaneGeometry(40, 40),
+								// So wide that no grazing ray of these gets past its edge.
+								geometry: new PlaneGeometry(4000, 4000),
 								material: lidMat,
 								at: [0, 0, 0.5] as const,
 								uuid: 'ceiling-lid',
@@ -1513,6 +1514,99 @@ describe('G4 Stage 2a · Physical forward transport on V1', () => {
 		expect(maxBalanceErr).toBeLessThan(1e-10);
 		expect(totalSensorPower).toBeGreaterThan(0);
 		expect(totalLaunchPower).toBeGreaterThan(0);
+	});
+
+	it('carries the reflection of a coat at its own small weight, through all the glass behind it', async () => {
+		// A beam meets paint at 45°, and what the coat reflects crosses three panes of matched index.
+		const paint = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'paint');
+		const black = stableMaterial(new MeshStandardMaterial({ side: DoubleSide }), 'black');
+		const pane = stableMaterial(
+			createOpticalSolidMaterial(glassRecipe({ refraction: { kind: 'constant', ior: 1 } })),
+			'pane',
+		);
+		const { scene } = await buildV1Scene([
+			{
+				geometry: new PlaneGeometry(3, 3),
+				material: paint,
+				at: [0, 0, 0],
+				rotation: [0, Math.PI / 4, 0],
+				uuid: 'wall',
+			},
+			...[3, 3.5, 4].map((x, i) => ({
+				geometry: new BoxGeometry(0.1, 20, 20),
+				material: pane,
+				at: [x, 0, 0] as const,
+				uuid: `pane-${i}`,
+			})),
+			{
+				geometry: new PlaneGeometry(20, 20),
+				material: black,
+				at: [5, 0, 0],
+				rotation: [0, -Math.PI / 2, 0],
+				uuid: 'screen',
+			},
+		]);
+		const { snapshotKey, domain, resolveSurfaceAddress } = buildDomainForSensors(scene, [
+			{ occurrencePath: 'screen', leafId: 'leaf-screen', areaM2: 400 },
+		]);
+		const source = admitForwardSources([
+			{
+				kind: 'distant',
+				sourceId: 'sun',
+				cone: { kind: 'cone', direction: [0, 0, 1], angularRadius: 0 },
+				irradiance: [100, 100, 100],
+				irradiancePower: 100,
+			},
+		]).admitted[0]!;
+		const shading = new Map<string, SurfaceShading>([
+			[
+				paint.uuid,
+				opaqueShading({ rho: [0.8, 0.8, 0.8], f0: [0.04, 0.04, 0.04], roughness: 0.2 }),
+			],
+			[black.uuid, opaqueShading()],
+		]);
+		const aperture = computeOpticalSceneAperture(scene);
+		const count = 40_000;
+		const arrivals = async (opaqueProposalMode?: OpaqueProposalMode) => {
+			const options = { opaqueProposalMode, resolveSurfaceAddress };
+			const ctx: ForwardTransportContext = {
+				scene,
+				domain,
+				plan: buildPlan(
+					snapshotKey,
+					source,
+					scene,
+					shading,
+					aperture,
+					[{ replicateId: 'r0', randomizationId: 'coat', count }],
+					options,
+				),
+				source,
+				aperture,
+				shading,
+				coverageRevision: 'cov-1',
+				spectral: { mode: 'rgb-control', powerBasis: 'calibrated-W' },
+				...options,
+			};
+			const shares: number[] = [];
+			for (let ordinal = 0; ordinal < count; ordinal++) {
+				if (ordinal % 4000 === 0) await answerRunner();
+				const { sensorPower, exclusiveLedger } = traceForwardRoot(ctx, 'r0', ordinal);
+				shares.push(exclusiveLedger.launchPower > 0 ? sensorPower / exclusiveLedger.launchPower : 0);
+			}
+			const mean = shares.reduce((sum, share) => sum + share, 0) / count;
+			const variance = shares.reduce((sum, share) => sum + (share - mean) ** 2, 0) / count;
+			return { mean, error: Math.sqrt(variance / count), most: Math.max(...shares) };
+		};
+		const carried = await arrivals();
+		const picked = await arrivals('label-after-direction');
+		expect(picked.most).toBeGreaterThan(0.5);
+		expect(carried.most).toBeLessThan(0.12);
+		expect(carried.mean).toBeGreaterThan(0);
+		expect(Math.abs(carried.mean - picked.mean)).toBeLessThan(
+			4 * Math.hypot(carried.error, picked.error),
+		);
+		expect(carried.error).toBeLessThan(picked.error / 3);
 	});
 
 	it('A3 & I1: chunk invariance, exact gain recombination, global-mixture parity, clean cancellation & memory refusal', async () => {

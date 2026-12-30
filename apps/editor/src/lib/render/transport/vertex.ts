@@ -38,6 +38,7 @@ import {
 	dot,
 	luminance,
 	neg,
+	SPLIT_LOST_BREADTH,
 	toLocal,
 	toWorld,
 	uncertain,
@@ -348,10 +349,14 @@ export function dielectricVertex(
 		band.lambda === null &&
 		(isDispersive(medium.refraction) || (outside !== null && isDispersive(outside.refraction)))
 	) {
-		band.lambda = sampleWavelength(p.rotation, p.stratum);
-		const s = upsample(p.beta, band.lambda);
-		p.beta = [s, s, s];
-		stats.spectral++;
+		const lambda = sampleWavelength(p.rotation, p.stratum);
+		if (p.bounce && p.bounce.breadth >= SPLIT_LOST_BREADTH) band.bend = lambda;
+		else {
+			band.lambda = lambda;
+			const s = upsample(p.beta, lambda);
+			p.beta = [s, s, s];
+			stats.spectral++;
+		}
 	}
 	// dielectric.ts: η = n(−z)/n(+z); V1's shading normal is on the arrival side (+z).
 	const inner = band.ior(medium);

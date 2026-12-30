@@ -22,7 +22,23 @@ import {
 } from './exchange';
 import { closureOf } from './closure';
 import { applyGather, compressGather } from './gather';
-import { operatorSteps } from './operator';
+import { solveHeld } from './held-solve';
+import {
+	type AnyOperator,
+	dimmedSums,
+	isHeld,
+	type Operator,
+	operatorOfLinks,
+	operatorRows,
+	operatorSteps,
+} from './operator';
+import {
+	residentExchangePhase,
+	residentLinks,
+	residentSky,
+	spectralExchange,
+	type ResidentExchange,
+} from './resident-exchange';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -43,18 +59,20 @@ import {
 import { vec3 } from './random';
 import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
-import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
-import { memoryLedger } from './memory';
+import { residentShadowPhase } from './resident-shadows';
+import { addDirect, shadowKey, skyIrradiance, skyRadiance, type ShadowRow } from './sources';
+import { memoryLedger, RECEIVED_BYTES, sumsBytes, unsharedBytes } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
-import { prepareReflectance } from './reflectance-phase';
+import { matteOf, prepareReflectance } from './reflectance-phase';
 import type { PortalTable } from './portal';
 import { stageBaselines } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import { bindAssemblyPlan, planAssemblies } from './assemblies';
 import { hasInternalSource } from './assembly-cage';
 import { AssemblyRowCache, prepareSharedExchange, type SharedExchange } from './assembly-shared';
+import type { LiveSolve } from '../live-light/kit';
 import { type Components, DEFAULT_OPTIONS, type DiffuseOptions } from './types';
 import {
 	type DiffuseCausticIdentity,
@@ -94,8 +112,11 @@ type OrdinaryCache = {
 	readonly optionsKey: string;
 	readonly mediumKey: string;
 	readonly rho: Float64Array;
+	readonly send: Float64Array;
 	readonly h0: Float64Array;
 	readonly x: Float64Array;
+	/** What of `x` left by the matte part of each patch. */
+	readonly matte: Float64Array;
 	readonly withheld: Uint8Array;
 	readonly status: Solution['status'];
 	readonly residual: number;
@@ -138,6 +159,7 @@ type Published = {
 	readonly labels: readonly string[];
 	readonly uncertain: number;
 	readonly lost: number;
+	readonly lights: DiffuseRequest['sources']['lights'];
 };
 
 type CausticResolution =
@@ -327,6 +349,27 @@ function finalizeCaustic(
 	};
 }
 
+/** A published solve and all that the next update reads of it. None of it is written to again. */
+export type DiffuseSolve = {
+	readonly state: State;
+	readonly withheld: Uint8Array | null;
+	readonly ordinary: OrdinaryCache | null;
+	readonly published: Published;
+	readonly extras: number;
+};
+
+/** What each of these solves holds that neither `present` nor one before it in the list does. */
+export function unsharedSolveBytes(
+	present: DiffuseSolve | null,
+	solves: readonly DiffuseSolve[],
+): number[] {
+	if (!solves.length) return [];
+	const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
+	const kept = new Set<object>();
+	if (present) unsharedBytes(held(present.state), kept);
+	return solves.map(({ state, extras }) => extras + unsharedBytes(held(state), kept));
+}
+
 export class DiffuseEngine {
 	#state: State | null = null;
 	/** Per patch: 1 where the last published solve withheld B. */
@@ -361,13 +404,14 @@ export class DiffuseEngine {
 		const out = new Set<ArrayBufferLike>([
 			s.x.buffer,
 			s.operator.area.buffer,
-			s.operator.value.buffer,
-			s.operator.col.buffer,
-			s.operator.rowPtr.buffer,
 			s.operator.rowSum.buffer,
 			s.operator.observed.buffer,
 		]);
-		for (const a of [s.operator.valueRgb, s.operator.rowSumRgb, s.operator.observedRgb])
+		const { operator } = s;
+		const entries = isHeld(operator)
+			? []
+			: [operator.value, operator.col, operator.rowPtr, operator.valueRgb];
+		for (const a of [...entries, operator.rowSumRgb, operator.observedRgb])
 			if (a) out.add(a.buffer);
 		for (const row of s.rows)
 			for (const a of [
@@ -422,6 +466,44 @@ export class DiffuseEngine {
 		return this.#state?.display.get(level) ?? null;
 	}
 
+	/** The solve on screen with the display of one level, for whoever carries it through an edit. */
+	live(level: 'coarse' | 'fine'):
+		| (Omit<LiveSolve, 'scene' | 'sites' | 'charts' | 'chartOwners' | 'display' | 'operator'> & {
+				readonly operator: AnyOperator;
+				readonly display: import('./display').DisplayState;
+				readonly exchange: ResidentExchange | null;
+		  })
+		| null {
+		const [state, published] = [this.#state, this.#published];
+		const display = state?.display.get(level);
+		if (!state || !published || !display) return null;
+		const lamps = new Map(
+			published.lights.map((light) => {
+				const key = shadowKey(light);
+				const there = state.lamps?.lamps.get(key);
+				return [
+					key,
+					there
+						? { light, seen: there.received.map(({ clear }) => clear) }
+						: { light, rows: state.shadows.get(key)! },
+				];
+			}),
+		);
+		return {
+			set: state.set,
+			operator: state.operator,
+			rows: state.rows,
+			exchange: state.exchange,
+			lamps,
+			light: state.x,
+			withheld: this.#withheld,
+			passes: published.result.operator.q,
+			options: this.options,
+			display: display.state,
+			level,
+		};
+	}
+
 	closure(): DiffuseClosure | null {
 		const state = this.#state;
 		if (!state) return null;
@@ -430,12 +512,12 @@ export class DiffuseEngine {
 		// G3 must read B_ordinary / π so caustic bounce is never double-counted.
 		const useOrdinary =
 			this.#ordinary !== null && this.#ordinary.operatorGeneration === state.operator.generation;
-		const x = useOrdinary ? this.#ordinary!.x : state.x;
+		const matte = useOrdinary ? this.#ordinary!.matte : state.matte;
 		const withheld = useOrdinary ? this.#ordinary!.withheld : this.#withheld;
 		return closureOf({
 			patches: set.patches,
 			occurrences: set.occurrences,
-			exitance: x,
+			exitance: matte,
 			withheld,
 		});
 	}
@@ -443,6 +525,29 @@ export class DiffuseEngine {
 	/** The pinned D3 proposal this engine would sample next, or null. */
 	portalTable(): PortalTable | null {
 		return this.#state?.portal ?? null;
+	}
+
+	/** The solve that was published last, or null when it cannot serve another update. */
+	solve(): DiffuseSolve | null {
+		const [state, published] = [this.#state, this.#published];
+		if (!state || !published) return null;
+		return {
+			state,
+			withheld: this.#withheld,
+			ordinary: this.#ordinary,
+			published,
+			extras: this.#extras,
+		};
+	}
+
+	/** Take up a solve that was published before, by an engine with these very options. */
+	resume({ state, withheld, ordinary, published, extras }: DiffuseSolve): void {
+		this.#state = state;
+		this.#withheld = withheld;
+		this.#ordinary = ordinary;
+		this.#published = published;
+		this.#extras = extras;
+		this.#generation = Math.max(this.#generation, state.operator.generation);
 	}
 
 	/** Drop every retained dependency (next update is cold). */
@@ -480,7 +585,7 @@ export class DiffuseEngine {
 		const checkpoint = slicedCheckpoint(request, (paused) => {
 			start += paused;
 		});
-		let soFar: (() => State['display']) | null = null;
+		let soFar: (() => State['display'] | null) | null = null;
 		const { display, product } = await displayPhase(
 			{
 				scene,
@@ -502,8 +607,10 @@ export class DiffuseEngine {
 				soFar = gathered;
 			},
 		).catch((error) => {
-			if (error instanceof Cancelled && this.#state === state && soFar)
-				this.#state = { ...state, display: soFar() };
+			if (error instanceof Cancelled && this.#state === state) {
+				const display = soFar?.();
+				if (display) this.#state = { ...state, display };
+			}
 			throw error;
 		});
 		work.milliseconds.display = now() - start;
@@ -701,20 +808,43 @@ export class DiffuseEngine {
 		}
 		let rows: import('./exchange').RayRow[];
 		let exchangeChanged: boolean;
+		let exchange: ResidentExchange | null = null;
+		const resident = request.resident ?? request.help?.display ?? null;
 		try {
-			const phase = await exchangePhase({
-				scene,
-				set,
-				previous,
-				reused,
-				boxes,
-				options: o,
-				work,
-				guide: exchangeGuide,
-				checkpoint,
-				shared: sharedExchange,
-				help: request.help ?? null,
-			});
+			// What a histogram measures takes single rays.
+			const device = o.portals !== 'histogram' && !sharedExchange ? resident : null;
+			const there =
+				device &&
+				(await residentExchangePhase({
+					scene,
+					set,
+					previous: previous?.exchange ? { exchange: previous.exchange, set: previous.set } : null,
+					reused,
+					boxes,
+					options: o,
+					work,
+					device,
+					guide: exchangeGuide,
+					fog,
+					checkpoint,
+				}));
+			exchange = there?.exchange ?? null;
+			const phase = there
+				? { rows: [], exchangeChanged: there.exchangeChanged }
+				: await exchangePhase({
+						scene,
+						set,
+						// Rays that are on the device are no use to rows that the host casts.
+						previous: previous?.exchange ? null : previous,
+						reused,
+						boxes,
+						options: o,
+						work,
+						guide: exchangeGuide,
+						checkpoint,
+						shared: sharedExchange,
+						help: request.help ?? null,
+					});
 			rows = phase.rows;
 			exchangeChanged = phase.exchangeChanged;
 		} finally {
@@ -723,40 +853,62 @@ export class DiffuseEngine {
 		await lap('exchange');
 		await lap('refine');
 
-		const chordsWeighed = hasWeighedChords(rows);
-		if (chordMode === 'spectral' && chordsWeighed)
-			await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
+		const chordsWeighed = exchange ? dimmedSums(exchange) : hasWeighedChords(rows);
+		const reweighed = chordMode === 'spectral' && chordsWeighed;
+		/** The exchange as this solve weighs it. */
+		let weighed = exchange;
+		if (reweighed)
+			if (exchange) weighed = await spectralExchange(scene, exchange, work.exchange, checkpoint);
+			else await runWith(completeSpectralChords(scene, rows, work.exchange), checkpoint);
 
 		const mediumKey = JSON.stringify(fog ?? []);
-		const operator =
+		const assembled = async (generation: number) => {
+			if (!weighed || o.projection !== 'balance') return null;
+			const links = await residentLinks(set, weighed, fog, checkpoint, reweighed);
+			return links && operatorOfLinks(set, weighed, generation, links);
+		};
+		const ownOperator = () =>
+			runWith(
+				operatorSteps(set, weighed ?? rows, ++this.#generation, o.projection, fog, chordMode),
+				checkpoint,
+			);
+		let operator: AnyOperator =
 			!exchangeChanged &&
 			previous &&
+			(!isHeld(previous.operator) || previous.operator.links.there()) &&
 			previous.mediumKey === mediumKey &&
 			(previous.operatorChordMode === undefined
 				? !chordsWeighed
 				: previous.operatorChordMode === chordMode)
 				? previous.operator
-				: await runWith(
-						operatorSteps(set, rows, ++this.#generation, o.projection, fog, chordMode),
-						checkpoint,
-					);
+				: ((await assembled(++this.#generation)) ?? (await ownOperator()));
+		/** Its entries, for who needs them on the host. */
+		let entries: Operator | null = isHeld(operator) ? null : operator;
+		const onHost = async () =>
+			(entries ??= (await operatorRows(operator)) ?? (await ownOperator()));
 		work.operatorRebuilt = operator !== previous?.operator;
 		// D2: the hierarchy is a function of the frozen operator's measured links.
-		// A new operator generation invalidates it; a repaint does not.
-		let accelerator: Accelerator | null = null;
-		let hierarchy: Hierarchy | null = null;
+		// When the operator is held on the device and the sweep solver can run there, defer reading
+		// links back and building the host hierarchy until a host fallback is actually needed.
+		let accelerator = null as Accelerator | null;
+		let hierarchy = null as Hierarchy | null;
 		let hierarchyKey = '';
-		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget && !operator.valueRgb) {
-			const graph = buildFineGraph(set, operator, scene);
-			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
+		const mgArm = o.multigrid === 'off' ? null : o.multigrid;
+		const wantHierarchy = mgArm !== null && set.patches.length > o.mgTarget && !operator.rowSumRgb;
+		const ensureAccelerator = async (): Promise<Accelerator | null> => {
+			if (!wantHierarchy || mgArm === null) return null;
+			if (accelerator) return accelerator;
+			const hostOp = await onHost();
+			const graph = buildFineGraph(set, hostOp, scene);
+			hierarchyKey = `${mgArm}|${o.mgTarget}|${hostOp.generation}|${hostOp.n}`;
 			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
-			hierarchy = retained ?? buildHierarchy(graph, o.multigrid, o.mgTarget);
+			hierarchy = retained ?? buildHierarchy(graph, mgArm, o.mgTarget);
 			let compression: { tree: PatchTree; plan: CompressionPlan } | null = null;
 			if (o.mgBudget > 0) {
 				const tree = buildPatchTree(graph);
-				compression = { tree, plan: buildPlan(tree, operator, o.mgBudget, operator.bytes) };
+				compression = { tree, plan: buildPlan(tree, hostOp, o.mgBudget, hostOp.bytes) };
 			}
-			accelerator = { graph, hierarchy, cache: this.#factors, compression };
+			accelerator = { graph, hierarchy, cache: this.#factors, compression, cacheKey: hierarchyKey };
 			work.hierarchy = {
 				built: retained === null,
 				arm: hierarchy.arm,
@@ -766,7 +918,9 @@ export class DiffuseEngine {
 				dipoles: hierarchy.dipoles,
 				bytes: hierarchy.bytes,
 			};
-		}
+			return accelerator;
+		};
+		if (wantHierarchy && (!isHeld(operator) || o.solver !== 'sweep')) await ensureAccelerator();
 		await lap('hierarchy');
 		await lap('operator');
 
@@ -791,27 +945,80 @@ export class DiffuseEngine {
 				)
 			: null;
 		const h0 = new Float64Array(3 * n);
-		rows.forEach((row, i) => {
-			skyIrradiance(row, radiance, h0, i * 3);
-		});
-		const shadows = await shadowPhase(
-			pass,
-			request.sources.lights,
-			h0,
-			request.sources,
-			request.help,
-		);
+		if (exchange) {
+			const key = `${request.sources.key}|${mediumKey}`;
+			const field = request.sources.sky?.field ?? null;
+			await residentSky(exchange, scene, set, o, field, fog, radiance, key, h0, checkpoint);
+		} else
+			rows.forEach((row, i) => {
+				skyIrradiance(row, radiance, h0, i * 3);
+			});
+		const lamps =
+			resident && request.sources.lights.length
+				? await residentShadowPhase({
+						scene,
+						set,
+						previous: previous?.lamps ? { shadows: previous.lamps, set: previous.set } : null,
+						reused,
+						boxes,
+						options: o,
+						work,
+						device: resident,
+						lights: request.sources.lights,
+						sources: request.sources,
+						h0,
+						checkpoint,
+					})
+				: null;
+		const shadows = lamps
+			? new Map<string, ShadowRow[]>()
+			: await shadowPhase(
+					// Samples on the device are no use to rows that the host casts.
+					previous?.lamps ? { ...pass, previous: null } : pass,
+					request.sources.lights,
+					h0,
+					request.sources,
+					request.help,
+				);
 		await lap('shadows');
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
-		const { rho, x0 } = prepareReflectance(scene, set, request, previous, labels);
+		const { rho, send, x0 } = prepareReflectance(scene, set, request, previous, labels);
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
 		const injectCaustic = Boolean(causticResolution && causticResolution.inject);
 		const wantOrdinaryClosure = request.retainOrdinaryClosure === true && injectCaustic;
 		let ordinaryCacheNext: OrdinaryCache | null = null;
+		/** Where its entries are if it can be, and else on the host in 64 bits. */
+		const solved = async (from: Float64Array | null, caustic: Float64Array | null) => {
+			if (isHeld(operator) && !accelerator && o.solver === 'sweep') {
+				const b = h0.map((v, k) => rho[k]! * v + (caustic?.[k] ?? 0));
+				// Whatever came in between may have needed their room. The same rays give the same links.
+				for (let tries = 0; tries < 2 && isHeld(operator); tries++) {
+					if (!operator.links.there())
+						operator = (await assembled(operator.generation)) ?? operator;
+					const held = await solveHeld(operator, send, b, from, o.tolerance, checkpoint);
+					if (held.solution) return held.solution;
+					from = held.near ?? from;
+					if (operator.links.there()) break;
+				}
+			}
+			const there = async (from: Float64Array | null) => {
+				const own = await onHost();
+				const faster = (await ensureAccelerator()) ?? undefined;
+				return request.pause
+					? solveCooperative(own, send, h0, from, o, checkpoint, faster, caustic, rho)
+					: solve(own, send, h0, from, o, faster, caustic, rho);
+			};
+			const found = await there(from);
+			if (!entries?.off || found.status === 'converged') return found;
+			// How far the entries of the device may be off leaves too little room for a proof.
+			entries = await ownOperator();
+			accelerator = null;
+			return there(allFinite(found.x) ? found.x : from);
+		};
 		let ordinaryReused = false;
 		if (wantOrdinaryClosure) {
 			const cached = this.#ordinary;
@@ -824,32 +1031,31 @@ export class DiffuseEngine {
 				cached.rho.length === rho.length &&
 				cached.h0.length === h0.length &&
 				sameFloat64(cached.rho, rho) &&
+				sameFloat64(cached.send, send) &&
 				sameFloat64(cached.h0, h0);
 			if (canReuse && cached) {
 				ordinaryCacheNext = cached;
 				ordinaryReused = true;
 			} else {
-				const ordSolution: Solution = request.pause
-					? await solveCooperative(
-							operator,
-							rho,
-							h0,
-							x0,
-							o,
-							checkpoint,
-							accelerator ?? undefined,
-							null,
-						)
-					: solve(operator, rho, h0, x0, o, accelerator ?? undefined, null);
+				const ordSolution = await solved(x0, null);
 				const ordRho = Float64Array.from(rho);
 				const ordH0 = Float64Array.from(h0);
+				const ordSend = Float64Array.from(send);
+				const matte = matteOf(
+					ordSolution.x,
+					h0.map((v, k) => rho[k]! * v),
+					rho,
+					send,
+				);
 				ordinaryCacheNext = {
 					operatorGeneration: operator.generation,
 					optionsKey,
 					mediumKey,
 					rho: ordRho,
+					send: ordSend,
 					h0: ordH0,
 					x: ordSolution.x,
+					matte,
 					withheld: ordSolution.withheld,
 					status: ordSolution.status,
 					residual: ordSolution.residual,
@@ -860,30 +1066,29 @@ export class DiffuseEngine {
 						ordSolution.x.byteLength +
 						ordSolution.withheld.byteLength +
 						ordRho.byteLength +
+						ordSend.byteLength +
+						matte.byteLength +
 						ordH0.byteLength,
 				};
 			}
 		}
-		const solution: Solution = request.pause
-			? await solveCooperative(
-					operator,
-					rho,
-					h0,
-					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-					o,
-					checkpoint,
-					accelerator ?? undefined,
-					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-				)
-			: solve(
-					operator,
-					rho,
-					h0,
-					ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-					o,
-					accelerator ?? undefined,
-					causticResolution && causticResolution.inject ? causticResolution.rhs : null,
-				);
+		const causticRhsVec =
+			causticResolution && causticResolution.inject ? causticResolution.rhs : null;
+		const gpuCertified =
+			causticRhsVec && request.gpuCoupledSolve && !isHeld(operator)
+				? await request.gpuCoupledSolve({
+						operator,
+						send,
+						rho,
+						h0,
+						seed: ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+						causticRhs: causticRhsVec,
+						tolerance: o.tolerance,
+						maxSweeps: o.maxSweeps,
+					})
+				: null;
+		const solution: Solution =
+			gpuCertified ?? (await solved(ordinaryCacheNext ? ordinaryCacheNext.x : x0, causticRhsVec));
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats
@@ -903,6 +1108,7 @@ export class DiffuseEngine {
 		// the split count the cycle actually used, not the retained partition's zero.
 		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
+		if (!solution.settledLocally) labels.add('dim-light-unsettled');
 		await lap('solve');
 		const solveLiveFailure = causticResolution?.inject ? causticLiveFailure(request.caustic) : null;
 		if (solveLiveFailure) return retryWithoutCaustic(solveLiveFailure);
@@ -1057,7 +1263,13 @@ export class DiffuseEngine {
 		}
 		await checkpoint();
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		for (const { chunks } of exchange?.rows ?? [])
+			for (const { sums } of chunks) work.retainedBytes += sumsBytes(sums);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
+		for (const { received } of lamps?.lamps.values() ?? [])
+			for (const { sums } of received) work.retainedBytes += RECEIVED_BYTES + sumsBytes(sums);
+		retained.uncertain += (exchange?.uncertain ?? 0) + (lamps?.uncertain ?? 0);
+		retained.lost += exchange?.lost ?? 0;
 		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
 		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
 		await checkpoint();
@@ -1067,11 +1279,14 @@ export class DiffuseEngine {
 			optionsKey,
 			set,
 			rows,
+			exchange,
+			lamps,
 			shadows,
 			receivers: receiverStates,
 			operator,
 			...(chordsWeighed ? { operatorChordMode: chordMode } : {}),
 			x: solution.x,
+			matte: matteOf(solution.x, first, rho, send),
 			display,
 			hierarchy,
 			hierarchyKey,
@@ -1108,6 +1323,8 @@ export class DiffuseEngine {
 				(causticFinal.readback.incident ? allFinite(causticFinal.readback.incident) : true));
 		const finite =
 			allFinite(h0) &&
+			// The proof of a solve on the device holds for no entry that is not finite.
+			allFinite(entries ? (entries.valueRgb ?? entries.value) : operator.rowSum) &&
 			causticFinite &&
 			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
 			(product?.stats.nonFinite ?? 0) === 0;
@@ -1145,7 +1362,7 @@ export class DiffuseEngine {
 			generation: operator.generation,
 			solve: stats,
 			operator: {
-				nonzeros: operator.col.length,
+				nonzeros: isHeld(operator) ? operator.nonzeros : operator.col.length,
 				projectionMass: operator.projectionMass,
 				rawMass: operator.rawMass,
 				bytes: operator.bytes,
@@ -1164,6 +1381,7 @@ export class DiffuseEngine {
 				labels: solveLabels,
 				uncertain: retained.uncertain,
 				lost: retained.lost,
+				lights: request.sources.lights,
 			};
 		return {
 			...result,
@@ -1173,6 +1391,7 @@ export class DiffuseEngine {
 				keys: set.patches.map((p) => p.key),
 				area: Float64Array.from(operator.area),
 				rho,
+				...(send.some((v, k) => v !== rho[k]) ? { send } : {}),
 				h0,
 				b: Float64Array.from(x),
 				withheld,

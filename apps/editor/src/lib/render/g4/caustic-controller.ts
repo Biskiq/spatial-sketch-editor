@@ -21,6 +21,7 @@
  * realm/snapshot residency change, invalidation and disposal release the token
  * and request the worker release explicitly.
  */
+import { ws6MostRoots } from './ws6-field-targets';
 import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
 import { rootNodeLimit } from './forward-surface-address';
 import { fieldBoundBytes } from './packed-field';
@@ -35,6 +36,7 @@ import type { DiffuseSources } from '../diffuse/types';
 import {
 	CAUSTIC_BASIS,
 	DEFAULT_CAUSTIC_BUDGET,
+	firstLightLeaves,
 	validReceiverSize,
 	progressiveRootStages,
 	type CausticAllocationReport,
@@ -44,7 +46,7 @@ import {
 	type CausticReport,
 } from './caustic-producer';
 import {
-	verifyWs6ProductionPlan,
+	verifyWs6PlanForm,
 	WS6_REPLICATE_COUNT,
 	type Ws6MilestoneRange,
 	type Ws6ProductionPlan,
@@ -70,7 +72,8 @@ import {
 	nextDegradationLevel,
 	type DegradationLevel,
 } from '../optics/resource-policy';
-import type { CausticStageRequest } from './publication-binding';
+import type { CausticConsumerOutcome, CausticStageRequest } from './publication-binding';
+import { applyWs6ConsumerPublication } from './ws6-coverage-accounting';
 import type { EyeDispersiveReplayInput } from './eye-transport';
 import {
 	bindCausticOutcomeDependencies,
@@ -91,12 +94,6 @@ function reasonOf(outcome: object): string | null {
 	};
 	return reason && detail ? `${reason}: ${detail}` : (reason ?? null);
 }
-
-/**
- * Cells of the first picture. A large scene gets a coarser one, so it appears in seconds and
- * leaves room for the settled product that is built while it is on screen.
- */
-const FIRST_LIGHT_LEAVES = 16_384;
 
 export type CausticControllerClient = {
 	caustic(
@@ -211,7 +208,7 @@ export type CausticControllerStats = {
 	readonly degradationLevel: DegradationLevel;
 	/** WS6 production progress descriptor from the latest accepted milestone. */
 	readonly ws6Progress: Ws6Progress | null;
-	/** WS6 time from the request to the first light installed for it. */
+	/** WS6 time from the request to its first-light solve; null when kept light or a kept design answered instead. */
 	readonly ws6FirstLightMs: number | null;
 	/** WS6 milestones accepted by this controller. */
 	readonly ws6Milestones: number;
@@ -328,6 +325,8 @@ function rootsHaveDielectricCaster(roots: readonly Object3D[]): boolean {
 /** Refusals about room, never about physics, solver validity or identity. */
 const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
+/** A look that broke before it was installed: the worker still holds the one before it. */
+const REFINEMENT_FAULT = /^worker-caustic-error$/;
 
 const PICTURE_POLL_MS = 50;
 /** A view that has not come to rest by then gets its picture later. */
@@ -408,6 +407,9 @@ export function createCausticController(options: {
 	let lastStatus: string | null = null;
 	let lastReason: string | null = null;
 	let lastReport: CausticReport | null = null;
+	/** Latest outcome of the presentation publication binding, if any was reported. */
+	/** What a consumer made of the product at hand; one of an earlier product says nothing of it. */
+	let consumed: CausticConsumerOutcome | null = null;
 	let lastRoute: CausticRoute | null = null;
 	let lastDependencyProof: DependencyProof | null = null;
 	let releasedGenerations = 0;
@@ -573,12 +575,13 @@ export function createCausticController(options: {
 	}
 
 	/**
-	 * A capacity refusal ends refinement, not the light already on screen: the
+	 * A capacity refusal or a fault ends refinement, not the light already on screen: the
 	 * published generation is still valid for this key, so it stays as the
 	 * explicitly limited result. Returns false when there is nothing to keep.
 	 */
-	function keepAsCapacityLimited(targetKey: string, reason: string): boolean {
-		if (current?.key !== targetKey || !CAPACITY_REFUSAL.test(reason)) return false;
+	function keepAsLimited(targetKey: string, reason: string): boolean {
+		const fault = REFINEMENT_FAULT.test(reason);
+		if (current?.key !== targetKey || !(fault || CAPACITY_REFUSAL.test(reason))) return false;
 		current.provisional = false;
 		withheld++;
 		lastStatus = 'published';
@@ -586,7 +589,9 @@ export function createCausticController(options: {
 		if (lastReport)
 			lastReport = {
 				...lastReport,
-				labels: [...new Set([...lastReport.labels, 'capacity-limited'])].sort(),
+				labels: [
+					...new Set([...lastReport.labels, fault ? 'refinement-failed' : 'capacity-limited']),
+				].sort(),
 			};
 		emit('withheld', targetKey, reason);
 		return true;
@@ -786,7 +791,8 @@ export function createCausticController(options: {
 			typeof allocation.status !== 'string'
 		)
 			return 'ws6-allocation-shape';
-		const verified = verifyWs6ProductionPlan(plan);
+		// Whoever solves by it verifies the bytes of its targets, off this thread.
+		const verified = verifyWs6PlanForm(plan);
 		if (!verified.ok) return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
 		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
 		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';
@@ -805,7 +811,7 @@ export function createCausticController(options: {
 			return 'ws6-allocation-pilot-missing';
 		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
 		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
-		const cap = replicates * rootsPerReplicate;
+		const cap = ws6MostRoots({ replicates, rootsPerReplicate });
 		if (plan.sources.length === 0) return 'ws6-allocation-empty-plan';
 		for (const source of plan.sources) {
 			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
@@ -863,10 +869,7 @@ export function createCausticController(options: {
 				...degradedBudget,
 				replicates: WS6_REPLICATE_COUNT,
 				rootsPerReplicate: 512,
-				coarsenAbove: Math.min(
-					FIRST_LIGHT_LEAVES,
-					degradedBudget.maxLeaves ?? DEFAULT_CAUSTIC_BUDGET.maxLeaves,
-				),
+				coarsenAbove: firstLightLeaves(degradedBudget.maxLeaves),
 			},
 		};
 		const beginTransaction = (
@@ -972,6 +975,10 @@ export function createCausticController(options: {
 					installAtomic: (candidate, meta) => {
 						if (disposed || controller.signal.aborted || key !== nextKey)
 							return { ok: false, reason: 'stale' };
+						// Retained light or a retained design answers without a first look. Its first
+						// milestone is then this key's one publication, but never its first light:
+						// `ws6FirstLightMs` times only the first-light solve and stays null here.
+						const alreadyPublishedForKey = current?.key === nextKey;
 						const labels = [...new Set([...candidate.report.labels, meta.progress.state])].sort();
 						const labeled: CausticResidentPublished = {
 							...candidate,
@@ -1009,6 +1016,7 @@ export function createCausticController(options: {
 						lastReport = labeled.report;
 						ws6Progress = meta.progress;
 						ws6Milestones += 1;
+						if (!alreadyPublishedForKey) published += 1;
 						emit(
 							'published',
 							nextKey,
@@ -1054,7 +1062,7 @@ export function createCausticController(options: {
 					lastReason = result.status === 'limited' ? result.reason : null;
 				} else if (
 					(result.status === 'withheld' || result.status === 'capacity-limited') &&
-					keepAsCapacityLimited(nextKey, result.reason ?? '')
+					keepAsLimited(nextKey, result.reason ?? '')
 				) {
 					// The installed milestone stays; nothing else to settle.
 				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
@@ -1154,10 +1162,7 @@ export function createCausticController(options: {
 							outcomeDependencies = dependencies;
 							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
-						} else if (
-							outcome.status === 'withheld' &&
-							keepAsCapacityLimited(nextKey, reason ?? '')
-						) {
+						} else if (outcome.status === 'withheld' && keepAsLimited(nextKey, reason ?? '')) {
 							// First light stays; the design it lacked room for is not retried.
 						} else if (outcome.status === 'withheld') {
 							withheld++;
@@ -1582,6 +1587,7 @@ export function createCausticController(options: {
 					lastRoute = null;
 					lastDependencyProof = null;
 					lastReport = null;
+					consumed = null;
 					lastStatus = 'withheld';
 					lastReason = 'webgpu-required';
 					withheld++;
@@ -1835,6 +1841,10 @@ export function createCausticController(options: {
 		},
 		/** True while an update is in flight: the current product will be replaced. */
 		updating: (): boolean => running !== null,
+		/** The Stage or Preview refused or drew what `read` gave it. */
+		consumed(outcome: CausticConsumerOutcome): void {
+			if (outcome.candidate === current?.request.candidate) consumed = outcome;
+		},
 		stats(): CausticControllerStats {
 			// A11 cold start: before the first report arrives, a scene that actually
 			// holds a dielectric caster is pending, so the labelled raster-only
@@ -1851,6 +1861,19 @@ export function createCausticController(options: {
 							: null
 						: (lastReport.transmissionFallback ??
 							(hasDielectric ? 'preview-approx-transmission' : null));
+			const seen = current && consumed?.candidate === current.request.candidate ? consumed : null;
+			const reported =
+				lastReport?.coverage && seen
+					? {
+							...lastReport,
+							coverage: applyWs6ConsumerPublication(lastReport.coverage, {
+								generationId: current!.generation.generationId,
+								outcome: seen.status,
+								reason: seen.status === 'refused' ? seen.reason : null,
+								labels: seen.labels,
+							}),
+						}
+					: lastReport;
 			return {
 				starts,
 				published,
@@ -1869,7 +1892,7 @@ export function createCausticController(options: {
 				route: current?.route ?? lastRoute,
 				lastStatus,
 				lastReason,
-				lastReport,
+				lastReport: reported,
 				lastGeneration: current?.generation ?? null,
 				transmissionFallback: fallback,
 				lastDependencyProof,

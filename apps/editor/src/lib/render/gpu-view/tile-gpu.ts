@@ -12,6 +12,11 @@
 import type { CausticTraceRuntime } from '../g4/publication';
 import type { CausticPatches, SolvedCaustic } from '../g4/caustic-closure';
 import { daylightShown } from '../g4/received-daylight';
+import { rowLookup } from '../g4/packed-views';
+import { lateField } from '../g4/packed-field';
+import { lateSolveIn } from '../g4/resident-solve';
+import type { ReconstructedReceiverField } from '../g4/receiver-reconstruction';
+import type { Rgb } from '../diffuse/types';
 import type { UReceiverStoreIdentity } from '../g4/u-receiver-types';
 import type { DiffuseSources } from '../diffuse/types';
 import type { GuideTargets } from '../transport/broad-guide';
@@ -32,6 +37,7 @@ import {
 	RUN,
 	SUM_BYTES,
 	UNIFORM_STRIDE,
+	type Batches,
 	type Pace,
 	type Slot,
 } from './batches';
@@ -40,13 +46,23 @@ import {
 	hasRoom,
 	MAP_READ,
 	openDevice,
+	releaseGpuObject,
 	USAGE,
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
+import { letGo } from './let-go';
+import { closeTables, holdTable, type SharedTable } from './shared-tables';
+import {
+	openResidentTileDisplay,
+	type ResidentTileAccumulator,
+	type ResolvedPass,
+} from './resident-tile-gpu';
 import { solvePatches, type PatchSweep } from './patch-paths';
+import { createProbeSorter, type ProbeSorter } from './probe-classes';
+import { createPatchLightSolver, type PatchLightSolver, type PatchTrace } from './patch-solve';
 import { probesReader } from './probes-reader';
 import { sumsReader } from './sums-reader';
 import {
@@ -118,6 +134,26 @@ export type GpuTile = {
 	}): Promise<readonly number[] | null>;
 	/** What `correctionSteps` of the filter gives, or `null` when the CPU has to work it out. */
 	average(filter: BounceFilter): Promise<Float32Array | null>;
+	/**
+	 * Optional GPU-resident display path (zero `slot.result` bulk readbacks, zero `writeTexture` uploads).
+	 * Present when the relayed Canvas device supports texture export and capacity permits.
+	 */
+	readonly resident?: {
+		setAlpha(alpha: Float32Array, only: ReadonlySet<number>): void;
+		trace(input: {
+			readonly pixels: readonly number[];
+			readonly from: number;
+			readonly to: number;
+			readonly stopped: () => boolean;
+		}): Promise<{
+			readonly undecided: readonly number[];
+			readonly banded: boolean;
+			readonly settled: number;
+		} | null>;
+		patch(block: TileBlock): Promise<boolean>;
+		resolve(passKey: string, last: boolean, stopped: () => boolean): Promise<ResolvedPass>;
+		selectUneven(pixels: readonly number[], share: number): Promise<number[]>;
+	};
 	/** Whether it can trace more. */
 	live(): boolean;
 	/** Nothing keeps its world on the GPU after this. */
@@ -146,11 +182,18 @@ type Kernels = {
 	}>;
 	readonly lists: Promise<GpuPipeline>;
 	readonly filter: Promise<GpuFilter>;
+	readonly patchLight: Promise<PatchLightSolver>;
+	readonly sorter: Promise<ProbeSorter>;
 	lost: boolean;
 };
 type World = {
+	readonly device: GpuDevice;
 	readonly key: readonly unknown[];
+	/** The first is that of `table`, which others read too. */
 	readonly buffers: readonly GpuBuffer[];
+	/** Tables that are charged where they are held: geometry, materials, patches, and sources. */
+	readonly tables: readonly SharedTable[];
+	readonly sources: GpuBuffer;
 	readonly packed: PackedWorld;
 	readonly lease: CapacityLease | null;
 	/** Lists that are made for ordinary and for caustic light. */
@@ -165,20 +208,29 @@ export type GpuView = ReturnType<typeof createGpuView>;
 export function createGpuView(options: {
 	readonly capacity?: OpticalCapacity;
 	readonly device?: () => Promise<GpuDevice | null>;
+	readonly onMap?: (event: {
+		readonly bytes: number;
+		readonly pixels: number;
+		readonly samples: number;
+		readonly elapsedMs: number;
+	}) => void;
 }) {
-	const { capacity } = options;
+	const { capacity, onMap } = options;
 	let opening: Promise<Kernels | null> | null = null;
+	let deviceUsed: GpuDevice | null = null;
 	/** What went wrong on the device. It answers with zeros from then on, so it is not asked again. */
 	let failure: string | null = null;
 	let world: World | null = null;
+	/** Most recently resolved resident display textures, kept alive for denoiser/overlay until replaced. */
+	let retainedDisplay: ResidentTileAccumulator | null = null;
 	/** Whether a tile reads the world now. */
 	let busy = 0;
 	/** Units of work that fill one submission: pixels times samples, and patches. */
 	const paces: Record<'sample' | 'probe' | 'list' | 'path', Pace> = {
-		sample: { units: BATCH / 4 },
-		probe: { units: BATCH },
+		sample: { units: BATCH / 8 },
+		probe: { units: BATCH / 4 },
 		list: { units: FIRST_LISTS },
-		path: { units: BATCH / 4 },
+		path: { units: BATCH / 8 },
 	};
 	let status: GpuViewStatus = {
 		refused: null,
@@ -199,6 +251,7 @@ export function createGpuView(options: {
 		return held?.lost ? null : held;
 	}
 	function build(device: GpuDevice): Kernels {
+		deviceUsed = device;
 		const storage = (binding: number, type: string) => ({
 			binding,
 			visibility: COMPUTE,
@@ -211,7 +264,7 @@ export function createGpuView(options: {
 					visibility: COMPUTE,
 					buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: UNIFORM_BYTES },
 				},
-				...[1, 2, 3, 4, 5, 6].map((binding) => storage(binding, 'read-only-storage')),
+				...[1, 2, 3, 4, 5, 6, 8].map((binding) => storage(binding, 'read-only-storage')),
 				storage(7, 'storage'),
 			],
 		});
@@ -238,15 +291,21 @@ export function createGpuView(options: {
 			})),
 			lists: compile(LISTS_PROGRAM, 'aimLists', 'auto'),
 			filter: createGpuFilter(device, capacity),
+			patchLight: createPatchLightSolver(device, capacity),
+			sorter: createProbeSorter(device, capacity),
 			lost: false,
 		};
 		// Whoever uses them finds out; until then nobody listens.
 		made.view.catch(() => {});
 		made.lists.catch(() => {});
 		made.filter.catch(() => {});
+		made.patchLight.catch(() => {});
+		made.sorter.catch(() => {});
 		void device.lost.then(() => {
 			made.lost = true;
 			drop();
+			retainedDisplay?.dispose();
+			retainedDisplay = null;
 			// A device that was lost may come back once.
 			if (opening) opening = null;
 		});
@@ -263,8 +322,9 @@ export function createGpuView(options: {
 	function drop(): void {
 		if (!world) return;
 		world.gone = true;
-		for (const buffer of world.buffers) buffer.destroy();
-		if (world.lease && !world.lease.released()) world.lease.release();
+		const own = world.buffers.slice(3);
+		void letGo(world.device, { buffers: own, leases: [world.lease] });
+		for (const table of world.tables) table.release();
 		capacity?.unregisterCache(OWNER);
 		world = null;
 		status = { ...status, bytes: 0 };
@@ -309,11 +369,14 @@ export function createGpuView(options: {
 		for (; !step.done; step = steps.next()) if (due() && !(await pause())) return null;
 		const whole = step.value;
 		if ('refused' in whole) return whole.refused;
-		const parts = [whole.geometry, whole.world, whole.patches, whole.patchLight];
+		const parts = [whole.geometry, whole.materials, whole.patches, whole.patchLight];
 		const own = parts.map((part) => part.byteLength);
 		const most = device.limits.maxStorageBufferBindingSize;
-		if (Math.max(...own) > most) return 'buffer-size';
-		const cpu = own.reduce((sum, size) => sum + size, 0);
+		if (Math.max(...own, whole.sources.byteLength) > most) return 'buffer-size';
+		// The geometry is that of all kernels. It, the materials with the lights and the patches are
+		// tables, of which an edit sends only what it changed; only the light of the patches, which is
+		// written in place, is a buffer of this World.
+		const cpu = own[3]!;
 		const reserve = ({ bytes }: AimLists) =>
 			capacity?.reserve(OWNER, { gpu: cpu + bytes, cpu }, 'reproducible-cache') ?? null;
 		let { lists } = whole;
@@ -327,16 +390,45 @@ export function createGpuView(options: {
 			}
 			if (last) return 'optical-budget';
 		}
+		const tables: SharedTable[] = [];
+		for (const [kind, words] of [
+			['geometry', whole.geometry],
+			['materials', whole.materials],
+			['view-patches', whole.patches],
+			['view-sources', whole.sources],
+		] as const) {
+			const table = await holdTable(device, kind, words, capacity);
+			if (typeof table === 'string') {
+				lease?.release();
+				for (const held of tables) held.release();
+				return table;
+			}
+			tables.push(table);
+		}
 		const packed: PackedWorld = { ...whole, lists };
 		const sizes = [...own, lists.bytes];
 		const bytes = { gpu: cpu + lists.bytes, cpu };
 		const buffers: GpuBuffer[] = [];
-		const held: World = { key, buffers, packed, lease, listed: [0, 0], lit: null, gone: false };
+		const held: World = {
+			device,
+			key,
+			buffers,
+			tables,
+			sources: tables[3]!.buffer,
+			packed,
+			lease,
+			listed: [0, 0],
+			lit: null,
+			gone: false,
+		};
+		drop();
 		world = held;
 		const room = await hasRoom(device, () => {
-			for (const size of sizes)
+			for (const [i, size] of sizes.entries())
 				buffers.push(
-					device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
+					i < 3
+						? tables[i]!.buffer
+						: device.createBuffer({ size: Math.max(16, size), usage: USAGE.storage | USAGE.to }),
 				);
 		});
 		if (held.gone) return null;
@@ -345,7 +437,17 @@ export function createGpuView(options: {
 			drop();
 			return 'out-of-memory';
 		}
-		for (const [i, part] of parts.entries()) device.queue.writeBuffer(buffers[i]!, 0, part);
+		device.queue.writeBuffer(buffers[3]!, 0, parts[3]!);
+		if (whole.resident) {
+			const { late, ...view } = whole.resident;
+			const shown =
+				late.light.device === device && (await late.light.show({ ...view, target: buffers[3]! }));
+			if (held.gone) return null;
+			if (!shown) {
+				drop();
+				return 'light-lost';
+			}
+		}
 		const packMs = performance.now() - started;
 		status = { ...status, packMs, listsMs: 0, bytes: bytes.gpu };
 		capacity?.registerCache({
@@ -397,11 +499,16 @@ export function createGpuView(options: {
 		const words = new Uint32Array(packView(packed, { view, samples: 1, seed: 0, stack: [] }));
 		const pace = paces.list;
 		const pacer = pacerOf(device, pace);
+		const listLayout = pipeline.getBindGroupLayout(0);
 		const spent: GpuBuffer[] = [];
+		const spentGroups: unknown[] = [];
 		let sound = !held.gone;
 		while (sound && listed[kind] < packed.lists.count) {
 			const first = listed[kind];
-			const count = Math.min(16 * Math.ceil(pace.units / 16), packed.lists.count - first);
+			const count = Math.min(
+				16 * Math.min(Math.ceil(pace.units / 16), device.limits.maxComputeWorkgroupsPerDimension),
+				packed.lists.count - first,
+			);
 			words.set([first, count, kind], 41);
 			const uniform = device.createBuffer({
 				size: UNIFORM_BYTES,
@@ -412,16 +519,15 @@ export function createGpuView(options: {
 			const encoder = device.createCommandEncoder();
 			const pass = encoder.beginComputePass();
 			pass.setPipeline(pipeline);
-			pass.setBindGroup(
-				0,
-				device.createBindGroup({
-					layout: pipeline.getBindGroupLayout(0),
-					entries: [uniform, ...buffers].map((buffer, i) => ({
-						binding: i === 5 ? 6 : i,
-						resource: { buffer },
-					})),
-				}),
-			);
+			const group = device.createBindGroup({
+				layout: listLayout,
+				entries: [uniform, ...buffers].map((buffer, i) => ({
+					binding: i === 5 ? 6 : i,
+					resource: { buffer },
+				})),
+			});
+			spentGroups.push(group);
+			pass.setBindGroup(0, group);
 			pass.dispatchWorkgroups(Math.ceil(count / 16));
 			pass.end();
 			await pacer.submit(encoder.finish(), count);
@@ -429,6 +535,8 @@ export function createGpuView(options: {
 			sound = (!due() || (await pause())) && !held.gone;
 		}
 		await pacer.done();
+		for (const group of spentGroups) releaseGpuObject(device, group);
+		releaseGpuObject(device, listLayout);
 		for (const uniform of spent) uniform.destroy();
 		status = { ...status, listsMs: status.listsMs + performance.now() - started };
 		return sound && !held.gone;
@@ -459,6 +567,7 @@ export function createGpuView(options: {
 			device,
 			layout,
 			world: buffers,
+			sources: held.sources,
 			owner: OWNER,
 			capacity,
 			onDone,
@@ -472,14 +581,118 @@ export function createGpuView(options: {
 		const { entries } = packed.scene;
 		const read = sumsReader(entries, eyeSeed !== 0);
 		let ended = false;
+		// Open GPU-resident display accumulator when relayed texture export is available.
+		const nextDisplay = await openResidentTileDisplay({
+			device,
+			width,
+			height,
+			caustic: eyeSeed !== 0,
+			capacity,
+			filter: await filter,
+			entries,
+		});
+		if (nextDisplay) {
+			if (ready.lost || held.gone) {
+				nextDisplay.dispose();
+				batches.close();
+				busy--;
+				return null;
+			}
+			retainedDisplay?.dispose();
+			retainedDisplay = nextDisplay;
+		}
 		return {
 			end() {
 				if (ended) return;
 				ended = true;
 				busy--;
 				batches.close();
+				nextDisplay?.rest();
 			},
 			live: () => !ended && !held.gone && !ready.lost,
+			...(nextDisplay
+				? {
+						resident: {
+							setAlpha: (alpha: Float32Array, only: ReadonlySet<number>) =>
+								nextDisplay.setAlpha(alpha, only),
+							patch: (block: TileBlock) => nextDisplay.patchCpuBlock(block),
+							resolve: (passKey: string, last: boolean, stopped: () => boolean) =>
+								nextDisplay.resolve(passKey, last, stopped),
+							selectUneven: (pixels: readonly number[], share: number) =>
+								nextDisplay.selectUneven(pixels, share),
+							async trace({ pixels, from, to, stopped }) {
+								const left: number[] = [];
+								let anyBanded = false;
+								let totalSettled = 0;
+								status = { ...status, asked: status.asked + pixels.length * (to - from) };
+								const pace = paces.sample;
+								const pacer = pacerOf(device, pace);
+								const order = tiled(pixels, width);
+								const maxChunk = Math.max(64, 64 * device.limits.maxComputeWorkgroupsPerDimension);
+								let at = 0;
+								for (let turn = 0; at < order.length; turn++) {
+									const slot = slots[turn % BATCHES]!;
+									if (stopped()) return null;
+									if (held.gone) break;
+									const chunk = Math.min(
+										BATCH,
+										maxChunk,
+										Math.max(1024, Math.ceil(pace.units / 64) * 64),
+									);
+									const batch = order.subarray(at, at + chunk);
+									const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
+									for (let s = from; s < to; s++) {
+										const o = ((s - from) * UNIFORM_STRIDE) / 4;
+										sample.set(uniforms, o);
+										sample.set([0, batch.length, s], o + 41);
+									}
+									device.queue.writeBuffer(slot.list, 0, batch);
+									device.queue.writeBuffer(slot.uniform, 0, sample);
+									const size = batch.length * SUM_BYTES;
+									for (let s = from; s < to && !held.gone; ) {
+										const encoder = device.createCommandEncoder();
+										if (s === from) encoder.clearBuffer(slot.sums, 0, size);
+										const pass = encoder.beginComputePass();
+										pass.setPipeline(pipeline);
+										const until = Math.min(
+											to,
+											s + Math.max(1, Math.round(pace.units / batch.length)),
+										);
+										const units = (until - s) * batch.length;
+										for (; s < until; s++) {
+											pass.setBindGroup(0, slot.group, [(s - from) * UNIFORM_STRIDE]);
+											pass.dispatchWorkgroups(Math.ceil(batch.length / 64));
+										}
+										pass.end();
+										await pacer.submit(encoder.finish(), units);
+										if (stopped()) return null;
+									}
+									if (held.gone) break;
+									const acc = await nextDisplay.accumulateBatch({
+										pixelsBuf: slot.list,
+										sumsBuf: slot.sums,
+										count: batch.length,
+										samples: to - from,
+									});
+									if (!acc) return null;
+									if (!acc.written) {
+										fail(ready, 'a batch was not traced');
+										break;
+									}
+									if (acc.banded) anyBanded = true;
+									totalSettled += acc.settledCount;
+									for (let k = 0; k < acc.undecided.length; k++) left.push(acc.undecided[k]!);
+									at += batch.length;
+								}
+								if (stopped()) return null;
+								await pacer.done();
+								for (const pixel of order.subarray(at)) left.push(pixel);
+								status = { ...status, returned: status.returned + left.length * (to - from) };
+								return { undecided: left, banded: anyBanded, settled: totalSettled };
+							},
+						},
+					}
+				: {}),
 			average: (layers) =>
 				filter
 					.then((held) => held.average(layers))
@@ -489,16 +702,33 @@ export function createGpuView(options: {
 					),
 			async own({ shading, capped, stopped }) {
 				const reader = probesReader(entries, shading, capped, eyeSeed !== 0);
-				const sound = await batches.sweep({
-					pipeline: probes,
-					pace: paces.probe,
-					total: width * height,
-					rows: PROBE_ROWS,
-					uniforms,
-					words: (first, count) => [first, count],
-					stopped: () => stopped() || held.gone,
-					read: reader.add,
+				const total = width * height;
+				const sweep = (keep?: Parameters<Batches['sweep']>[0]['keep']) =>
+					batches.sweep({
+						pipeline: probes,
+						pace: paces.probe,
+						total,
+						rows: PROBE_ROWS,
+						uniforms,
+						words: (first, count) => [first, count],
+						stopped: () => stopped() || held.gone,
+						read: reader.add,
+						...(keep ? { keep } : {}),
+					});
+				const sorter = await ready.sorter;
+				const sorted = await sorter.sort({
+					total,
+					kinds: reader.kinds,
+					from: reader.from,
+					trace: sweep,
 				});
+				if (stopped() || held.gone) return null;
+				if (sorted) {
+					if (sorted.uncertain) return null;
+					reader.addSorted(total, sorted);
+					return reader.block();
+				}
+				const sound = await sweep();
 				return sound && !reader.uncertain() ? reader.block() : null;
 			},
 			async trace({ pixels, only, from, to, stopped, add }) {
@@ -510,9 +740,19 @@ export function createGpuView(options: {
 				const order = tiled(pixels, width);
 				/** Adds what the GPU has made of a batch; the rest of it, if any, is for the CPU. */
 				const settle = async ({ result }: Slot, batch: Uint32Array, size: number) => {
+					const tMap0 = onMap ? performance.now() : 0;
 					const sums = await result
 						.mapAsync(MAP_READ, 0, size)
-						.then(() => (ended ? null : new Float32Array(result.getMappedRange(0, size))))
+						.then(() => {
+							if (onMap)
+								onMap({
+									bytes: size,
+									pixels: batch.length,
+									samples: to - from,
+									elapsedMs: performance.now() - tMap0,
+								});
+							return ended ? null : new Float32Array(result.getMappedRange(0, size));
+						})
 						.catch(() => null);
 					let done = 0;
 					while (sums && done < batch.length) {
@@ -534,13 +774,15 @@ export function createGpuView(options: {
 					if (sums && !ended) result.unmap();
 					for (const pixel of batch.subarray(done)) left.push(pixel);
 				};
+				const maxChunk = Math.max(64, 64 * device.limits.maxComputeWorkgroupsPerDimension);
 				let at = 0;
 				for (let turn = 0; at < order.length; turn++) {
 					const slot = slots[turn % BATCHES]!;
 					await readings[turn % BATCHES];
 					if (stopped()) return null;
 					if (held.gone) break;
-					const batch = order.subarray(at, at + BATCH);
+					const chunk = Math.min(BATCH, maxChunk, Math.max(1024, Math.ceil(pace.units / 64) * 64));
+					const batch = order.subarray(at, at + chunk);
 					const sample = new Uint32Array((RUN * UNIFORM_STRIDE) / 4);
 					for (let s = from; s < to; s++) {
 						const o = ((s - from) * UNIFORM_STRIDE) / 4;
@@ -591,7 +833,7 @@ export function createGpuView(options: {
 				const { device } = ready;
 				// A driver may put off some of its work until a program first runs, so run them on nothing.
 				const usage = USAGE.uniform | USAGE.storage;
-				const parts = Array.from({ length: 8 }, () =>
+				const parts = Array.from({ length: 9 }, () =>
 					device.createBuffer({ size: UNIFORM_STRIDE, usage }),
 				);
 				const { pipeline, probes, paths, layout } = await ready.view;
@@ -603,8 +845,9 @@ export function createGpuView(options: {
 				const encoder = device.createCommandEncoder();
 				const pass = encoder.beginComputePass();
 				pass.setPipeline(pipeline);
-				const all = [0, 1, 2, 3, 4, 5, 6, 7].map(entry);
-				pass.setBindGroup(0, device.createBindGroup({ layout, entries: all }), [0]);
+				const all = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(entry);
+				const warmViewGroup = device.createBindGroup({ layout, entries: all });
+				pass.setBindGroup(0, warmViewGroup, [0]);
 				pass.dispatchWorkgroups(1);
 				for (const other of [probes, paths]) {
 					pass.setPipeline(other);
@@ -612,11 +855,15 @@ export function createGpuView(options: {
 				}
 				pass.setPipeline(lists);
 				const some = [0, 1, 2, 3, 4, 6].map(entry);
-				const group = { layout: lists.getBindGroupLayout(0), entries: some };
-				pass.setBindGroup(0, device.createBindGroup(group));
+				const warmListLayout = lists.getBindGroupLayout(0);
+				const warmListGroup = device.createBindGroup({ layout: warmListLayout, entries: some });
+				pass.setBindGroup(0, warmListGroup);
 				pass.dispatchWorkgroups(1);
 				pass.end();
 				device.queue.submit([encoder.finish()]);
+				releaseGpuObject(device, warmViewGroup);
+				releaseGpuObject(device, warmListGroup);
+				releaseGpuObject(device, warmListLayout);
 				await device.queue.onSubmittedWorkDone();
 				for (const part of parts) part.destroy();
 			} catch {
@@ -677,6 +924,7 @@ export function createGpuView(options: {
 					device: ready.device,
 					layout,
 					world: held.buffers,
+					sources: held.sources,
 					owner: OWNER,
 					capacity,
 					onDone,
@@ -684,7 +932,14 @@ export function createGpuView(options: {
 				try {
 					if (!batches) return null;
 					const view = { key: '', width: 1, height: 1, inverseProjection: UNIT, world: UNIT };
-					const sweep: PatchSweep = (mode, seed, paths_, read) =>
+					const over = () => stopped() || held.gone;
+					const sweepOf = (
+						mode: 1 | 2,
+						seed: number,
+						paths_: Uint32Array,
+						read: Parameters<PatchSweep>[3],
+						keep?: Parameters<PatchTrace>[3],
+					) =>
 						batches.sweep({
 							pipeline: paths,
 							pace: paces.path,
@@ -702,20 +957,50 @@ export function createGpuView(options: {
 							),
 							words: (_, count) => [0, count, mode],
 							list: paths_,
-							stopped: () => stopped() || held.gone,
+							stopped: over,
 							read,
+							...(keep ? { keep } : {}),
 						});
-					const shown = daylightShown(caustic.runtime.field);
+					const sweep: PatchSweep = (...asked) => sweepOf(...asked);
 					const { cells } = held.packed;
+					const aim = async (powers: Float64Array) =>
+						(await light(held, ready, powers, { ...targets, powers }, null, clock)) &&
+						(await list(held, ready, 1, clock));
+					const { field } = caustic.runtime;
+					const late = lateSolveIn(field);
+					if (late?.light.shown) {
+						// Its light is here, so the light that patches send on is summed here too.
+						const solver = await ready.patchLight;
+						const rowOf = rowLookup(field.cellIds);
+						late.hold();
+						try {
+							const found = await solver.solve({
+								targets,
+								scene: ctx.scene,
+								trace: (mode, seed, paths_, keep) => sweepOf(mode, seed, paths_, () => {}, keep),
+								shown: field.daylight
+									? {
+											values: late.light.shown,
+											rowOf: Uint32Array.from(cells, ({ cellId }) => rowOf(cellId)),
+										}
+									: null,
+								aim,
+								stopped: over,
+							});
+							if (found !== 'undecided') return found;
+						} finally {
+							late.letGo();
+						}
+					}
+					const shown = await shownOf(field);
 					return await solvePatches({
 						targets,
 						patches,
 						scene: ctx.scene,
 						sweep,
+						here: async () => (await lateField(field)?.fill()) ?? true,
 						shown: shown && ((cell) => shown(cells[cell]!.cellId)),
-						aim: async (powers) =>
-							(await light(held, ready, powers, { ...targets, powers }, null, clock)) &&
-							(await list(held, ready, 1, clock)),
+						aim,
 						...clock,
 					});
 				} finally {
@@ -727,8 +1012,27 @@ export function createGpuView(options: {
 				return null;
 			}
 		},
-		release: drop,
+		release: () => {
+			retainedDisplay?.dispose();
+			retainedDisplay = null;
+			const device = world?.device ?? deviceUsed;
+			drop();
+			if (device) closeTables(device);
+		},
 		status: () => status,
+	};
+}
+
+/** What daylight has the cells show, from the CPU or from where it was solved. */
+async function shownOf(field: ReconstructedReceiverField) {
+	const late = lateSolveIn(field);
+	if (!late || !field.daylight) return daylightShown(field);
+	const values = await late.light.readShown();
+	if (!values) throw new Error('light-lost');
+	const rowOf = rowLookup(field.cellIds);
+	return (cellId: string): Rgb | null => {
+		const at = 3 * rowOf(cellId);
+		return at < 0 ? null : [values[at]!, values[at + 1]!, values[at + 2]!];
 	};
 }
 

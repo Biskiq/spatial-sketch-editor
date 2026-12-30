@@ -67,6 +67,7 @@ import {
 	resumeForwardBranch,
 } from './forward-walk-handlers';
 import type { RootHistoryInput } from './incident-history';
+import type { PlanarWalkDiagnosticEvent } from './planar-ownership';
 import { EMPTY_PREFIX_FLAGS } from './path';
 import { SpectralLanes } from './wavelength-lanes';
 export {
@@ -187,7 +188,7 @@ function ownForwardTransportContext(
 	const ownedInputs = freezeContract({
 		...inputs,
 		limits: { ...DEFAULT_FORWARD_LIMITS, ...(inputs.limits ?? {}) },
-		opaqueProposalMode: inputs.opaqueProposalMode ?? 'label-after-direction',
+		opaqueProposalMode: inputs.opaqueProposalMode ?? 's-only-proposal',
 		proposalId,
 	});
 	const ownedShading = immutableReadonlyMap(
@@ -443,6 +444,7 @@ function stepForwardPhoton(
 	});
 	ws.queries += 1;
 	ws.triangles += qRes.work.triangles;
+	ws.onRay?.(ws.origin, ws.direction, qRes.status === 'hit' ? qRes.hit.distance : 1e6);
 
 	if (qRes.status === 'uncertain') {
 		const p = curWalkPower(ws);
@@ -583,6 +585,12 @@ export function traceForwardRoot(
 	replicateId: string,
 	ordinal: number,
 	verifiedBinding?: ProducerBindingCheck,
+	onRay?: (
+		origin: readonly [number, number, number],
+		direction: readonly [number, number, number],
+		distance: number,
+	) => void,
+	onPhysicalEvent?: (event: PlanarWalkDiagnosticEvent) => void,
 ): ForwardRootTraceResult {
 	let proposalId: string;
 	let generation: ValidatedForwardGeneration;
@@ -732,6 +740,10 @@ export function traceForwardRoot(
 		stack: initialStack,
 		flags: EMPTY_PREFIX_FLAGS,
 		gathering: execCtx.gatheredSheets?.length ? 'clear' : 'off',
+		planarWordStage:
+			execCtx.ownedPlanarWords?.length && initialStack.length === 0 && emission.shadow ? 0 : 4,
+		planarWordSheet: null,
+		planarWordSolid: null,
 		throughput,
 		scalarPower,
 		origin: emission.origin,
@@ -757,6 +769,8 @@ export function traceForwardRoot(
 		rouletteResidual: 0,
 		passivityExcess: 0,
 		nonPassiveEvents: 0,
+		...(onRay ? { onRay } : {}),
+		...(onPhysicalEvent ? { onPhysicalEvent } : {}),
 	};
 	if (scalarPower === null) ws.labels.add('relative-rgb-ledger');
 

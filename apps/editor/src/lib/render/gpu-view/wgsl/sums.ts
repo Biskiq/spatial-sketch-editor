@@ -21,6 +21,21 @@ export const SUMS = {
 /** Rows of one pixel. */
 export const SUM_ROWS = SUMS.head + SUMS.surfaces * (SUMS.ordinary + SUMS.caustic);
 
+/**
+ * Whether a batch settled its pixel: every sample counts, none was left to the CPU, and all of its rows
+ * are finite, also those of how the light bounced, which would spread to neighbours. Bits tell, since a
+ * compiler may take it that no number is NaN.
+ */
+export const SOUND_WGSL = /* wgsl */ `
+fn sound(at: u32, samples: u32) -> bool {
+	if (batch[at + 1u].w != 0. || u32(batch[at].w + 0.5) != samples) { return false; }
+	for (var i = 0u; i < ${SUM_ROWS}u; i++) {
+		if (any((bitcast<vec4u>(batch[at + i]) & vec4u(0x7f800000u)) == vec4u(0x7f800000u))) { return false; }
+	}
+	return true;
+}
+`;
+
 export const SUMS_WGSL = /* wgsl */ `
 @group(0) @binding(6) var<storage, read> pixels: array<u32>;
 @group(0) @binding(7) var<storage, read_write> sums: array<vec4f>;

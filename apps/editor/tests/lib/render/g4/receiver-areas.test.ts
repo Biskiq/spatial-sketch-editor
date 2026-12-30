@@ -117,6 +117,7 @@ describe('the mesh of areas', () => {
 			contactRevision: 'c',
 			patchSizeM: 0.5,
 			cellSizeM: 0.125,
+			wholeOutward: true,
 		};
 		const plain = buildV1ReceiverGeometry({ ...options, cellSizeAt: cellSizeByArea(mixed.cells) });
 		expect(plain.ok && plain.mesh.cells).toEqual(mixed.built.mesh.cells);
@@ -139,6 +140,7 @@ describe('the mesh of areas', () => {
 					contactRevision: 'c',
 					patchSizeM: 0.5,
 					cellSizeM,
+					wholeOutward: true,
 					preparation: prepared,
 				},
 				createSliceClock(),
@@ -147,6 +149,37 @@ describe('the mesh of areas', () => {
 			const total = [...counts!.values()].reduce((sum, count) => sum + count[i]!, 0);
 			expect(built.ok && built.mesh.leafCount).toBe(total);
 		}
+	});
+
+	it('has one cell for a patch with the whole World behind it, where no traced light can come', async () => {
+		const fixture = await mirrorScene({ dielectric: true });
+		await fixture.host.run(1, fixture.epoch(), fixture.d1Job());
+		const outcome = await produceCaustic(
+			fixture.world.scene,
+			fixture.host,
+			2,
+			fixture.epoch(),
+			fixture.causticJob({ replicates: 2, rootsPerReplicate: 4096, cellSizeM: 0.125 }),
+			never,
+		);
+		if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+		const { field, mesh } = outcome.candidate;
+		const every = buildV1ReceiverGeometry({
+			scene: fixture.world.scene,
+			partitionGeneration: 'p',
+			coverageRevision: 'c',
+			contactRevision: 'c',
+			patchSizeM: 0.5,
+			cellSizeM: 0.125,
+		});
+		if (!every.ok) throw new Error(every.message);
+		const fine = new Set(every.mesh.cells.map(({ cellId }) => cellId));
+		const whole = mesh.cells.filter(({ cellId }) => !fine.has(cellId));
+		expect(whole.length).toBeGreaterThan(0);
+		expect(mesh.leafCount).toBeLessThan(every.mesh.leafCount - 8 * whole.length);
+		expect(receiverMeshCoveredArea(mesh)).toBeCloseTo(receiverMeshCoveredArea(every.mesh), 9);
+		for (const { cellId } of whole) expect(field.cells[cellId]!.combinedValues).toEqual([0, 0, 0]);
+		expect(mesh.cells.some(({ cellId }) => field.cells[cellId]!.combinedValues[0]! > 0)).toBe(true);
 	});
 
 	it('has no cell with no more area than rounding makes, which would cost its floor the index', async () => {

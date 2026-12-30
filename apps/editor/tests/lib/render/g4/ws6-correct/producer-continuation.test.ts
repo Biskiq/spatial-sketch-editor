@@ -22,8 +22,10 @@ import {
 } from '$lib/render/g4/caustic-producer';
 import {
 	createWs6ProductionPlan,
+	ws6PlanKey,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
+import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof mirrorScene>>;
@@ -86,6 +88,7 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 			sourceId: 'sun',
 			targetRoots,
 			targetPerReplicate,
+			capRoots: targetRoots,
 			exponent: steps - 1,
 			sparse: false,
 			unresolvedFlags: [],
@@ -112,16 +115,17 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 			})),
 		),
 	}));
-	return {
+	const plan = {
 		contract: 'g4-ws6-production-plan/v1',
-		planKey: 'tiny-producer-plan',
 		replicateCount,
 		sources,
+		workRoots: targetRoots,
 		milestones,
 		unresolvedFlags: [],
 		planReasons: [],
 		deterministicZeroSources: [],
 	} as unknown as Ws6ProductionPlan;
+	return { ...plan, planKey: ws6PlanKey(plan) };
 }
 
 function expectReleased(released: readonly CausticReleaseState[]) {
@@ -171,7 +175,8 @@ describe('WS6 producer single continuation', () => {
 			fixture.host,
 			3,
 			fixture.epoch(),
-			fixture.causticJob(COARSE),
+			// The plan says nothing of how to aim, so its paths are not budgeted.
+			fixture.causticJob({ ...COARSE, pathBudgets: false }),
 			() => false,
 		);
 		if (direct.status !== 'published') throw new Error(JSON.stringify(direct));
@@ -356,8 +361,13 @@ describe('WS6 producer single continuation', () => {
 
 	it('retains a continuation final seal for gain-only relight reuse', async () => {
 		const fixture = await settled();
+		// What paths meet is said of their light, however often it is used again.
+		const textured = (job: ReturnType<typeof fixture.causticJob>) => ({
+			...job,
+			shading: job.shading.map(([id, own]) => [id, { ...own, labels: [...own.labels, 'textured-shading-approximate'] }] as const),
+		}) as typeof job;
 		const budget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 } as const;
-		const plan = {
+		const unnamed = {
 			...tinyPlan(2, 256, 1),
 			partitionRefinement: {
 				baseCellSizeM: 0.5,
@@ -379,9 +389,10 @@ describe('WS6 producer single continuation', () => {
 						'v1-cell-46c47f1dhzm4i000751e5b:q0', 'v1-cell-46c47f1dhzm4i000751e5b:q1', 'v1-cell-46c47f1dhzm4i0dw751e5b:q0',
 					],
 				],
-				partitionGeneration: 'g4-receiver-partition/v1:135ea0077c91541b',
+				partitionGeneration: 'g4-receiver-partition/v1:0160fe19e4599875',
 			},
 		} as Ws6ProductionPlan;
+		const plan = { ...unnamed, planKey: ws6PlanKey(unnamed) };
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
 		const store = createCausticRelightableStore(capacity);
 		try {
@@ -390,7 +401,7 @@ describe('WS6 producer single continuation', () => {
 				d1: fixture.host,
 				id: 11,
 				epoch: fixture.epoch(),
-				job: fixture.causticJob(budget),
+				job: textured(fixture.causticJob(budget)),
 				stopped: () => false,
 				observers: { relightable: store },
 				continuationId: 'cont-relight-retain',
@@ -408,6 +419,7 @@ describe('WS6 producer single continuation', () => {
 			});
 			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
 			expect(outcome.report.labels).toContain('relight-retained');
+			expect(outcome.report.labels).toContain('textured-shading-approximate');
 			expect(outcome.report.labels).toContain('ws6-adaptive-replayed');
 			expect(outcome.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(outcome.report.lifecycle.relight.outcome).toBe('retained');
@@ -428,12 +440,15 @@ describe('WS6 producer single continuation', () => {
 				fixture.host,
 				13,
 				fixture.epoch(),
-				fixture.causticJob(budget),
+				textured(fixture.causticJob(budget)),
 				() => false,
 				{ capacity, relightable: store },
 			);
 			if (relit.status !== 'published') throw new Error(JSON.stringify(relit));
 			expect(relit.report.labels).toContain('relight-reused');
+			expect(relit.report.labels).toContain('textured-shading-approximate');
+			// How the first light was made is not what it is.
+			expect(relit.report.labels).not.toContain('relight-retained');
 			expect(relit.report.labels).toContain('ws6-adaptive-replayed');
 			expect(relit.report.lifecycle.receiverGeometryKey).toContain('g4-ws6-adaptive-geometry/v1');
 			expect(relit.report.roots).toBe(0);
@@ -445,7 +460,65 @@ describe('WS6 producer single continuation', () => {
 		}
 	}, 60_000);
 
-	it('reuses a retained design whose targets still hold and redesigns one without evidence', async () => {
+	it('says that sunlight through flat glass had no room, and gives everything back', async () => {
+		for (const full of [true, false]) {
+			const fixture = await mirrorScene({ dielectric: true, noMirror: true });
+			expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+			const capacity = createOpticalCapacity();
+			const outcome = await produceCaustic(
+				fixture.world.scene,
+				fixture.host,
+				2,
+				fixture.epoch(),
+				fixture.causticJob(COARSE),
+				() => false,
+				{
+					capacity: {
+						...capacity,
+						reserve: (owner, ...rest) =>
+							full && owner === 'g4-planar-field' ? null : capacity.reserve(owner, ...rest),
+					},
+				},
+			);
+			expect([outcome.status, 'reason' in outcome && outcome.reason]).toEqual(
+				full ? ['withheld', 'planar-field-capacity-refused'] : ['published', false],
+			);
+			expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		}
+	}, 60_000);
+
+	it('says that a mirror was never sampled when no light finds it, and does not when some does', async () => {
+		for (const hidden of [true, false]) {
+			const fixture = await mirrorScene({ dielectric: true, ...(hidden ? { mirrorHeight: -1 } : {}) });
+			expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+			const planned = await allocateCausticProductionPlan({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				id: 2,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(COARSE),
+				stopped: () => false,
+			});
+			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome));
+			const { continuation } = await open(fixture, planned.plan);
+			const outcome = await continuation.runStep({
+				step: 0,
+				ranges: planned.plan.milestones[0]!.ranges,
+				finalSeal: true,
+			});
+			if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+			const [mirror, glass] = outcome.report.terminal!.casters;
+			expect(mirror).toMatchObject({ sparse: hidden, reasons: hidden ? ['unobserved-caster'] : [] });
+			// Light finds the glass in both Worlds. Most of it is sampled apart from the photons, which does
+			// not stand in for them: the few that are left are too few to go by.
+			expect(glass!.sparse).toBe(true);
+			expect(glass!.reasons).not.toContain('unobserved-caster');
+			expect(glass!.reasons).toContain('replicate-1:fewer-than-32-positive-roots');
+			expect(ws6PublishedReplyFlags(outcome.report)?.missingSampledStrata).toBe(true);
+		}
+	}, 120_000);
+
+	it('reuses a retained design under a gain edit, with and without evidence to judge it by', async () => {
 		for (const [withTargets, budget] of [
 			[true, COARSE],
 			// A World too large for the cells asked for, so its mesh is a coarser one.
@@ -526,11 +599,11 @@ describe('WS6 producer single continuation', () => {
 					);
 					expect(answered.report.labels).toContain('relight-reused');
 				} else {
-					expect(edited.allocation.reason).not.toBe('relight-reused');
-					expect(edited.plan.terminalTargets).toBeTruthy();
-					expect(answered.report.labels).not.toContain('relight-reused');
-					// The new design replaces the old evidence, so it is not repeated.
-					expect((await allocate(25)).allocation.reason).toBe('relight-reused');
+					// A gain edit traces nothing, though the design kept no evidence to judge it by.
+					expect(edited.allocation.reason).toBe('relight-reused');
+					expect(edited.plan.terminalTargets).toBeUndefined();
+					expect(answered.report.roots).toBe(0);
+					expect(answered.report.terminal).toBeNull();
 				}
 			} finally {
 				store.releaseAll();

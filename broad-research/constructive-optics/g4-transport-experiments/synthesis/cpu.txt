@@ -1,0 +1,4 @@
+scatter ts {"size":1692208,"out":1065168,"code":872,"linear":0,"baseline":54779904,"peakKiB":73480,"cold":20.7357,"init":0.2306,"warm":0.7721,"core":0.7452,"boundary":0.0003} maxRSSKiB 74624
+scatter wasm {"size":1692208,"out":1065168,"code":814,"linear":2883584,"baseline":54665216,"peakKiB":76592,"cold":18.746,"init":0.462,"warm":0.2196,"core":0.1508,"boundary":0.046} maxRSSKiB 77008
+clip ts {"size":131072,"out":2097152,"code":872,"linear":0,"baseline":47054848,"peakKiB":74256,"cold":20.8146,"init":0.2185,"warm":0.8311,"core":0.7984,"boundary":0.0003} maxRSSKiB 75248
+clip wasm {"size":131072,"out":2097152,"code":814,"linear":2293760,"baseline":47095808,"peakKiB":75616,"cold":19.7965,"init":0.4826,"warm":0.4839,"core":0.4186,"boundary":0.0353} maxRSSKiB 75824

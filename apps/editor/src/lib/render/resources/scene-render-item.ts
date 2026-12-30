@@ -196,8 +196,10 @@ export type SceneRenderItem = {
 	};
 	/** The authored entity id: the retained representation's patch key. */
 	readonly id: string;
-	/** Content identity: an unchanged key means nothing to do. */
+	/** What it is, wherever it stands: another key is another body. */
 	readonly key: string;
+	/** Position, rotation and scale. A change moves the retained root. */
+	readonly placementKey: string;
 	readonly geometry: GeometrySpec;
 	/** Unit-geometry scale reproducing the authored dimensions. */
 	readonly geometryScale: SceneVec3;

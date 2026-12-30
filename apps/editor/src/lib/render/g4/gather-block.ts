@@ -26,8 +26,20 @@ import {
 	type ReceiverGatherContext,
 } from './receiver-gather';
 import { hashString128 } from './measure-stage';
+import type { KeptLitWorld, LitLoan } from './kept-lit';
 import { gatherReflected, litPointsSteps, type LitPoints } from './reflected-gather';
 import type { V1PatchChartBinding } from './receiver-v1-geometry';
+import {
+	reverseCertificate,
+	reverseOwned,
+	type ReverseGatherDispatch,
+} from './reverse-gather-dispatch';
+import {
+	integrateReverseGather,
+	openReverseGather,
+	type ReverseGatherReceiver,
+	type ReverseGatherScene,
+} from './reverse-planar-gather';
 import { DEFAULT_SPECTRAL_BASIS, SPECTRAL_MEASURE_TAG } from './spectral-contract';
 import {
 	projectSpectralBundle,
@@ -58,6 +70,9 @@ export type GatherCells = {
 	/** Index into `materials`, or −1. */
 	readonly material: Int32Array;
 	readonly materials: readonly string[];
+	/** Index into `occurrences` of the surface each cell lies on. */
+	readonly occurrence?: Int32Array;
+	readonly occurrences?: readonly string[];
 };
 const FRAME = 4;
 
@@ -76,6 +91,9 @@ export function* packGatherCellsSteps(
 	const areas = createFloats();
 	const frames = new Float64Array(leaves.length * FRAME);
 	const material = new Int32Array(leaves.length).fill(-1);
+	const occurrences = [...new Set(leaves.map((leaf) => leaf.occurrencePath))];
+	const placeOf = new Map(occurrences.map((path, index) => [path, index]));
+	const occurrence = Int32Array.from(leaves, (leaf) => placeOf.get(leaf.occurrencePath)!);
 	for (const [i, leaf] of leaves.entries()) {
 		if (i % 2048 === 2047) yield;
 		starts[i + 1] = starts[i]!;
@@ -98,6 +116,8 @@ export function* packGatherCellsSteps(
 		frames,
 		material,
 		materials,
+		occurrence,
+		occurrences,
 	};
 }
 
@@ -138,10 +158,30 @@ function cellAt(cells: GatherCells, i: number): GatherCell {
 	};
 }
 
+/** One packed cell as the reverse integral reads it. */
+export function reverseReceiverOf(cells: GatherCells, i: number): ReverseGatherReceiver | null {
+	const occurrencePath = cells.occurrences?.[cells.occurrence?.[i] ?? -1] ?? null;
+	const [from, to] = [cells.starts[i]!, cells.starts[i + 1]!];
+	if (cells.material[i]! < 0 || occurrencePath === null || !(to > from)) return null;
+	const { corners } = cells;
+	const corner = (at: number): Vec3 => [corners[at]!, corners[at + 1]!, corners[at + 2]!];
+	return {
+		occurrencePath,
+		normal: gatherCellNormal(cells, i),
+		triangles: Array.from({ length: to - from }, (_, k) => {
+			const at = 9 * (from + k);
+			return [corner(at), corner(at + 3), corner(at + 6)] as const;
+		}),
+		coveredAreaM2: cells.frames[i * FRAME + 3]!,
+	};
+}
+
 /** Everything blocks read besides the scene; plain data. */
 export type GatherSetup = {
 	readonly cells: GatherCells;
 	readonly sources: readonly GatheredSource[];
+	/** Sheets of the scene, each of which is judged by light of its own. */
+	readonly sheetCount: number;
 	readonly air: Pick<ReceiverGatherContext, 'fog' | 'weather' | 'rectEmitters'>;
 	/** Names the random streams of this run; runs with different seeds are independent. */
 	readonly seed: number;
@@ -149,6 +189,8 @@ export type GatherSetup = {
 	readonly receivers: ReadonlyMap<string, SurfaceShading>;
 	/** What surfaces are made of, by the material id of a hit. */
 	readonly surfaces: ReadonlyMap<string, SurfaceShading>;
+	/** Cells whose direct light the reverse integral owns, settled before any draw. */
+	readonly reverse?: ReverseGatherDispatch;
 };
 
 export type GatherRequest = {
@@ -164,6 +206,15 @@ export type GatherRequest = {
 	readonly visit: number;
 };
 
+export type GatherBlockMoments = {
+	/** Cell index for each lit separable cell in this block. */
+	readonly cells: Uint32Array;
+	/** 4 floats per lit cell: `[momR, momG, momB, power]`. */
+	readonly moments: Float64Array;
+	/** Optional 36 floats per lit cell (`U_BAND_STRIDE`): 12 wavelength bands × 3 channels. */
+	readonly bands: Float32Array | null;
+};
+
 export type GatherBlock = {
 	/** Basis irradiance summed over the samples: of each batch, each cell, three values. */
 	readonly sums: Float64Array;
@@ -173,9 +224,19 @@ export type GatherBlock = {
 	readonly flux: Float64Array;
 	/** Of each batch, its samples with light and the most that one of them brought. */
 	readonly lit: Float64Array;
+	/**
+	 * Evidence by sheet, `[batch * sheetPaths.length + sheet][posRoots, absTotal, maxAbs]`.
+	 * `sheetPaths` names every sheet that was watched: light of any other is not told apart.
+	 */
+	readonly sheetPaths?: readonly string[];
+	readonly sheetLit?: Float64Array;
 	/** Every sample of light that stays with the cells: `cells` names them, `light` holds them. */
 	readonly cells: Uint32Array;
 	readonly light: Float64Array;
+	/** Its light stayed where it was made: every value here is zero. */
+	readonly kept?: true;
+	/** Optional pre-reduced separable U-moments + bands (single-writer GPU direct gather). */
+	readonly moments?: GatherBlockMoments;
 	readonly work: GatherWork;
 };
 
@@ -221,6 +282,10 @@ export type GatherSamples = {
 	readonly starts: Uint32Array;
 	readonly payload: (sample: number) => SpectralBundlePayload;
 	readonly direction: (sample: number) => Vec3;
+	/** Optional originating sheet path for per-sheet physical evidence attribution. */
+	readonly sheetPath?: (sample: number) => string | undefined;
+	/** Optional draw index within the (cell, batch) item for per-draw root aggregation. */
+	readonly draw?: (sample: number) => number;
 };
 
 export type GatherBlocks = {
@@ -229,12 +294,16 @@ export type GatherBlocks = {
 	fromSamples(request: GatherRequest, samples: GatherSamples): Generator<void, GatherBlock, void>;
 	/** The photons that light a block of light that reflected once, the same for the whole batch. */
 	litSteps(request: GatherRequest, work: GatherWork): Generator<void, LitPoints, void>;
+	/** Lets go of the photons, for whoever opened this with room to keep them. */
+	close(): void;
 };
 
 export function openGatherBlocks(
 	scene: OpticalScene,
 	sheets: GatherSheets,
 	setup: GatherSetup,
+	/** Photons that an earlier World traced, and room for those of this one. */
+	kept: KeptLitWorld | null = null,
 ): GatherBlocks {
 	const { cells, sources, seed } = setup;
 	const ctx = { scene, ...setup.air, shading: setup.surfaces };
@@ -243,7 +312,11 @@ export function openGatherBlocks(
 		return shading ? matteResponseOf(shading) : null;
 	});
 	/** Photons of the last few batches asked for: every block of a batch reads the same ones. */
-	const lit = new Map<string, LitPoints>();
+	const lit = new Map<string, { readonly points: LitPoints; readonly loan: LitLoan | null }>();
+	let closed = false;
+	let reverseScene: ReverseGatherScene | null = null;
+	const sheetPaths = [...sheets.byPath.keys()].sort();
+	const sheetIndexByPath = new Map(sheetPaths.map((path, index) => [path, index]));
 
 	function* litSteps(
 		{ source: index, batch, visit }: GatherRequest,
@@ -254,12 +327,37 @@ export function openGatherBlocks(
 		const stream = index * GATHER_BATCHES + batch;
 		const key = `${stream}|${visit}`;
 		const known = lit.get(key);
-		if (known) return known;
+		if (known) return known.points;
 		const random = gatherStream(seed, -1, stream, visit);
-		const points = yield* litPointsSteps(ctx, sheets, source, LIT_PHOTONS, random, work);
-		if (lit.size >= 2) lit.delete(lit.keys().next().value!);
-		lit.set(key, points);
-		return points;
+		const loan = kept?.loan(index, batch, visit, LIT_PHOTONS) ?? null;
+		let held = false;
+		try {
+			const points = yield* litPointsSteps(
+				ctx,
+				sheets,
+				source,
+				LIT_PHOTONS,
+				random,
+				work,
+				loan?.before,
+				loan?.trail ?? false,
+			);
+			// Two may trace a batch at once, and either would do.
+			const other = lit.get(key);
+			if (other) return other.points;
+			loan?.keep(points);
+			if (closed) return points;
+			if (lit.size >= 2) forget(lit.keys().next().value!);
+			lit.set(key, { points, loan });
+			held = true;
+			return points;
+		} finally {
+			if (!held) loan?.close();
+		}
+	}
+	function forget(key: string): void {
+		lit.get(key)?.loan?.close();
+		lit.delete(key);
 	}
 
 	/** Adds samples to a block, and what they show where eye paths see that for themselves. */
@@ -270,6 +368,8 @@ export function openGatherBlocks(
 			to - from,
 			batches,
 			batch === null && isSampledWhereSeen(sources[request.source]!),
+			sheetPaths,
+			sheetIndexByPath,
 		);
 		const { shown } = out;
 		return {
@@ -280,8 +380,13 @@ export function openGatherBlocks(
 				const response = shown ? responses[cells.material[i]!]! : null;
 				const normal = gatherCellNormal(cells, i);
 				const [t, u] = tangentFrame(normal);
-				return (b: number, payload: SpectralBundlePayload, incomingDirection: Vec3) => {
-					out.add(i - from, b, area, payload);
+				return (
+					b: number,
+					payload: SpectralBundlePayload,
+					incomingDirection: Vec3,
+					sheetPath?: string,
+				) => {
+					out.add(i - from, b, area, payload, sheetPath);
 					if (!shown) out.keep(i, payload, incomingDirection);
 					if (!shown || !response) return;
 					const wi = toLocal(incomingDirection, t, u, normal);
@@ -294,7 +399,7 @@ export function openGatherBlocks(
 
 	function* fromSamples(
 		request: GatherRequest,
-		{ work, starts, payload, direction }: GatherSamples,
+		{ work, starts, payload, direction, sheetPath, draw }: GatherSamples,
 	): Generator<void, GatherBlock, void> {
 		const { from, to, batch } = request;
 		const { out, of } = depositor(request);
@@ -303,44 +408,95 @@ export function openGatherBlocks(
 			if (starts[item] === starts[item + batches]) continue;
 			if (item % 64 === 0) yield;
 			const deposit = of(i);
-			for (let b = 0; b < batches; b++)
-				for (let k = starts[item + b]!; k < starts[item + b + 1]!; k++)
-					deposit(b, payload(k), direction(k));
+			for (let b = 0; b < batches; b++) {
+				let prevDraw = -1;
+				for (let k = starts[item + b]!; k < starts[item + b + 1]!; k++) {
+					if (draw) {
+						const d = draw(k);
+						if (prevDraw >= 0 && d !== prevDraw) out.endDraw(b);
+						prevDraw = d;
+					}
+					deposit(b, payload(k), direction(k), sheetPath?.(k));
+					if (!draw) out.endDraw(b);
+				}
+				if (draw && prevDraw >= 0) out.endDraw(b);
+			}
 		}
-		const { sums, shown, flux, lit } = out;
-		return { sums, shown, flux, lit, work, ...out.kept() };
+		const { sums, shown, flux, lit, sheetLit } = out;
+		return {
+			sums,
+			shown,
+			flux,
+			lit,
+			...(sheetPath && sheetPaths.length > 0 ? { sheetPaths, sheetLit } : {}),
+			work,
+			...out.kept(),
+		};
 	}
 
 	function* direct(request: GatherRequest): Generator<void, GatherBlock, void> {
 		const { from, to, samples, batches, visit } = request;
 		const source = sources[request.source]!;
 		const { out, of } = depositor(request);
-		const { work, sums, shown, flux, lit } = out;
+		const { work, sums, shown, flux, lit, sheetLit } = out;
 		let sinceYield = SAMPLE_STEP;
+		const owned = reverseOwned(setup.reverse, request.source);
 		for (let i = from; i < to; i++) {
 			if (cells.material[i]! < 0) continue;
 			const cell = cellAt(cells, i);
 			const add = of(i);
+			const certificate = owned?.has(i)
+				? reverseCertificate(
+						(reverseScene ??= openReverseGather(ctx, sheets)),
+						source,
+						reverseReceiverOf(cells, i),
+					)
+				: null;
 			for (let b = 0; b < batches; b++) {
 				if (sinceYield >= SAMPLE_STEP) {
 					sinceYield = 0;
 					yield;
 				}
+				if (certificate) {
+					let last = -1;
+					integrateReverseGather(
+						certificate,
+						source,
+						samples,
+						gatherStream(seed, cells.names[i]!, request.source * GATHER_BATCHES + b, visit),
+						({ sample, payload, direction, sheetPath }) => {
+							if (last >= 0 && sample !== last) out.endDraw(b);
+							last = sample;
+							add(b, payload, direction, sheetPath);
+						},
+					);
+					if (last >= 0) out.endDraw(b);
+					sinceYield += samples;
+					continue;
+				}
 				const queries = work.queries;
-				const deposit: GatherDeposit = (light, incomingDirection) =>
-					add(b, payloadOf(light), incomingDirection);
+				const deposit: GatherDeposit = (light, incomingDirection, sheetPath) =>
+					add(b, payloadOf(light), incomingDirection, sheetPath);
 				const random = gatherStream(
 					seed,
 					cells.names[i]!,
 					request.source * GATHER_BATCHES + b,
 					visit,
 				);
-				gatherCell(ctx, sheets, source, cell, samples, random, work, deposit);
+				gatherCell(ctx, sheets, source, cell, samples, random, work, deposit, () => out.endDraw(b));
 				// A sample takes two ray queries at most, but a point behind a sheet draws the sun many times.
 				sinceYield += Math.max(samples, (work.queries - queries) / 2);
 			}
 		}
-		return { sums, shown, flux, lit, work, ...out.kept() };
+		return {
+			sums,
+			shown,
+			flux,
+			lit,
+			...(sheetLit ? { sheetPaths, sheetLit } : {}),
+			work,
+			...out.kept(),
+		};
 	}
 
 	function* reflected(
@@ -350,7 +506,7 @@ export function openGatherBlocks(
 		const { from, to, samples, batch, visit } = request;
 		const stream = request.source * GATHER_BATCHES + batch;
 		const { out, of } = depositor(request);
-		const { work, sums, flux } = out;
+		const { work, sums, flux, sheetLit } = out;
 		const points = yield* litSteps(request, work);
 		let since = work.queries;
 		for (let i = from; i < to; i++) {
@@ -364,19 +520,33 @@ export function openGatherBlocks(
 			if (cell.cumulativeArea.length === 0) continue;
 			const random = gatherStream(seed, cells.names[i]!, stream, -1 - visit);
 			const add = of(i);
-			const deposit: GatherDeposit = (light, incomingDirection) =>
-				add(0, payloadOf(light), incomingDirection);
+			const deposit: GatherDeposit = (light, incomingDirection, sheetPath) =>
+				add(0, payloadOf(light), incomingDirection, sheetPath);
 			for (let k = 0; k < samples; k++) {
 				const point = pointOn(cell, random(), random(), random());
 				gatherReflected(ctx, sheets, source, points, point, random, work, deposit);
+				out.endDraw(0);
 			}
 		}
-		return { sums, shown: null, flux, lit: out.lit, work, ...out.kept() };
+		return {
+			sums,
+			shown: null,
+			flux,
+			lit: out.lit,
+			...(sheetLit ? { sheetPaths, sheetLit } : {}),
+			work,
+			...out.kept(),
+		};
 	}
 
 	return {
 		fromSamples,
 		litSteps,
+		close() {
+			closed = true;
+			for (const key of [...lit.keys()]) forget(key);
+			kept?.close();
+		},
 		steps(request) {
 			if (request.batch === null) return direct(request);
 			const source = sources[request.source]!;
@@ -386,19 +556,36 @@ export function openGatherBlocks(
 	};
 }
 
-function collectBlock(count: number, batches: number, shown: boolean) {
+function collectBlock(
+	count: number,
+	batches: number,
+	shown: boolean,
+	sheetPaths: readonly string[] = [],
+	sheetIndexByPath?: ReadonlyMap<string, number>,
+) {
 	const sums = new Float64Array(batches * count * 3);
 	const flux = new Float64Array(batches * 3);
 	const lit = new Float64Array(batches * 2);
+	const sheetCount = sheetPaths.length;
+	const sheetLit = sheetCount > 0 ? new Float64Array(batches * sheetCount * 3) : undefined;
+	let drawTotalSize = 0;
+	const drawSheetSizes = sheetCount > 0 ? new Float64Array(sheetCount) : null;
 	const cells: number[] = [];
 	let light = new Float64Array(LIGHT * 256);
 	return {
 		sums,
 		flux,
 		lit,
+		sheetLit,
 		shown: shown ? new Float64Array(count * 3) : null,
 		work: newGatherWork(),
-		add(cell: number, batch: number, area: number, payload: SpectralBundlePayload) {
+		add(
+			cell: number,
+			batch: number,
+			area: number,
+			payload: SpectralBundlePayload,
+			sheetPath?: string,
+		) {
 			const basis = projectSpectralBundle(payload);
 			let size = 0;
 			for (let c = 0; c < 3; c++) {
@@ -407,8 +594,32 @@ function collectBlock(count: number, batches: number, shown: boolean) {
 				size += Math.abs(basis[c]!) * area;
 			}
 			if (!(size > 0)) return;
-			lit[batch * 2]! += 1;
-			lit[batch * 2 + 1] = Math.max(lit[batch * 2 + 1]!, size);
+			drawTotalSize += size;
+			if (drawSheetSizes && sheetPath !== undefined) {
+				const si = sheetIndexByPath?.get(sheetPath);
+				if (si !== undefined) drawSheetSizes[si]! += size;
+			}
+		},
+		/** Aggregate all deposits from the same draw into one root contribution per sheet and source. */
+		endDraw(batch: number) {
+			if (drawTotalSize > 0) {
+				lit[batch * 2]! += 1;
+				lit[batch * 2 + 1] = Math.max(lit[batch * 2 + 1]!, drawTotalSize);
+				drawTotalSize = 0;
+			}
+			if (sheetLit && drawSheetSizes) {
+				const base = batch * sheetCount * 3;
+				for (let s = 0; s < sheetCount; s++) {
+					const val = drawSheetSizes[s]!;
+					if (val > 0) {
+						const off = base + s * 3;
+						sheetLit[off]! += 1;
+						sheetLit[off + 1]! += val;
+						sheetLit[off + 2] = Math.max(sheetLit[off + 2]!, val);
+						drawSheetSizes[s] = 0;
+					}
+				}
+			}
 		},
 		keep(cell: number, payload: SpectralBundlePayload, direction: Vec3) {
 			const at = cells.length * LIGHT;

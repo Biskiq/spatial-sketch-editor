@@ -19,8 +19,14 @@ import {
 	type CausticNavigationRequest,
 } from '../g4/navigation-display';
 import type { CausticOutcome } from '../g4/caustic-producer';
-import type { DisplayRequest } from './display';
+import type { DisplayLevel, DisplayRequest } from './display';
+import type { Vec3 } from '../atmosphere/types';
+import type { SurfaceLayout } from '../skylight/surface-layout';
+import { type LiveKit, liveKitSteps, livePoints } from '../live-light/kit';
 import type { PointHelp } from './point-blocks';
+import type { ReadRays } from './resident-rays';
+import { operatorRows } from './operator';
+import { residentRows } from './resident-exchange';
 
 /** A resolved resident caustic generation for the WS2 navigation term. */
 export type CausticNavigationGeneration = {
@@ -28,6 +34,33 @@ export type CausticNavigationGeneration = {
 	readonly isLive: () => boolean;
 };
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
+import type { OpticalCapacity } from '../optics/capacity';
+import { dielectricSceneSignature } from '../optics/query';
+import { worldKeyOf } from '../g4/world-objects';
+import { createKeptSolves } from './kept-solves';
+
+/** The display on screen, for which a page wants the solve itself. */
+export type LiveKitRequest = {
+	readonly sources: string;
+	readonly level: DisplayLevel;
+	readonly sites: readonly (Vec3 | null)[];
+	readonly charts: SurfaceLayout | null;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners: readonly (string | null)[];
+	/** Whether the air between surfaces takes light away. */
+	readonly fog: boolean;
+};
+export type LiveKitOutcome =
+	| {
+			readonly status: 'published';
+			readonly epoch: Epoch;
+			readonly kit: LiveKit;
+	  }
+	| {
+			readonly status: 'refused' | 'cancelled' | 'superseded';
+			readonly epoch: Epoch;
+			readonly reason: string;
+	  };
 
 export type DiffuseJob = {
 	options: Partial<DiffuseOptions>;
@@ -36,6 +69,7 @@ export type DiffuseJob = {
 		string,
 		{
 			rho: [number, number, number];
+			gloss?: [number, number, number];
 			labels?: string[];
 			wet?: import('@portfolio/project-model/materials').Wettable;
 		},
@@ -83,6 +117,7 @@ export function resultTransfers(
 		receivers.uncertain,
 	];
 	if (patches) arrays.push(patches.area, patches.rho, patches.h0, patches.b, patches.withheld);
+	if (patches?.send) arrays.push(patches.send);
 	const caustic = outcome.result.caustic;
 	if (caustic) {
 		if (caustic.incident) arrays.push(caustic.incident);
@@ -149,6 +184,7 @@ export function ordinaryBaselineResult(result: DiffusePublication): DiffuseResul
 			keys: [...patches.keys],
 			area: Float64Array.from(patches.area),
 			rho: Float64Array.from(patches.rho),
+			...(patches.send ? { send: Float64Array.from(patches.send) } : {}),
 			h0: Float64Array.from(patches.h0),
 			b: Float64Array.from(ordinary.b),
 			withheld: Uint8Array.from(ordinary.withheld),
@@ -164,6 +200,10 @@ export function createDiffuseHost(
 	scene: OpticalScene,
 	/** Get helpers ready for the rays of an update. */
 	help?: () => PointHelp,
+	/** Pays for solves that are kept for a World that comes back. */
+	capacity?: OpticalCapacity,
+	/** Optional GPU-resident coupled D1 solver with global weighted residual certification. */
+	gpuCoupledSolve?: import('./engine-types').DiffuseRequest['gpuCoupledSolve'],
 ) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
@@ -184,8 +224,7 @@ export function createDiffuseHost(
 	/** Whoever is not wanted any more, also while it makes way for another. */
 	const cancelled = new Set<number>();
 	const open = new Set<number>();
-	/** What the engine's retained solution was published for. */
-	let solved: {
+	type Solved = {
 		epoch: Epoch;
 		sources: string;
 		/** As the caller gave it; `surfaces` is the part that the scene reads. */
@@ -193,7 +232,13 @@ export function createDiffuseHost(
 		surfaces: string;
 		quality: DiffuseResult['quality'];
 		labels: readonly string[];
-	} | null = null;
+	};
+	/** What the engine's retained solution was published for. */
+	let solved: Solved | null = null;
+	const kept = createKeptSolves<Solved>(capacity);
+
+	/** What the present solve took, which is what it costs to forget it. */
+	let costMs = 0;
 
 	const yieldDisplay = () => yieldBehind(URGENCY.display);
 
@@ -258,20 +303,42 @@ export function createDiffuseHost(
 			// leaves the engine's `#state` and `#ordinary` untouched until commit;
 			// keep `solved` intact so `closure()` continues returning `B_ordinary / π`
 			// without aborting in-flight G3 tiles. The same holds for one more display of it.
-			const previous = solved;
+			let previous = solved;
 			// A view may list materials that no surface of the accepted scene shows.
 			const shown = new Set<string | undefined>();
 			for (const occurrence of scene.occurrences.values())
 				for (const material of occurrence.materials) shown.add(material?.drawableId);
 			const surfaces = JSON.stringify(job.reflectance.filter(([drawable]) => shown.has(drawable)));
 			const key = JSON.stringify(job.options);
-			const same =
+			let same =
 				previous !== null &&
 				pending.length === 0 &&
 				sameEpoch(previous.epoch, epoch) &&
 				previous.sources === job.sources.key &&
 				previous.surfaces === surfaces &&
 				key === optionsKey;
+			const content = JSON.stringify([
+				worldKeyOf(scene),
+				dielectricSceneSignature(scene),
+				job.sources.key,
+				surfaces,
+				key,
+			]);
+			// An undo brings back a World that was solved: its light stands as it was, for this epoch.
+			const found = same ? null : kept.take(content);
+			if (found) {
+				if (!engine || key !== optionsKey) engine = new DiffuseEngine(job.options);
+				optionsKey = key;
+				engine.resume(found.solve);
+				pending = [];
+				costMs = found.costMs;
+				previous = solved = {
+					...found.told,
+					epoch,
+					reflectance: JSON.stringify(job.reflectance),
+				};
+				same = true;
+			}
 			token.restorable = same;
 			if (!same) solved = null;
 			if (!engine || key !== optionsKey) {
@@ -279,6 +346,7 @@ export function createDiffuseHost(
 				optionsKey = key;
 			}
 			const activeEngine = engine;
+			const started = performance.now();
 			const consumed = pending.length;
 			const byDrawable = new Map(job.reflectance);
 			const reflectance = new Map<
@@ -291,10 +359,13 @@ export function createDiffuseHost(
 					if (material && entry) reflectance.set(material.id, entry);
 				}
 			// A solve with caustic light has its helpers already.
-			helping = job.display || !(same || job.caustic) ? (help?.() ?? null) : null;
+			helping = help?.() ?? null;
+			const helped = job.display || !(same || job.caustic);
 			if (job.display) unhurry = hurry(URGENCY.display);
 			const result = await activeEngine.update(scene, {
-				...(helping ? { help: helping } : {}),
+				...(helping && helped ? { help: helping } : {}),
+				// What it goes on from is on the device, whoever asks.
+				resident: helping?.display ?? null,
 				// Patch arrays are only at hand in a solve.
 				...(same && (job.caustic || !job.patches) ? { same } : {}),
 				reflectance,
@@ -303,7 +374,13 @@ export function createDiffuseHost(
 				changes: pending.slice(0, consumed),
 				gatherRays: job.gatherRays,
 				display: job.display,
-				...(job.caustic ? { caustic: job.caustic, retainOrdinaryClosure: true } : {}),
+				...(job.caustic
+					? {
+							caustic: job.caustic,
+							retainOrdinaryClosure: true,
+							...(gpuCoupledSolve ? { gpuCoupledSolve } : {}),
+						}
+					: {}),
 				shouldStop: () => token.stopped || !scene.current(epoch),
 				pause: job.display ? yieldDisplay : yieldTask,
 			});
@@ -345,6 +422,7 @@ export function createDiffuseHost(
 				}
 			}
 			pending = pending.slice(consumed);
+			const milliseconds = performance.now() - started;
 			solved = {
 				epoch,
 				sources: job.sources.key,
@@ -353,6 +431,11 @@ export function createDiffuseHost(
 				quality: result.quality,
 				labels: result.labels,
 			};
+			const solve = activeEngine.solve();
+			if (solve) {
+				costMs = same ? costMs : milliseconds;
+				kept.published({ key: content, solve, told: solved, costMs });
+			}
 			return {
 				status: 'published',
 				epoch,
@@ -434,6 +517,64 @@ export function createDiffuseHost(
 				pause: yieldTask,
 			});
 		},
+		/** The solve and display on screen, packed for the page. It neither traces nor solves. */
+		async live(
+			epoch: Epoch,
+			{ sources, fog, ...shown }: LiveKitRequest,
+			shouldStop: () => boolean,
+		): Promise<LiveKitOutcome> {
+			const refused = (reason: string) => ({
+				status: 'refused' as const,
+				epoch,
+				reason,
+			});
+			const fit = () =>
+				engine !== null &&
+				solved !== null &&
+				!(running && !running.restorable) &&
+				scene.current(epoch) &&
+				sameEpoch(solved.epoch, epoch) &&
+				solved.sources === sources;
+			if (!fit()) return refused('obsolete-acceptance');
+			if (fog) return refused('weather');
+			const solve = engine!.live(shown.level);
+			if (!solve) return refused('no-display');
+			const { resident } = solve.display;
+			const points: ReadonlyMap<string, ReadRays> | null = resident
+				? await resident.rays.read([...new Set(livePoints(shown))])
+				: solve.display.points;
+			if (shouldStop() || !fit()) return refused('superseded');
+			if (!points) return refused('display-rays');
+			const { exchange } = solve;
+			const rows = exchange
+				? await residentRows(exchange, scene, solve.set, solve.options, yieldDisplay).catch(
+						() => null,
+					)
+				: solve.rows;
+			if (shouldStop() || !fit()) return refused('superseded');
+			if (!rows) return refused('exchange-rays');
+			const operator = await operatorRows(solve.operator);
+			if (shouldStop() || !fit()) return refused('superseded');
+			if (!operator) return refused('exchange-links');
+			const steps = liveKitSteps({
+				scene,
+				...solve,
+				...shown,
+				operator,
+				rows,
+				display: { points },
+			});
+			let step = steps.next();
+			for (let since = performance.now(); !step.done; step = steps.next()) {
+				if (performance.now() - since < 4) continue;
+				await yieldDisplay();
+				if (shouldStop() || !fit()) return refused('superseded');
+				since = performance.now();
+			}
+			return typeof step.value === 'string'
+				? refused(step.value)
+				: { status: 'published', epoch, kit: step.value };
+		},
 		/** Whether a D1 job is running (the caustic producer awaits `waitUntilIdle`). */
 		busy: () => running !== null,
 		/**
@@ -463,7 +604,12 @@ export function createDiffuseHost(
 			engine = null;
 			solved = null;
 			pending = [];
+			kept.release();
 		},
+		/** Solves kept for Worlds that may come back, and how often one did. */
+		kept: () => kept.stats(),
+		/** Forget them all: the next World is solved anew. */
+		release: () => kept.release(),
 		/** Buffers the engine keeps for the next warm update (never transferred). */
 		retained: (): ReadonlySet<ArrayBufferLike> => engine?.retainedBuffers() ?? new Set(),
 		cancel(id: number) {

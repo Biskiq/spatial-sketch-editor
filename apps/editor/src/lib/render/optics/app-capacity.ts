@@ -6,7 +6,8 @@
  *
  * An elastic budget follows what the work turns out to need. No browser says how much memory a
  * machine can spare, so the page finds out: there is twice as much room as was ever asked for, and
- * less for a while when the page answers late or an allocation fails.
+ * less for a while when the page answers late or an allocation fails. A job in a worker that asks for
+ * more than that need not wait for the next one: it may double the room once by itself.
  */
 import {
 	createOpticalCapacity,
@@ -75,7 +76,14 @@ export function createAppCapacity(
 		join(): { readonly capacity: OpticalCapacity; leave(): void } {
 			const capacity: OpticalCapacity = createOpticalCapacity(times(base, factor), {
 				...(evictionHalfLifeMs === undefined ? {} : { evictionHalfLifeMs }),
-				...(elastic ? { ceiling: null, learn } : {}),
+				...(elastic
+					? {
+							ceiling: null,
+							learn,
+							// As far as `learn` would go for work that fills the room there is.
+							reach: () => (now() >= heldUntil ? times(base, ROOM * factor) : null),
+						}
+					: {}),
 				others() {
 					let gpu = 0;
 					let cpu = 0;

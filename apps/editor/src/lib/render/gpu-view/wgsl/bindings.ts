@@ -26,4 +26,5 @@ struct Uniforms {
 @group(0) @binding(2) var<storage, read> world: array<vec4f>;
 @group(0) @binding(3) var<storage, read> patches: array<vec4u>;
 @group(0) @binding(4) var<storage, read> patchLight: array<vec4f>;
+@group(0) @binding(8) var<storage, read> sources: array<vec4f>;
 `;

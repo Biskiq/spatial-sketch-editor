@@ -18,6 +18,7 @@ import {
 	type BufferGeometry,
 } from 'three';
 import { discoverOpticalReceivers } from '$lib/render/optical/receiver-discovery';
+import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
 
 const NEAR = 1;
 const FAR = 10;
@@ -73,4 +74,31 @@ describe('receiver frustum eligibility', () => {
 			expect(isOffscreen(-(NEAR + radius), camera, geometry)).toBe(false);
 		});
 	}
+});
+
+describe('panes seen through one another', () => {
+	const material = createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material;
+	const refusals = (panes: readonly (readonly [x: number, z: number])[]) => {
+		const scene = new Scene();
+		const meshes = panes.map(([x, z]) => {
+			const mesh = new Mesh(new PlaneGeometry(0.4, 0.4), material);
+			mesh.position.set(x, 0, z);
+			scene.add(mesh);
+			return mesh;
+		});
+		const found = discoverOpticalReceivers(scene, cameraWith(WebGPUCoordinateSystem, false));
+		return meshes.map((mesh) => found.panes.find((pane) => pane.mesh === mesh)!.admission);
+	};
+	const overlapping = { status: 'refused', reason: 'overlapping' };
+
+	it('refuses all of three or more in a row', () => {
+		expect(refusals([[0, -3], [0, -4], [0, -5]])).toEqual([overlapping, overlapping, overlapping]);
+	});
+
+	it('lets a refused pane still cover the next one, and leaves one alone that stands clear', () => {
+		// The second covers the first and the third, which do not cover each other.
+		const [first, second, third, clear] = refusals([[-0.3, -3], [0, -3.2], [0.3, -3.4], [0.9, -3]]);
+		expect([first, second, third]).toEqual([overlapping, overlapping, overlapping]);
+		expect(clear).toMatchObject({ status: 'qualified' });
+	});
 });

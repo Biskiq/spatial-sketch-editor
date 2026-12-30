@@ -7,16 +7,35 @@
  */
 export type GpuBuffer = {
 	readonly size: number;
+	readonly label?: string;
 	destroy(): void;
 	mapAsync(mode: number, offset: number, size: number): Promise<void>;
 	getMappedRange(offset: number, size: number): ArrayBuffer;
 	unmap(): void;
 };
+export type GpuTexture = {
+	readonly size: readonly [number, number];
+	readonly format: string;
+	createView(): unknown;
+	destroy(): void;
+};
+export type ResidentPassTextures = {
+	readonly color: GpuTexture;
+	readonly albedo: GpuTexture;
+	readonly normal: GpuTexture;
+	readonly display: GpuTexture;
+};
+/**
+ * Textures of a pass, for someone who reads them on the Canvas. Whoever made them may drop them at any
+ * time; what is lent is neither written nor destroyed until `release`, and until the GPU is done with
+ * the work before it.
+ */
+export type ResidentPassLoan = Partial<ResidentPassTextures> & { release(): void };
 export type GpuPipeline = { getBindGroupLayout(index: number): unknown };
 type GpuPass = {
 	setPipeline(pipeline: GpuPipeline): void;
 	setBindGroup(index: number, group: unknown, offsets?: number[]): void;
-	dispatchWorkgroups(x: number): void;
+	dispatchWorkgroups(x: number, y?: number): void;
 	end(): void;
 };
 export type GpuEncoder = {
@@ -26,12 +45,21 @@ export type GpuEncoder = {
 	finish(): unknown;
 };
 export type GpuDevice = {
+	/** What one submission should take here, in milliseconds, when it is not the usual. */
+	readonly submissionMs?: number;
+	/** True when this handle relays to a Canvas `serveDevice` (already serialized under I1). */
+	readonly relayed?: true;
 	readonly limits: {
 		readonly maxBufferSize: number;
 		readonly maxStorageBufferBindingSize: number;
 		readonly maxComputeWorkgroupsPerDimension: number;
 	};
 	readonly lost: Promise<unknown>;
+	/**
+	 * On a relayed device, settles only once the upstream service has confirmed retirement
+	 * or actual physical device loss and destroyed all resources made through this relay.
+	 */
+	readonly freed?: Promise<void>;
 	readonly queue: {
 		writeBuffer(
 			buffer: GpuBuffer,
@@ -43,12 +71,31 @@ export type GpuDevice = {
 		submit(commands: unknown[]): void;
 		onSubmittedWorkDone(): Promise<void>;
 	};
-	createBuffer(descriptor: { size: number; usage: number }): GpuBuffer;
+	createBuffer(descriptor: { size: number; usage: number; label?: string }): GpuBuffer;
+	createTexture?(descriptor: {
+		size: readonly [number, number];
+		format: string;
+		usage: number;
+	}): GpuTexture;
 	createShaderModule(descriptor: { code: string }): unknown;
 	createBindGroupLayout(descriptor: object): unknown;
 	createPipelineLayout(descriptor: object): unknown;
 	createComputePipelineAsync(descriptor: object): Promise<GpuPipeline>;
 	createBindGroup(descriptor: object): unknown;
+	/** Exports Canvas-resident pass textures by handle key so display denoiser/overlay read them directly without readback. */
+	exportResidentPass?(key: string, textures: ResidentPassTextures): void;
+	dropResidentPass?(key: string): void;
+	/**
+	 * Takes the textures of an exported pass back to write them again: `false`, and no change, while a
+	 * reader has one on loan. Otherwise nobody can borrow them by this key any more.
+	 */
+	reclaimResidentPass?(key: string, textures: ResidentPassTextures): Promise<boolean>;
+	/** Releases a non-buffer handle (e.g. a transient bind group) on a relayed device. */
+	releaseObject?(object: unknown): void;
+	/** On a relayed device: names the buffers whose bytes go along should its World leave this Canvas. */
+	takeAlong?(buffers: readonly GpuBuffer[]): void;
+	/** After such a device was lost: the bytes of a buffer that went along, or `null`. */
+	takenAlong?(buffer: GpuBuffer): Promise<ArrayBuffer | null>;
 	createCommandEncoder(): GpuEncoder;
 	pushErrorScope(filter: 'out-of-memory' | 'validation'): void;
 	popErrorScope(): Promise<unknown>;
@@ -65,10 +112,21 @@ type Gpu = {
 	} | null>;
 };
 
-/** `GPUBufferUsage`, `GPUMapMode` and `GPUShaderStage`, as numbers. */
+/** `GPUBufferUsage`, `GPUMapMode`, `GPUTextureUsage` and `GPUShaderStage`, as numbers. */
 export const USAGE = { read: 0x01, from: 0x04, to: 0x08, uniform: 0x40, storage: 0x80 } as const;
+export const TEXTURE_USAGE = {
+	copySrc: 0x01,
+	copyDst: 0x02,
+	sampled: 0x04,
+	storage: 0x08,
+} as const;
 export const MAP_READ = 0x01;
 export const COMPUTE = 0x4;
+
+/** Releases a transient non-buffer GPU handle (such as a bind group or layout) when relayed. */
+export function releaseGpuObject(device: GpuDevice, object: unknown): void {
+	if (object != null) device.releaseObject?.(object);
+}
 
 /**
  * Whether the device had room for what `make` creates. A buffer without memory does not throw: all

@@ -13,12 +13,22 @@
 import type { BaseCells } from './receiver-areas';
 import { drainSteps } from '../optics/cooperative';
 import { validPlannedAims, type PlannedAims } from './path-budgets';
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { ws6CommitmentIssues } from './ws6-plan-commitment';
 import {
+	compareCodeUnits,
+	encodeCanonicalElement,
+	encodeCanonicalTuple,
+	freezeContract,
+	sealContract,
+} from './contract';
+import {
+	intactWs6SealedTerminalTargetsSteps,
 	sealWs6TerminalTargetsSteps,
 	validWs6SealedTerminalTargets,
+	ws6SealedTargetSources,
 	ws6SparseReplicateVerdict,
 	type Ws6SealedTerminalTargets,
+	type Ws6SparseReplicateSums,
 	type Ws6TerminalTargets,
 } from './ws6-terminal-checks';
 
@@ -163,9 +173,10 @@ export function createWs6Objective(input: {
 				`WS6 sparse source ${sourceId} is not an objective source.`,
 			);
 	}
-	return freezeContract({
+	// Every part is new here, so it is sealed as it stands: a plan makes thousands of these.
+	return Object.freeze({
 		ok: true as const,
-		objective: freezeContract({
+		objective: sealContract({
 			objectiveId: input.objectiveId,
 			kind: input.kind,
 			regionId: input.regionId,
@@ -175,11 +186,11 @@ export function createWs6Objective(input: {
 			scaleFloorApplied: input.scaleFloorApplied === true,
 			scaleFloorValue: input.scaleFloorValue ?? 0,
 			sparseRequired,
-			sparseReasons: freezeContract([...(input.sparseReasons ?? [])].sort(compareCodeUnits)),
-			sparseSources: freezeContract(sparseSources),
+			sparseReasons: [...(input.sparseReasons ?? [])].sort(compareCodeUnits),
+			sparseSources,
 			pilotScale: input.pilotScale ?? 0,
-			vBySource: freezeContract(vBySource),
-			deterministicZeroSources: freezeContract(deterministicZeroSources),
+			vBySource,
+			deterministicZeroSources,
 		}),
 	});
 }
@@ -233,9 +244,9 @@ function resolvePilotEvidence(evidence: Ws6PilotEvidence, gain: number): Ws6Pilo
 			reason: 'invalid-pilot-moments',
 			message: 'WS6 pilot moments need at least two roots and finite nonnegative spread.',
 		});
-	return freezeContract({
+	return Object.freeze({
 		ok: true as const,
-		summary: freezeContract({
+		summary: Object.freeze({
 			roots: moments.roots,
 			meanBase: moments.mean,
 			mean,
@@ -354,6 +365,58 @@ function fluxTargetFraction(regionKind: Ws6RegionKind): number {
 	if (regionKind === 'display-footprint') return 0.02;
 	if (regionKind === 'd1-patch') return 0.0075;
 	return 0.03;
+}
+
+/**
+ * What `createWs6FluxObjective` makes of nonnegative light at the gains of the pilot, from the variance
+ * and the mean of each source in the order of `sourceIds`, which is that of their names. A plan has a
+ * hundred thousand of these, so the parts are not sealed one by one. `null` when it is for the checked
+ * constructor to say what is wrong.
+ */
+export function plainWs6FluxObjective(input: {
+	readonly objectiveId: string;
+	readonly regionId: string;
+	readonly regionKind: Ws6RegionKind;
+	readonly sourceIds: readonly string[];
+	readonly pilots: readonly Ws6PilotMoments[];
+	readonly chartAbsoluteFlux: number;
+}): Ws6AllocationObjective | null {
+	const { sourceIds, pilots, regionKind, chartAbsoluteFlux } = input;
+	if (!input.objectiveId || !input.regionId || !sourceIds.length) return null;
+	const vBySource: Record<string, number> = {};
+	const deterministicZeroSources: string[] = [];
+	let pilotAbsolute = 0;
+	for (let i = 0; i < sourceIds.length; i++) {
+		const { roots, mean, variance, allZero, absoluteMean = Math.abs(mean) } = pilots[i]!;
+		if (!Number.isSafeInteger(roots) || roots < 2 || !(variance >= 0) || variance === Infinity)
+			return null;
+		if (!Number.isFinite(mean) || !(absoluteMean >= 0 && absoluteMean < Infinity)) return null;
+		if (allZero && variance !== 0) return null;
+		vBySource[sourceIds[i]!] = variance;
+		if (allZero || (variance === 0 && mean === 0)) deterministicZeroSources.push(sourceIds[i]!);
+		pilotAbsolute += Math.abs(mean);
+	}
+	const fraction = fluxTargetFraction(regionKind);
+	const floor = regionKind === 'chart-component' ? 0 : 0.01 * chartAbsoluteFlux;
+	const target = fraction * pilotAbsolute;
+	const floored = floor > target;
+	if (!(chartAbsoluteFlux >= 0 && Math.max(floor, pilotAbsolute) < Infinity)) return null;
+	return {
+		objectiveId: input.objectiveId,
+		kind: 'flux',
+		regionId: input.regionId,
+		regionKind,
+		target: floored ? floor : target,
+		targetFraction: fraction,
+		scaleFloorApplied: floored,
+		scaleFloorValue: floor,
+		sparseRequired: false,
+		sparseReasons: [],
+		sparseSources: [],
+		pilotScale: pilotAbsolute,
+		vBySource,
+		deterministicZeroSources,
+	};
 }
 
 /**
@@ -698,6 +761,8 @@ export type Ws6ProductionPlanSource = {
 	readonly sourceId: string;
 	readonly targetRoots: number;
 	readonly targetPerReplicate: number;
+	/** Most roots that this source may have; `targetRoots` never passes it. */
+	readonly capRoots: number;
 	readonly exponent: number;
 	readonly sparse: boolean;
 	readonly unresolvedFlags: readonly string[];
@@ -761,6 +826,8 @@ export type Ws6ProductionPlan = {
 	readonly planKey: string;
 	readonly replicateCount: number;
 	readonly sources: readonly Ws6ProductionPlanSource[];
+	/** All roots that the plan traces, over every source and replicate. */
+	readonly workRoots: number;
 	readonly milestones: readonly Ws6MilestonePlan[];
 	readonly unresolvedFlags: readonly string[];
 	readonly planReasons: readonly string[];
@@ -799,12 +866,15 @@ function allocationFailure(reason: string, message: string): Ws6AllocationResult
  * Create an immutable production plan with canonical source order and
  * milestones k = 0, 1, ..., each appending through
  * `min(target, 32768 * 4^k) / R` roots per replicate. A milestone reconstructs the whole
- * light and ends nothing early, so between the first and the last there are few.
+ * light and ends nothing early, so between the first and the last there are few, or with
+ * `twoLooks` none.
  */
 type Ws6ProductionPlanInput = {
 	readonly sources: readonly {
 		readonly sourceId: string;
 		readonly targetRoots: number;
+		/** Most roots that this source may have; its target, where nothing says otherwise. */
+		readonly capRoots?: number;
 		readonly exponent: number;
 		readonly sparse?: boolean;
 		readonly unresolvedFlags?: readonly string[];
@@ -819,6 +889,8 @@ type Ws6ProductionPlanInput = {
 	readonly terminalTargets?: Ws6TerminalTargets;
 	/** Trace all paths before the light is reconstructed: for whoever traces them in seconds. */
 	readonly oneLook?: boolean;
+	/** Show the base roots of every source, then the whole plan, which keeps them. */
+	readonly twoLooks?: boolean;
 };
 
 type Ws6ProductionPlanResult =
@@ -880,6 +952,13 @@ export function* ws6ProductionPlanSteps(
 				reason: 'target-mismatch',
 				message: `WS6 production plan target for ${source.sourceId} must equal 32768 * 2^${source.exponent}.`,
 			});
+		const capRoots = source.capRoots ?? source.targetRoots;
+		if (!Number.isSafeInteger(capRoots) || capRoots < source.targetRoots)
+			return freezeContract({
+				ok: false as const,
+				reason: 'target-over-cap',
+				message: `WS6 production plan target for ${source.sourceId} exceeds its cap.`,
+			});
 		if (source.aims && !validPlannedAims(source.aims))
 			return freezeContract({
 				ok: false as const,
@@ -904,7 +983,9 @@ export function* ws6ProductionPlanSteps(
 		for (let step = 0; previousTotal < source.targetRoots; step++) {
 			const cumulativeRootsTotal = input.oneLook
 				? source.targetRoots
-				: Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
+				: input.twoLooks && step > 0
+					? source.targetRoots
+					: Math.min(source.targetRoots, WS6_BASE_ROOTS * 4 ** step);
 			const cumulativePerReplicate = cumulativeRootsTotal / replicateCount;
 			if (
 				!Number.isSafeInteger(cumulativePerReplicate) ||
@@ -934,6 +1015,7 @@ export function* ws6ProductionPlanSteps(
 				sourceId: source.sourceId,
 				targetRoots: source.targetRoots,
 				targetPerReplicate: perReplicate,
+				capRoots,
 				exponent: source.exponent,
 				sparse: source.sparse === true,
 				unresolvedFlags: freezeContract([...(source.unresolvedFlags ?? [])].sort(compareCodeUnits)),
@@ -1057,38 +1139,31 @@ export function* ws6ProductionPlanSteps(
 			});
 		terminalTargets = sealed;
 	}
-	const planKeyParts: unknown[] = [
-		'g4-ws6-production-plan/v1',
-		replicateCount,
-		planSources.map((source) => [
-			source.sourceId,
-			source.targetRoots,
-			source.exponent,
-			source.sparse,
-			source.unresolvedFlags,
-			source.planReasons,
-			...(source.aims ? [['g4-path-budget/v1', source.aims]] : []),
-		]),
-	];
-	if (partitionRefinement)
-		planKeyParts.push([
-			'g4-ws6-partition/v1',
-			partitionRefinement.baseCellSizeM,
-			...(partitionRefinement.coarserAreas ? [partitionRefinement.coarserAreas] : []),
-			partitionRefinement.splitRounds,
-			partitionRefinement.partitionGeneration,
-		]);
-	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', terminalTargets.digest]);
-	if (input.oneLook) planKeyParts.push(['g4-ws6-one-look/v1']);
-	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
+	if (
+		input.terminalTargets &&
+		!sameWs6Sources(
+			input.terminalTargets.sourceIds,
+			planSources.map(({ sourceId }) => sourceId),
+		)
+	)
+		return freezeContract({
+			ok: false as const,
+			reason: 'terminal-target-sources-mismatch',
+			message: 'WS6 terminal targets must be of exactly the sources of the plan.',
+		});
 	yield;
-	const planKey = encodeCanonicalTuple(planKeyParts);
+	const planKey = ws6PlanKey(
+		{ replicateCount, sources: planSources, partitionRefinement, terminalTargets, planReasons },
+		input.oneLook ? 'one' : input.twoLooks ? 'two' : 'all',
+		Boolean(input.planReasons?.length),
+	);
 	yield;
 	const plan = freezeContract({
 		contract: 'g4-ws6-production-plan/v1' as const,
 		planKey,
 		replicateCount,
 		sources: freezeContract(planSources),
+		workRoots: planSources.reduce((sum, source) => sum + source.targetRoots, 0),
 		milestones: freezeContract(milestones),
 		unresolvedFlags: freezeContract(unresolvedFlags),
 		planReasons: freezeContract(planReasons),
@@ -1197,6 +1272,12 @@ export function* allocateWs6TargetsSteps(
 		perSourceZeroOnly.set(source.sourceId, true);
 	}
 	let costed = 0;
+	const sourceCount = sortedSources.length;
+	const ids = sortedSources.map(({ sourceId }) => sourceId);
+	const work = sortedSources.map(({ validationWork }) => validationWork);
+	const desired = new Array<number>(sourceCount).fill(WS6_BASE_ROOTS);
+	const zeroOnly = new Array<boolean>(sourceCount).fill(true);
+	const variances = new Array<number>(sourceCount).fill(0);
 	for (const objective of input.objectives) {
 		if (++costed % ALLOCATION_STEP === 0) yield;
 		const T = objective.target;
@@ -1223,40 +1304,37 @@ export function* allocateWs6TargetsSteps(
 						.add(`zero-denominator:${objective.objectiveId}`);
 					perSourceReasons.get(source.sourceId)!.add(`zero-denominator:${objective.objectiveId}`);
 				}
-				if (v > 0) perSourceZeroOnly.set(source.sourceId, false);
+				if (v > 0) zeroOnly[ids.indexOf(source.sourceId)] = false;
 			}
 			continue;
 		}
 		// Freeze costs from validation mean work, independent of machine time.
 		let K = 0;
-		for (const source of sortedSources) {
-			const v = objective.vBySource[source.sourceId]!;
-			K += Math.sqrt(v * source.validationWork);
+		for (let i = 0; i < sourceCount; i++) {
+			const v = (variances[i] = objective.vBySource[ids[i]!]!);
+			K += Math.sqrt(v * work[i]!);
 		}
 		if (!(Number.isFinite(K) && K >= 0))
 			return allocationFailure(
 				'numerical-overflow',
 				`WS6 objective ${objective.objectiveId} cost-relaxation sum overflowed.`,
 			);
-		for (const source of sortedSources) {
-			const v = objective.vBySource[source.sourceId]!;
-			const c = source.validationWork;
-			const zeroContribution = v === 0;
-			let n = 0;
-			if (!zeroContribution) {
-				const raw = (Math.sqrt(v / c) * K) / (T * T);
-				n = raw;
-				if (Number.isNaN(raw))
-					return allocationFailure(
-						'invalid-allocation',
-						`WS6 objective ${objective.objectiveId} produced NaN for ${source.sourceId}.`,
-					);
-				if (Number.isFinite(n) && n > perSourceDesired.get(source.sourceId)!)
-					perSourceDesired.set(source.sourceId, n);
-				else if (!Number.isFinite(n)) perSourceDesired.set(source.sourceId, n);
-				perSourceZeroOnly.set(source.sourceId, false);
-			}
+		for (let i = 0; i < sourceCount; i++) {
+			const v = variances[i]!;
+			if (v === 0) continue;
+			const n = (Math.sqrt(v / work[i]!) * K) / (T * T);
+			if (Number.isNaN(n))
+				return allocationFailure(
+					'invalid-allocation',
+					`WS6 objective ${objective.objectiveId} produced NaN for ${ids[i]}.`,
+				);
+			if (n > desired[i]! || !Number.isFinite(n)) desired[i] = n;
+			zeroOnly[i] = false;
 		}
+	}
+	for (const [i, id] of ids.entries()) {
+		perSourceDesired.set(id, desired[i]!);
+		perSourceZeroOnly.set(id, zeroOnly[i]!);
 	}
 	const sourceAllocations: Ws6SourceAllocation[] = [];
 	for (const source of sortedSources) {
@@ -1407,6 +1485,8 @@ export type Ws6ProgressInput = {
 	readonly unqualifiedCoverage?: boolean;
 	readonly missingSampledStrata?: boolean;
 	readonly unboundedTails?: boolean;
+	/** The noise of the field over its target, or not measured of this light. */
+	readonly openFieldNoise?: 'missed' | 'unresolved';
 	/** C15 withheld dispositions; never overwritten by a progress label. */
 	readonly failedPhysicalLaw?: boolean;
 	readonly invalidSolver?: boolean;
@@ -1552,6 +1632,7 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 		if (input.unqualifiedCoverage === true) reasons.push('unqualified-coverage');
 		if (input.missingSampledStrata === true) reasons.push('missing-sampled-strata');
 		if (input.unboundedTails === true) reasons.push('unbounded-tails');
+		if (input.openFieldNoise) reasons.push(`field-noise-${input.openFieldNoise}`);
 		// Plan reasons already include every source's own.
 		reasons.push(...plan.planReasons);
 		for (const check of input.terminalLinearSeChecks ?? []) {
@@ -1628,7 +1709,7 @@ export type Ws6SparseScreenResult = {
  * root exceeds 1% of the absolute total.
  */
 export function applyWs6SparseScreen(
-	replicateRootSums: readonly (readonly number[])[],
+	replicateRootSums: readonly (readonly number[] | Readonly<Ws6SparseReplicateSums>)[],
 ): Ws6SparseScreenResult {
 	const replicates: {
 		replicateIndex: number;
@@ -1648,7 +1729,9 @@ export function applyWs6SparseScreen(
 		});
 	let anySparse = false;
 	for (let r = 0; r < replicateRootSums.length; r++) {
-		const sums = replicateRootSums[r] as readonly number[] | undefined;
+		const own = replicateRootSums[r];
+		const added = own && 'positiveRoots' in own ? own : null;
+		const sums = added ? [] : (own as readonly number[] | undefined);
 		if (!sums || typeof sums.length !== 'number')
 			return freezeContract({
 				ok: false as const,
@@ -1656,9 +1739,9 @@ export function applyWs6SparseScreen(
 				reasons: freezeContract(['invalid-replicate-sums']),
 				replicates: freezeContract(replicates),
 			});
-		let positiveRoots = 0;
-		let absTotal = 0;
-		let maxAbs = 0;
+		let positiveRoots = added?.positiveRoots ?? 0;
+		let absTotal = added?.absoluteTotal ?? 0;
+		let maxAbs = added?.maxAbsolute ?? 0;
 		for (let i = 0; i < sums.length; i++) {
 			const value = sums[i]!;
 			if (!Number.isFinite(value))
@@ -1685,7 +1768,7 @@ export function applyWs6SparseScreen(
 			freezeContract({
 				replicateIndex: r,
 				positiveRoots,
-				rootCount: sums.length,
+				rootCount: added ? positiveRoots : sums.length,
 				absoluteTotal: absTotal,
 				maxRootFraction: maxFraction,
 				sparse,
@@ -1712,17 +1795,97 @@ export function ws6MilestoneCumulativePerReplicate(
 	return source.milestones[step]!.cumulativePerReplicate;
 }
 
-/** Verify plan invariant: canonical commits are 256-aligned per replicate. */
-export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
-	readonly ok: boolean;
-	readonly issues: readonly string[];
-} {
+export type Ws6PlanVerdict = { readonly ok: boolean; readonly issues: readonly string[] };
+
+/** Names the seal of the terminal targets in a plan key. */
+const TARGETS_IN_KEY = 'g4-ws6-terminal-targets/v1';
+
+type PlanLooks = 'all' | 'one' | 'two';
+const LOOKS_IN_KEY = {
+	all: [],
+	one: [['g4-ws6-one-look/v1']],
+	two: [['g4-ws6-two-looks/v1']],
+} satisfies Record<PlanLooks, readonly unknown[]>;
+
+/** The key that names a plan: all that it says, and what was asked for by name when it was made. */
+export function ws6PlanKey(
+	{
+		replicateCount,
+		sources,
+		partitionRefinement: partition,
+		terminalTargets,
+		planReasons,
+	}: Pick<
+		Ws6ProductionPlan,
+		'replicateCount' | 'sources' | 'partitionRefinement' | 'terminalTargets' | 'planReasons'
+	>,
+	looks: PlanLooks = 'all',
+	withReasons = false,
+): string {
+	return encodeCanonicalTuple([
+		'g4-ws6-production-plan/v1',
+		replicateCount,
+		sources.map((source) => [
+			source.sourceId,
+			source.targetRoots,
+			source.capRoots,
+			source.exponent,
+			source.sparse,
+			source.unresolvedFlags,
+			source.planReasons,
+			...(source.aims ? [['g4-path-budget/v1', source.aims]] : []),
+		]),
+		...(partition
+			? [
+					[
+						'g4-ws6-partition/v1',
+						partition.baseCellSizeM,
+						...(partition.coarserAreas ? [partition.coarserAreas] : []),
+						partition.splitRounds,
+						partition.partitionGeneration,
+					],
+				]
+			: []),
+		...(terminalTargets ? [[TARGETS_IN_KEY, terminalTargets.digest]] : []),
+		...LOOKS_IN_KEY[looks],
+		...(withReasons ? [['g4-ws6-plan-reasons/v1', planReasons]] : []),
+	]);
+}
+
+/**
+ * Whether a plan has the key that names it, letter for letter. It does not keep how many looks were
+ * asked for, or whether its reasons were given with it, so the end of the key says which to compare.
+ */
+function hasOwnKey(plan: Ws6ProductionPlan): boolean {
+	const { planKey, milestones, planReasons } = plan;
+	const ends = (parts: readonly unknown[]) =>
+		parts.length > 0 && planKey.endsWith(`,${parts.map(encodeCanonicalElement).join(',')}]]`);
+	const reasons = [['g4-ws6-plan-reasons/v1', planReasons]];
+	const withReasons = ends(reasons);
+	const looks = (['one', 'two'] as const).find((own) =>
+		ends([...LOOKS_IN_KEY[own], ...(withReasons ? reasons : [])]),
+	);
+	if ((looks === 'one' && milestones.length > 1) || (looks === 'two' && milestones.length > 2))
+		return false;
+	return planKey === ws6PlanKey(plan, looks, withReasons);
+}
+
+/** Whether both name the same sources, each once, in whatever order. */
+export const sameWs6Sources = (a: readonly string[], b: readonly string[]): boolean =>
+	a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
+
+/**
+ * What a glance at a plan tells: canonical commits are 256-aligned per replicate, and its targets are the
+ * ones that its key names, of its own sources. Whoever solves by it verifies the bytes as well.
+ */
+export function verifyWs6PlanForm(plan: Ws6ProductionPlan): Ws6PlanVerdict {
 	const issues: string[] = [];
 	if (!plan || plan.contract !== 'g4-ws6-production-plan/v1') {
 		return { ok: false, issues: ['invalid-plan'] };
 	}
 	if (!Number.isSafeInteger(plan.replicateCount) || plan.replicateCount < 1)
 		issues.push('invalid-replicate-count');
+	else issues.push(...ws6CommitmentIssues(plan, WS6_CANONICAL_COMMIT_ROOTS));
 	for (const source of plan.sources) {
 		if (source.targetRoots !== source.targetPerReplicate * plan.replicateCount)
 			issues.push(`target-replicate-mismatch:${source.sourceId}`);
@@ -1767,7 +1930,38 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		)
 			issues.push('invalid-partition-generation');
 	}
-	if (plan.terminalTargets !== undefined && !validWs6SealedTerminalTargets(plan.terminalTargets))
-		issues.push('invalid-terminal-targets');
+	const targets = plan.terminalTargets;
+	/** Says more of a key that is not the plan's own; what the key holds never vouches for it. */
+	const named = (part: unknown) => plan.planKey.includes(encodeCanonicalElement(part));
+	if (targets === undefined) {
+		if (named(TARGETS_IN_KEY)) issues.push('missing-terminal-targets');
+	} else if (!validWs6SealedTerminalTargets(targets)) issues.push('invalid-terminal-targets');
+	else {
+		if (!named([TARGETS_IN_KEY, targets.digest])) issues.push('terminal-targets-of-another-plan');
+		const sourceIds = ws6SealedTargetSources(targets);
+		if (
+			!sourceIds ||
+			!sameWs6Sources(
+				sourceIds,
+				plan.sources.map(({ sourceId }) => sourceId),
+			)
+		)
+			issues.push('terminal-target-sources-mismatch');
+	}
+	if (issues.length === 0 && !hasOwnKey(plan)) issues.push('plan-key-mismatch');
 	return { ok: issues.length === 0, issues };
 }
+
+/** Everything about a plan, with the bytes of its targets against their seal, in small steps. */
+export function* verifyWs6ProductionPlanSteps(
+	plan: Ws6ProductionPlan,
+): Generator<void, Ws6PlanVerdict, void> {
+	const form = verifyWs6PlanForm(plan);
+	if (!form.ok || !plan.terminalTargets) return form;
+	return (yield* intactWs6SealedTerminalTargetsSteps(plan.terminalTargets))
+		? form
+		: { ok: false, issues: ['terminal-targets-seal-broken'] };
+}
+
+export const verifyWs6ProductionPlan = (plan: Ws6ProductionPlan): Ws6PlanVerdict =>
+	drainSteps(verifyWs6ProductionPlanSteps(plan));

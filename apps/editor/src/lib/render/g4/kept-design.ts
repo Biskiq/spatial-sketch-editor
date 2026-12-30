@@ -13,6 +13,7 @@ import {
 	type CausticJob,
 } from './caustic-producer';
 import { encodeCanonicalTuple } from './contract';
+import { keptPlanningBytes, type KeptPlanningState } from './kept-planning';
 import type { ReceiverMesh } from './receiver-coverage';
 import type { PlannedAims } from './path-budgets';
 import { cellFinder } from './receiver-v1-geometry';
@@ -42,14 +43,20 @@ export type DesignStore = {
 	/** The design of `from` serves the lights of `key` too, which differ by these gains. */
 	scaled(from: string, key: string, gains: Gains): void;
 	find(key: string): KeptDesign | null;
+	/** Lets go of the design that serves `key`, with all that it serves. */
+	drop(key: string): void;
 	/** How the last solve aimed the paths of each light. */
 	aims(): AimsBySource | null;
-	/** The receivers that a kept design was just fitted to. */
+	/** The receivers that a design was just made for, or a kept one fitted to. */
 	fitted(mesh: ReceiverMesh | null): void;
 	/** The receivers of a solve. They are found again while a picture or a solve holds them. */
 	used(mesh: ReceiverMesh): void;
 	/** Hands them over: the solve that takes them accounts for them. */
 	receivers(partitionGeneration: string): ReceiverMesh | null;
+	/** Retained incremental planning, validation regions, sealed plan, and operator topologies. */
+	planning(): KeptPlanningState | null;
+	/** Retain incremental planning state charged to capacity, or clear it when `null`. */
+	keepPlanning(state: KeptPlanningState | null): void;
 	release(): void;
 };
 
@@ -75,6 +82,13 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 	}[] = [];
 	let mesh: ReceiverMesh | null = null;
 	let last: WeakRef<ReceiverMesh> | null = null;
+	let planningEntry: { readonly state: KeptPlanningState; readonly forget: () => void } | null =
+		null;
+	let planningSeq = 0;
+	const dropPlanning = () => {
+		planningEntry?.forget();
+		planningEntry = null;
+	};
 	const forget = (gone: (design: KeptDesign, place: number) => boolean) => {
 		const before = held;
 		held = before.filter(({ design }, i) => !gone(design, i));
@@ -124,6 +138,10 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 			const gains = keys.get(key);
 			return gains ? { ...design, key, gains } : design;
 		},
+		drop(key) {
+			const entry = held.find(({ keys }) => keys.has(key));
+			if (entry) forget((design) => design === entry.design);
+		},
 		aims() {
 			const last = held[0]?.design.plan.sources ?? [];
 			const aims = last.flatMap(({ sourceId, aims }) => (aims ? [[sourceId, aims] as const] : []));
@@ -140,7 +158,42 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 			if (found === mesh) mesh = null;
 			return found ?? null;
 		},
+		planning() {
+			return planningEntry?.state ?? null;
+		},
+		keepPlanning(next) {
+			dropPlanning();
+			if (!next) return;
+			const cpu = keptPlanningBytes(next);
+			const bytes = { gpu: 0, cpu };
+			const lease = capacity.reserve('g4-kept-planning', bytes, 'reproducible-cache', 250);
+			if (!lease) return;
+			const id = `planning:${next.directory.generation}:${++planningSeq}`;
+			const state: KeptPlanningState = { ...next, bytes: cpu };
+			let active = true;
+			const entry = {
+				state,
+				forget() {
+					if (!active) return;
+					active = false;
+					capacity.unregisterCache(id);
+					lease.release();
+				},
+			};
+			capacity.registerCache({
+				id,
+				owner: 'g4-kept-planning',
+				bytes,
+				recomputeCostMs: 250,
+				yields: true,
+				evict: () => {
+					if (planningEntry === entry) dropPlanning();
+				},
+			});
+			planningEntry = entry;
+		},
 		release() {
+			dropPlanning();
 			forget(() => true);
 			mesh = null;
 		},
@@ -188,10 +241,16 @@ export function* fitTargetsSteps(
 		moved.push(now === undefined ? undefined : place.get(now));
 	}
 	const objectives: Ws6TerminalObjective[] = [];
+	/** Objectives share their lists of leaves, before and after. */
+	const lists = new Map<readonly number[], number[]>();
 	for (const [i, objective] of targets.objectives.entries()) {
 		if (i % 256 === 0) yield;
-		const leaves = objective.leaves.map((leaf) => moved[leaf]).filter((leaf) => leaf !== undefined);
-		if (new Set(leaves).size !== objective.leaves.length) return null;
+		let leaves = lists.get(objective.leaves);
+		if (!leaves) {
+			leaves = objective.leaves.map((leaf) => moved[leaf]).filter((leaf) => leaf !== undefined);
+			if (new Set(leaves).size !== objective.leaves.length) return null;
+			lists.set(objective.leaves, leaves);
+		}
 		objectives.push({
 			...objective,
 			leaves,

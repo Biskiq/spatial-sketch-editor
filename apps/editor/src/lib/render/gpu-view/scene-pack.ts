@@ -5,9 +5,11 @@
  * for its meshes, so nothing is built twice and an object that repeats is stored once. An entry is
  * one material range of one occurrence. Exact spheres and cylinders stay exact.
  */
+import { after, boxBy, placeBy, turnBy, type Way } from './way';
 import { OPTICAL_TREE_NODE, opticalTreeArrays, type OpticalTree } from '../bvh-adapter';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OpticalMaterial } from '../optics/types';
+import { byteDirections } from '../transport/pixel-sampler';
 import { buildBoxTree, LEAF, NODE_WORDS, writeChild, writeNoChild } from './box-tree';
 
 /** 32-bit words of one entry, and of one triangle: corners, each with a spare word. */
@@ -42,7 +44,7 @@ export type PackedEntry = {
 };
 
 export type PackedScene = {
-	/** Upper tree, lower trees, entries, triangles, normals. */
+	/** Upper tree, lower trees, entries, triangles, normals, and the directions that the view draws from. */
 	readonly geometry: Uint32Array;
 	/** Where each part begins, in groups of four words. */
 	readonly at: {
@@ -50,6 +52,7 @@ export type PackedScene = {
 		readonly entries: number;
 		readonly triangles: number;
 		readonly normals: number;
+		readonly directions: number;
 	};
 	readonly entries: readonly PackedEntry[];
 	/** Occurrence paths in V1's order, by the number an entry gives. */
@@ -58,6 +61,8 @@ export type PackedScene = {
 	readonly materials: readonly OpticalMaterial[];
 	/** Face of the source mesh in each triangle slot. */
 	readonly sourceTriangles: Uint32Array;
+	/** Least and greatest corner of each entry in the World. */
+	readonly boxes: Float64Array;
 };
 
 type PackedTree = { root: number; first: number; count: number; normals: number };
@@ -70,7 +75,23 @@ export function sceneRefusal(scene: OpticalScene): string | null {
 	return scene.unqualified.length ? 'unqualified-participants' : null;
 }
 
+/** The pack of each scene as it stands since its last update. */
+const PACKS = new WeakMap<OpticalScene, { readonly epoch: object; readonly packed: PackedScene }>();
+
+/**
+ * The scene for the GPU, packed once for all who read it: nobody may write to it. Updates of a scene
+ * give it a new epoch, and its pack is made anew.
+ */
 export function packScene(scene: OpticalScene): PackedScene {
+	const epoch = scene.epoch();
+	const known = PACKS.get(scene);
+	if (epoch && known?.epoch === epoch) return known.packed;
+	const packed = packAnew(scene);
+	if (epoch) PACKS.set(scene, { epoch, packed });
+	return packed;
+}
+
+function packAnew(scene: OpticalScene): PackedScene {
 	const paths = [...scene.occurrences.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 	const nodeParts: Uint32Array[] = [];
 	const trianglePart: number[][] = [];
@@ -198,7 +219,9 @@ export function packScene(scene: OpticalScene): PackedScene {
 	const entryAt = (upperNodes + nodes) * NODE_WORDS;
 	const triangleAt = entryAt + entries.length * ENTRY_WORDS;
 	const normalAt = triangleAt + triangles * TRIANGLE_WORDS;
-	const geometry = new Uint32Array(normalAt + normals * TRIANGLE_WORDS);
+	const directionsAt = normalAt + normals * TRIANGLE_WORDS;
+	const geometry = new Uint32Array(directionsAt + byteDirections.length);
+	geometry.set(byteDirections, directionsAt);
 	geometry.set(upper, 0);
 	let cursor = upper.length;
 	for (const part of nodeParts) {
@@ -227,12 +250,54 @@ export function packScene(scene: OpticalScene): PackedScene {
 			entries: entryAt / 4,
 			triangles: triangleAt / 4,
 			normals: normalAt / 4,
+			directions: directionsAt / 4,
 		},
 		entries,
 		paths,
 		materials,
 		sourceTriangles: Uint32Array.from(sources),
+		boxes,
 	};
+}
+
+/**
+ * The upper tree and the entries of a packed scene after some of its occurrences moved, each its own
+ * way: the first words of the geometry, up to its triangles. All below stays as it is.
+ */
+export function movedEntries(
+	{
+		geometry,
+		at,
+		boxes,
+	}: Pick<PackedScene, 'geometry' | 'boxes'> & {
+		readonly at: Pick<PackedScene['at'], 'entries' | 'triangles'>;
+	},
+	/** The way that the occurrence with this number went, if it did. */
+	wayOf: (occurrence: number) => Way | undefined,
+): Uint32Array {
+	const words = geometry.slice(0, at.triangles * 4);
+	const floats = new Float32Array(words.buffer);
+	const moved = boxes.slice();
+	for (let i = 0; i < boxes.length / 6; i++) {
+		const o = 4 * at.entries + i * ENTRY_WORDS;
+		const way = wayOf(words[o + 26]!);
+		if (!way) continue;
+		moved.set(boxBy(way, boxes.subarray(6 * i, 6 * i + 6)), 6 * i);
+		// The way back into the object, then the object's place or its exact measures.
+		floats.set(after([...floats.subarray(o, o + 12)], way.back), o);
+		if (!(words[o + 27]! & (ENTRY_FLAG.sphere | ENTRY_FLAG.cylinder))) {
+			floats.set(after(way.to, [...floats.subarray(o + 12, o + 24)]), o + 12);
+			continue;
+		}
+		floats.set(placeBy(way.to, floats.subarray(o + 12, o + 15)), o + 12);
+		floats[o + 15]! *= way.size ?? 1;
+		if (words[o + 27]! & ENTRY_FLAG.cylinder) {
+			floats.set(turnBy(way.turn, floats.subarray(o + 16, o + 19)), o + 16);
+			floats[o + 19]! *= way.size ?? 1;
+		}
+	}
+	words.set(buildBoxTree(moved), 0);
+	return words;
 }
 
 function packEntry(

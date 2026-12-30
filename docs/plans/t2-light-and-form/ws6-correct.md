@@ -199,9 +199,11 @@ Revised 2026-12-22 under the owner's expanded WS6 authority. This section and th
 the A/B box vote, halo, hysteresis, fitted receiver guide and fresh validation block. The
 [evidence record](../../qa/g4-stage-6b/ws6-correct/README.md) holds the measured reasons.
 
-1. **One pilot per source.** R = 8, 16,384 launched roots, misses included, traced under the
+1. **One pilot per source.** R = 8, 8,192 launched roots, misses included, traced under the
    [geometry guide](./ws6-guiding.md). A required caster with fewer than 64 scored roots or
-   ESS below 64 buys one extension of 16,384 roots, appended without retracing. A caster that
+   ESS below 64 buys one extension of 8,192 roots, appended without retracing. (Revised
+   2026-12-26 from 16,384: a photon now carries the reflection of a coat on at its own weight
+   instead of picking it rarely, so a root scores several times as often. The thresholds stand.) A caster that
    is still short adds `ws6-discovery-low-evidence`. Replicate parity divides the pilot into
    two independent halves, A and B. Every pilot has its own registered seed identity.
 2. **Pilot roots never enter the estimate.** One block may therefore choose the cells, set the
@@ -248,6 +250,9 @@ split subtree iff Σ(removed − doubt − added − 3·price) > 0     (pruned b
 
 ## 4–5 · Production allocation and stopping
 
+**Shipped behaviour below. Its replacement is [selected](./g4-ledger.md#cp2-estimator-selection) and not built.** The
+pilot that allocates here measures another estimator than production, and the default budget gives every source the same.
+
 Each source takes the larger of a field count and a regional count, up to the budget ceiling.
 The field count keeps the predicted noise of the reconstructed field, integrated over the
 receivers, at or below 0.05 of the field (`WS6_FIELD_NOISE_TARGET`). WS8 restated this from 0.15 of
@@ -259,8 +264,14 @@ squared error per unit of traced work doubles until the target or the ceiling is
 ```text
 noise = Σ_i ρ_i · rootNoise_i / N_i ≤ 0.05² · signal
 ρ_i = mean over grid waves of (1 + r²/(32 h²) · λ)⁻⁸,  r/h = (1 + min N/1000)^(−1/6), times 4 for the sky
-N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (131,072 in the default budget)
+N_i ∈ 32768 · 2^e, N_i ≤ budget ceiling (262,144 in the default budget)
 ```
+
+**The budget is fixed: no source gets more than the others.** The prediction leaves out light that
+receivers gather and still counts the photons that a planar word integrates, so it overstates the
+noise of the field, about tenfold in both mounted Worlds, and no rule that raises one source is
+accepted on it. A gain edit traces no roots: what the same pilots ask for beyond the kept roots
+(`ws6GainShortfall`) is only reported.
 
 If the ceiling stops this, the plan asks for the count it needed, up to 2²⁴, and reports
 `predicted-target-shortfall`. It never calls the capped count enough. A required caster with

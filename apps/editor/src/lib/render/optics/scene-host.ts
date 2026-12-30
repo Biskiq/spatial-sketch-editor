@@ -9,22 +9,33 @@
  * diffuse, G3 trace and G4 caustic recipes as packed payload pages. Cancel aborts the
  * product's signal and is answered only after its work settled.
  */
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
+import { lateField } from '../g4/packed-field';
+import { lateSolveIn } from '../g4/resident-solve';
 import { createDiffuseHost } from '../diffuse/host';
 import {
 	causticSourceCandidates,
+	DEFAULT_CAUSTIC_BUDGET,
+	firstLightLeaves,
 	produceCaustic,
+	type CausticBudget,
 	type CausticOutcome,
 } from '../g4/caustic-producer';
 import { admitForwardSources } from '../g4/forward-source-admission';
 import {
 	allocateCausticProductionPlan,
+	beginCausticLook,
 	prepareCausticReceivers,
 	openCausticContinuation,
 	type CausticContinuation,
+	type CausticLook,
+	type OpenCausticContinuationInput,
 } from '../g4/ws6-caustic-continuation';
 import { createKeptLanes } from '../g4/kept-lanes';
 import { createKeptOverlaps } from '../g4/kept-overlaps';
 import { createDesignStore, keptDesignFor } from '../g4/kept-design';
+import { createPilotRepairCache } from '../g4/pilot-repair';
+import { createPlanarAhead } from '../g4/planar-ahead';
 import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import {
 	WS6_ALLOCATION_REPLY_CONTRACT,
@@ -35,20 +46,32 @@ import {
 	type Ws6MilestoneRequest,
 	ws6PublishedReplyFlags,
 } from '../g4/ws6-delivery';
+import { compactIdentity, transferableCausticReport } from '../g4/ws6-transfer-report';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
-import { releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { leaveReceiverGeometry, releaseReceiverGeometry } from '../g4/receiver-geometry-cache';
+import { hasGlass, prepareReceivers } from '../g4/receiver-preparation';
 import {
 	createCausticRelightableStore,
 	relightSourceDescriptorsFromAdmitted,
 } from '../g4/relightable-store';
+import { worldKeyOf } from '../g4/world-objects';
 import {
 	createCausticGenerationStore,
 	type CausticGenerationEvent,
 	type CausticResidentOutcome,
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
+import { createGpuPatchRays } from '../gpu-photons/patch-rays';
+import {
+	createGpuD1Solver,
+	exactFp64ResidualCheck,
+	packD1OperatorForGpu,
+	type GpuD1Solver,
+	type PackedGpuD1Operator,
+} from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
+import { closeTables } from '../gpu-view/shared-tables';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
 import {
@@ -65,7 +88,7 @@ import {
 	type PayloadPageMeta,
 } from './bounded-worker-host';
 import { runCooperativeBatches } from './cooperative';
-import { yieldCooperative } from './yield';
+import { yieldCooperative, yieldToAll } from './yield';
 import {
 	createOpticalCapacity,
 	type CapacityLease,
@@ -96,6 +119,8 @@ import {
 	type CausticWorkerExit,
 	type CausticWorkerStatus,
 	type DiffuseInput,
+	type LiveKitInput,
+	type LiveKitOutput,
 	type QueryInput,
 	type SceneContent,
 	type SolidTableInput,
@@ -136,6 +161,21 @@ const yieldTask = yieldCooperative;
 /** Cross-thread comparable instant (`timeOrigin + now`), in epoch milliseconds. */
 const workerEpochMs = (): number => performance.timeOrigin + performance.now();
 const CAUSTIC_RECENT_EXITS = 16;
+/** A page that knows the light of its World asks for it within this time. */
+const QUIET_MS = 100;
+/** How long a first look waits for the solve that its plan was asked for (ms). */
+const LOOK_CLAIM_MS = 5000;
+/** What a page asks for once it knows the light. */
+const CAUSTIC_RECIPES: ReadonlySet<string> = new Set([
+	SCENE_RECIPES.caustic.name,
+	SCENE_RECIPES.causticAllocate.name,
+	SCENE_RECIPES.causticMilestone.name,
+]);
+const LIGHT_RECIPES: ReadonlySet<string> = new Set([
+	SCENE_RECIPES.diffuse.name,
+	SCENE_RECIPES.trace.name,
+	...CAUSTIC_RECIPES,
+]);
 
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
@@ -147,6 +187,8 @@ export type SceneHostOptions = {
 	readonly capacityLimits?: CapacityLimits;
 	/** Starts a worker that helps trace view tiles. */
 	readonly spawnTileWorker?: () => TileWorkerLike;
+	/** The device that everything here runs on; a device of its own otherwise. */
+	readonly openDevice?: typeof openDevice;
 };
 
 const CAPACITY_REFUSED = 'capacity-admission-refused';
@@ -180,7 +222,7 @@ export function createSceneHost(
 	let externalCanvasLease: CapacityLease | null = null;
 	const syncExternalCapacity = (sync: CausticInput['capacitySync']): void => {
 		if (!sync) return;
-		capacity.setLimits(sync.limits);
+		capacity.setLimits(sync.limits, sync.reach ?? null);
 		const used = {
 			gpu: Math.max(0, sync.externalUsed.gpu),
 			cpu: Math.max(0, sync.externalUsed.cpu),
@@ -218,7 +260,7 @@ export function createSceneHost(
 	/** One device for all that runs on the GPU here; opened anew after it was lost. */
 	let opened: ReturnType<typeof openDevice> | null = null;
 	const device = () => {
-		opened ??= openDevice().then((made) => {
+		opened ??= (hostOptions.openDevice ?? openDevice)().then((made) => {
 			void made?.lost.then(() => {
 				opened = null;
 			});
@@ -234,24 +276,125 @@ export function createSceneHost(
 				...(gpuPhotons ? { photons: gpuPhotons } : {}),
 			})
 		: null;
+	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
+	let gpuD1Opening: Promise<GpuD1Solver | null> | null = null;
+	let gpuD1Ref: GpuD1Solver | null = null;
+	const packedD1Cache = new WeakMap<
+		object,
+		{ readonly send: Float64Array; readonly packed: PackedGpuD1Operator }
+	>();
+	const openGpuD1 = (): Promise<GpuD1Solver | null> => {
+		gpuD1Opening ??= device()
+			.then((dev) => (dev ? createGpuD1Solver(dev, capacity) : null))
+			.then((solver) => {
+				gpuD1Ref = solver;
+				if (solver) {
+					void solver.device.lost.then(() => {
+						solver.release();
+						if (gpuD1Ref === solver) gpuD1Ref = null;
+						gpuD1Opening = null;
+					});
+				}
+				return solver;
+			})
+			.catch(() => null);
+		return gpuD1Opening;
+	};
+	const gpuCoupledD1Solve: Parameters<typeof createDiffuseHost>[3] = hostOptions.spawnTileWorker
+		? async ({ operator, send, rho, h0, seed, causticRhs, tolerance, maxSweeps }) => {
+				if (resolveG4ExecutionMode() === 'incumbent') return null;
+				// Lossless components fall back to exact CPU withholding logic.
+				for (let k = 0; k < send.length; k++) if (send[k]! >= 1 - 1e-12) return null;
+				const solver = await openGpuD1();
+				if (!solver) return null;
+				let cached = packedD1Cache.get(operator);
+				if (
+					!cached ||
+					cached.send.length !== send.length ||
+					cached.send.some((v, i) => v !== send[i])
+				) {
+					const packed = packD1OperatorForGpu(operator, send);
+					if (!(packed.q < 1)) return null;
+					cached = { send: Float64Array.from(send), packed };
+					packedD1Cache.set(operator, cached);
+				}
+				const b = new Float64Array(3 * operator.n);
+				for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]! + causticRhs[k]!;
+				const gpuSol = await solver.solve({
+					packed: cached.packed,
+					b,
+					seed,
+					tolerance,
+					maxIterations: Math.max(64, maxSweeps),
+				});
+				if (!gpuSol || !gpuSol.certified) return null;
+				// Verify exact FP64 residual & local settling so GPU coupled D1 meets identical guarantees.
+				const fp64Check = exactFp64ResidualCheck(
+					operator,
+					send,
+					b,
+					gpuSol.x,
+					cached.packed.w,
+					cached.packed.q,
+					cached.packed.peakWeight,
+				);
+				let peak = 0;
+				for (let k = 0; k < gpuSol.x.length; k++) peak = Math.max(peak, Math.abs(gpuSol.x[k]!));
+				const target = tolerance * Math.max(peak, 1e-30);
+				if (!(fp64Check.exactBound <= target)) return null;
+				return {
+					x: gpuSol.x,
+					residual: fp64Check.residualInf,
+					bound: Math.max(gpuSol.certifiedBound, fp64Check.exactBound),
+					q: cached.packed.q,
+					sweeps: gpuSol.iterations,
+					status: 'converged',
+					settledLocally: fp64Check.residualInf <= tolerance * Math.max(peak, 1e-30),
+					withheld: new Uint8Array(operator.n),
+					multigrid: null,
+					milliseconds: gpuSol.milliseconds,
+				};
+			}
+		: undefined;
 	const diffuse = createDiffuseHost(
 		scene,
-		tileHelpers ? () => tileHelpers.beginPoints(scene) : undefined,
+		tileHelpers && gpuRays
+			? () => gpuRays.begin(scene, () => tileHelpers.beginPoints(scene))
+			: undefined,
+		capacity,
+		gpuCoupledD1Solve,
 	);
 	const designs = createDesignStore(capacity);
+	const pilotRepair = createPilotRepairCache(capacity);
+	const planarAhead = createPlanarAhead();
 	const lanes = createKeptLanes(capacity);
 	const overlaps = createKeptOverlaps(capacity);
+	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined =
+		hostOptions.spawnTileWorker
+			? async (projInput) => {
+					if (resolveG4ExecutionMode() === 'incumbent') return null;
+					const solver = await openGpuD1();
+					if (!solver) return null;
+					return solver.projectQToPatchesFull(projInput);
+				}
+			: undefined;
 	const producing = {
 		capacity,
 		relightable: relightStore,
 		designs,
+		pilotRepair,
+		planarAhead,
+		...(tileHelpers ? { planarHelp: tileHelpers } : {}),
 		lanes,
 		overlaps,
+		...(gpuProjectQToPatches ? { projectQToPatches: gpuProjectQToPatches } : {}),
+		...(gpuPhotons ? { paths: gpuPhotons } : {}),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
 	};
 	const gpuView = hostOptions.spawnTileWorker ? createGpuView({ capacity, device }) : null;
 	void gpuView?.warm();
 	gpuPhotons?.warm();
+	gpuRays?.warm();
 	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources), {
 		resolveCausticReference: (reference, epoch) => generations.resolve(reference, epoch),
 		...(tileHelpers ? { helpers: tileHelpers } : {}),
@@ -261,9 +404,59 @@ export function createSceneHost(
 	let designing:
 		| ({ readonly key: string; readonly epoch: Epoch } & ReturnType<TileHelpers['beginDesign']>)
 		| null = null;
+	/** The first look of the plan that is being made, or that was made last and is not opened yet. */
+	let look: CausticLook | null = null;
+	let unclaimed: ReturnType<typeof setTimeout> | null = null;
+	const takeLook = (): CausticLook | null => {
+		if (unclaimed !== null) clearTimeout(unclaimed);
+		unclaimed = null;
+		const taken = look;
+		look = null;
+		return taken;
+	};
+	const endLook = () => takeLook()?.end();
 	const dropDesign = () => {
 		designing?.end();
 		designing = null;
+	};
+	let quiet: ReturnType<typeof setTimeout> | null = null;
+	/** Whether a solve with receivers was asked for since the receivers began to be built ahead of it. */
+	let asked = false;
+	const endQuiet = () => {
+		if (quiet !== null) clearTimeout(quiet);
+		quiet = null;
+	};
+	/**
+	 * A World that is opened comes before its light. While nobody asks for anything, the receivers of
+	 * both solves that light starts are built, here and with the planner. The later ones make way for
+	 * whatever is asked meanwhile. After an edit the light is known, and asked for at once.
+	 */
+	const awaitLight = () => {
+		endQuiet();
+		if (!tileHelpers || !hasGlass(scene)) return;
+		quiet = setTimeout(() => {
+			quiet = null;
+			const { maxLeaves } = DEFAULT_CAUSTIC_BUDGET;
+			// Only the incumbent overlaps a tile-worker planner with GEN 1 first-light; resident modes
+			// plan directly on the Canvas device via `gpuPhotons` with shared `pilotRepair`.
+			if (resolveG4ExecutionMode() === 'incumbent') {
+				tileHelpers.expectDesign(scene, DEFAULT_CAUSTIC_BUDGET);
+			}
+			const epoch = scene.epoch();
+			asked = false;
+			const prepare = (budget: CausticBudget, looksUp: boolean, behind: () => Promise<void>) =>
+				prepareReceivers({ scene, budget, capacity, behind, looksUp });
+			if (resolveG4ExecutionMode() !== 'incumbent') {
+				void prepare(DEFAULT_CAUSTIC_BUDGET, true, yieldTask);
+				return;
+			}
+			const first = { ...DEFAULT_CAUSTIC_BUDGET, coarsenAbove: firstLightLeaves(maxLeaves) };
+			void prepare(first, true, yieldTask).then(() => {
+				// A solve that asked meanwhile builds its own.
+				if (!asked && epoch && scene.current(epoch))
+					void prepare(DEFAULT_CAUSTIC_BUDGET, false, yieldToAll);
+			});
+		}, QUIET_MS);
 	};
 	/** The running G4 caustic update (one at a time; a newer one stops it). */
 	type CausticToken = {
@@ -380,6 +573,7 @@ export function createSceneHost(
 		tileHelpers?.release();
 		gpuView?.release();
 		if (causticRunning) stopCausticToken(causticRunning);
+		planarAhead.drop();
 		releaseAllContinuations('snapshot-installed');
 		const result = scene.install(
 			{ ...content.update, meshes: [] },
@@ -390,14 +584,13 @@ export function createSceneHost(
 			diffuse.reset();
 			throw new Error(result.reason);
 		}
-		// The commit mutates the optical scene in place: any retained receiver
-		// geometry belongs to the previous snapshot and must be released, and
-		// every earlier resident generation is invalidated immediately.
-		releaseReceiverGeometry(scene);
+		// The commit mutates the optical scene in place: retained receiver geometry
+		// belongs to the previous snapshot and serves no other World than that one,
+		// and every earlier resident generation is invalidated immediately.
+		leaveReceiverGeometry(scene);
 		generations.releaseAll('snapshot-installed');
-		// Every retained relight entry belongs to the previous snapshot epoch.
-		relightStore.releaseAll();
 		diffuse.installed(result.bounds);
+		awaitLight();
 		return { detail: result };
 	}
 
@@ -463,6 +656,14 @@ export function createSceneHost(
 		}
 	}
 
+	/** The solve on screen, for a page that carries it through an edit. */
+	async function liveKitProduct(context: BoundedProductContext): Promise<void> {
+		const { epoch, job } = input<LiveKitInput>(context);
+		await yieldTask();
+		const outcome = await diffuse.live(epoch, job, () => context.signal.aborted);
+		if (!context.signal.aborted) emit(context, { outcome } satisfies LiveKitOutput, true);
+	}
+
 	async function traceProduct(context: BoundedProductContext): Promise<void> {
 		const { epoch, job } = input<TraceInput>(context);
 		// Only an update is followed by a solve, so nobody will ask for its plan any more.
@@ -513,16 +714,44 @@ export function createSceneHost(
 	}
 
 	function releaseAllContinuations(reason: string): void {
+		void endLook();
 		for (const entry of [...activeContinuations.values()]) requestStopContinuation(entry, reason);
 	}
 
-	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>):
+	/** A field that was handed over and that nothing here will hold. */
+	function letFieldGo(outcome: CausticOutcome): void {
+		if (outcome.status === 'published') lateField(outcome.candidate.field)?.letGo();
+	}
+
+	function installPublishedOutcome(produced: Extract<CausticOutcome, { status: 'published' }>) {
+		try {
+			return installHanded(produced);
+		} finally {
+			// Whoever keeps it has taken a hold of its own.
+			letFieldGo(produced);
+		}
+	}
+	function installHanded(produced: Extract<CausticOutcome, { status: 'published' }>):
 		| { readonly ok: true; readonly published: CausticResidentPublished }
 		| {
 				readonly ok: false;
 				readonly outcome: Exclude<CausticResidentOutcome, { status: 'published' }>;
 		  } {
-		let effective = produced;
+		const sent = transferableCausticReport(produced.report);
+		if (!sent.ok) {
+			const { epoch, sourcesKey } = produced;
+			return {
+				ok: false,
+				outcome: {
+					status: 'withheld',
+					epoch,
+					sourcesKey,
+					reason: sent.reason,
+					report: sent.report,
+				},
+			};
+		}
+		let effective = { ...produced, report: sent.report };
 		const retentionId = effective.candidate.retentionId;
 		const retentionPinned = retentionId !== undefined && relightStore.pinEntry(retentionId);
 		if (retentionId !== undefined && !retentionPinned) {
@@ -552,6 +781,8 @@ export function createSceneHost(
 			};
 		}
 		const descriptor = installed.descriptor;
+		// Should this view end, the next one goes on with this light.
+		lateSolveIn(effective.candidate.field)?.light.takeAlong();
 		if (retentionPinned && retentionId !== undefined) {
 			const attached = relightStore.attachGeneration(retentionId, descriptor.generationId);
 			relightStore.unpinEntry(retentionId);
@@ -602,7 +833,7 @@ export function createSceneHost(
 			scene.current(epoch) &&
 			relightStore.stats().entries > 0 &&
 			relightStore.answers(
-				milestoneEpochKey(epoch),
+				worldKeyOf(scene),
 				relightSourceDescriptorsFromAdmitted(
 					admitForwardSources(causticSourceCandidates(next.job.sources).candidates).admitted.filter(
 						(source) => source.storedGain > 0,
@@ -630,8 +861,25 @@ export function createSceneHost(
 			emit(context, { outcome }, true);
 			return;
 		}
-		// Neither finished light nor a design is at hand: a helper plans while this worker shows a first look.
-		if (next && tileHelpers && scene.current(epoch))
+		// Neither finished light nor a design is at hand:
+		// In resident modes with GPU workers, skip disposable GEN 1 and plan directly on the Canvas device in
+		// `causticAllocateProduct` (zero relay IPC, shared `receiverGeometryCache` + `pilotRepair`).
+		if (
+			next &&
+			tileHelpers &&
+			scene.current(epoch) &&
+			resolveG4ExecutionMode() !== 'incumbent' &&
+			job.designEpochTag === 'first-light'
+		) {
+			const outcome: CausticResidentOutcome = {
+				status: 'cancelled',
+				epoch,
+				reason: 'design-ready',
+			};
+			emit(context, { outcome }, true);
+			return;
+		}
+		if (next && tileHelpers && scene.current(epoch)) {
 			designing = {
 				key: next.key,
 				epoch,
@@ -641,6 +889,7 @@ export function createSceneHost(
 					aims: designs.aims(),
 				}),
 			};
+		}
 		releaseAllContinuations('superseded');
 		const previous = causticRunning;
 		if (previous) {
@@ -719,6 +968,7 @@ export function createSceneHost(
 				!scene.current(epoch) ||
 				!sameEpoch(produced.epoch, epoch);
 			if (obsolete) {
+				letFieldGo(produced);
 				if (!context.signal.aborted)
 					emit(
 						context,
@@ -763,8 +1013,8 @@ export function createSceneHost(
 			// A deterministic refusal/absence on a new key supersedes any stale generation.
 			if (produced.status === 'absent' || produced.status === 'withheld') {
 				generations.releaseAll('superseded');
-			}
-			outcome = produced;
+				outcome = { ...produced, report: transferableCausticReport(produced.report).report };
+			} else outcome = produced;
 			emit(context, { outcome }, true);
 		} catch {
 			if (!context.signal.aborted)
@@ -878,6 +1128,9 @@ export function createSceneHost(
 							: null;
 					// The solve needs its receivers whatever the plan says of its paths.
 					if (design) await prepareCausticReceivers(planning);
+					// The plan is still counted out when its cells are known already.
+					const partition = design && (await untilAborted(design.partition, context.signal));
+					if (partition && !planning.stopped()) await prepareCausticReceivers(planning, partition);
 					const planned = design && (await untilAborted(design.result, context.signal));
 					// A newer solve may have one of its own by now.
 					if (design && designing === design) dropDesign();
@@ -887,7 +1140,16 @@ export function createSceneHost(
 						? null
 						: planned && !refused
 							? planned
-							: await allocateCausticProductionPlan(planning);
+							: await allocateCausticProductionPlan({
+									...planning,
+									observers: {
+										...producing,
+										beginLook(plan) {
+											void endLook();
+											look = beginCausticLook({ ...planning, plan });
+										},
+									},
+								});
 					if (
 						result &&
 						!token.stopped &&
@@ -901,14 +1163,20 @@ export function createSceneHost(
 								ok: true,
 								plan: result.plan,
 								allocation: result.allocation,
-								guideKey: result.guideKey,
+								guideKey: result.guideKey && compactIdentity(result.guideKey),
 								labels: result.labels,
 							};
 						} else {
 							reply = {
 								contract: WS6_ALLOCATION_REPLY_CONTRACT,
 								ok: false,
-								outcome: result.outcome,
+								outcome:
+									'report' in result.outcome && result.outcome.report
+										? {
+												...result.outcome,
+												report: transferableCausticReport(result.outcome.report).report,
+											}
+										: result.outcome,
 							};
 						}
 					}
@@ -937,6 +1205,9 @@ export function createSceneHost(
 			context.signal.removeEventListener('abort', stop);
 			settle();
 		}
+		if (context.signal.aborted || !reply?.ok) await endLook();
+		// Whoever asked for the plan opens it at once, or not at all.
+		else if (look) unclaimed = setTimeout(endLook, LOOK_CLAIM_MS);
 		if (!context.signal.aborted)
 			emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);
 	}
@@ -1064,6 +1335,7 @@ export function createSceneHost(
 		let addedEntry = false;
 		let resident = false;
 		let entryRef: ActiveContinuation | null = entry ?? null;
+		let heldBefore: string | null = null;
 		try {
 			if (previous) await previous.settled;
 			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
@@ -1072,7 +1344,7 @@ export function createSceneHost(
 				observers.onCausticResidency?.(causticResident);
 				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
 				if (!entry) {
-					const opened = await openCausticContinuation({
+					const opening: OpenCausticContinuationInput = {
 						scene,
 						d1: diffuse,
 						id,
@@ -1086,7 +1358,12 @@ export function createSceneHost(
 						realizationKey: request.realizationKey,
 						epochKey: request.epochKey,
 						captureKey: request.captureKey,
-					});
+					};
+					const early = takeLook();
+					const adopted =
+						early && sameEpoch(early.epoch, epoch) ? await early.adopt(opening) : null;
+					if (early && !adopted) await early.end();
+					const opened = adopted ?? (await openCausticContinuation(opening));
 					if (!opened.ok) {
 						const outcome = opened.outcome;
 						if (outcome.status === 'cancelled' || outcome.status === 'superseded') reply = null;
@@ -1134,6 +1411,7 @@ export function createSceneHost(
 					entry.token = token;
 					let outcome: CausticOutcome;
 					try {
+						heldBefore = generations.stats().generationId;
 						outcome = await entry.continuation.runStep({
 							step: request.step,
 							ranges: request.ranges,
@@ -1152,6 +1430,7 @@ export function createSceneHost(
 					entry.busy = false;
 					entry.token = null;
 					if (entry.stopped || token.stopped || context.signal.aborted) {
+						letFieldGo(outcome);
 						releaseEntry(entry, entry.stopReason ?? 'cancelled');
 						reply = null;
 					} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
@@ -1232,7 +1511,10 @@ export function createSceneHost(
 			}
 		} catch {
 			if (entryRef) releaseEntry(entryRef, 'worker-milestone-error');
-			if (deliveredGenerationId) generations.release(deliveredGenerationId, 'delivery-failed');
+			// Once installed, this look has replaced the one before it, which the view must then not keep.
+			const heldNow = generations.stats().generationId;
+			const replaced = heldNow !== heldBefore;
+			if (replaced && heldNow) generations.release(heldNow, 'delivery-failed');
 			if (!context.signal.aborted)
 				emit(
 					context,
@@ -1240,7 +1522,7 @@ export function createSceneHost(
 						reply: withheldMilestoneReply(
 							request,
 							plan,
-							'worker-caustic-error',
+							replaced ? 'worker-delivery-error' : 'worker-caustic-error',
 							'resident-install-failed',
 						),
 					} satisfies CausticMilestoneOutput,
@@ -1377,6 +1659,7 @@ export function createSceneHost(
 		[SCENE_RECIPES.query.name]: query,
 		[SCENE_RECIPES.solidTable.name]: solidTable,
 		[SCENE_RECIPES.diffuse.name]: diffuseProduct,
+		[SCENE_RECIPES.liveKit.name]: liveKitProduct,
 		[SCENE_RECIPES.trace.name]: traceProduct,
 		[SCENE_RECIPES.caustic.name]: causticProduct,
 		[SCENE_RECIPES.causticAllocate.name]: causticAllocateProduct,
@@ -1390,6 +1673,10 @@ export function createSceneHost(
 		const run = recipes[context.recipe.name];
 		if (run === undefined) throw new Error('unknown-recipe');
 		const id = context.token.id;
+		if (LIGHT_RECIPES.has(context.recipe.name)) {
+			endQuiet();
+			asked ||= CAUSTIC_RECIPES.has(context.recipe.name);
+		}
 		observers.onJobStart?.(id, context.recipe.name);
 		try {
 			await run(context);
@@ -1406,14 +1693,22 @@ export function createSceneHost(
 	/** Let go of everything that this host holds. */
 	const release = (): void => {
 		releaseAllContinuations('worker-disposed');
+		endQuiet();
 		dropDesign();
 		tileHelpers?.release();
 		gpuView?.release();
 		gpuPhotons?.release();
+		void opened?.then((held) => held && closeTables(held));
+		gpuD1Ref?.release();
+		gpuD1Ref = null;
+		gpuD1Opening = null;
 		releaseReceiverGeometry(scene);
 		generations.dispose();
 		relightStore.releaseAll();
 		designs.release();
+		pilotRepair.release();
+		planarAhead.drop();
+		diffuse.release();
 		lanes.release();
 		overlaps.release();
 		externalCanvasLease?.release();
@@ -1432,6 +1727,7 @@ export function createSceneHost(
 			};
 		},
 		scene,
+		diffuse,
 		generations,
 		capacity,
 		relightStore,

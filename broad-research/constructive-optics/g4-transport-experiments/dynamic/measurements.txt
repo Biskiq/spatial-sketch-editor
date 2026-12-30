@@ -1,0 +1,247 @@
+2c60f5c8ac6dcc59e59a23a1bcd3e2f7c2ad0645
+8ed61cdfe2a488fb07b12949e2053def664aa44ee549a33655fe95b2e6f3e96b  -
+balance 500 balance
+{"name":"still","n":3520,"nnz":135450,"rgb":true,"rays":225600,"escaped":40712,"status":"converged","q":0.7433520731873337,"bound":22.807021547672445}
+balance 500 balance
+{"name":"bench","n":3520,"nnz":135380,"rgb":true,"rays":225600,"escaped":40712,"status":"converged","q":0.7433583157387399,"bound":22.706517420411558}
+balance 500 balance
+{"name":"glass","n":3520,"nnz":135472,"rgb":true,"rays":225600,"escaped":40712,"status":"converged","q":0.7433520427723224,"bound":22.80450287475271}
+arm step | publication traced lit cold64 (s) | capturedCompute gather residentTrace aimLists addSample (ms through lit) | cells roots peakMiss votedFluxMiss otherFluxMiss unsupported | cold64 RGB rms vs full (/255) | status
+current cold | 24.2 25.17 25.17 27.75 | 5866 4634 271 214 261 | 44382 917504 12 2 4561 18 | 0.4164 | missing-sampled-strata
+current relight | 3.45 4.42 4.42 - | 590 0 0 421 124 | 44382 - 12 2 4565 18 | - | missing-sampled-strata
+current undo | 3.19 3.86 3.86 - | 393 0 0 221 125 | 44382 - 12 2 4561 18 | - | missing-sampled-strata
+current move | 18.49 19.47 19.47 - | 5558 4474 275 373 251 | 44382 917504 12 2 4631 18 | - | missing-sampled-strata
+current undo | 2.98 4.93 4.93 - | 805 0 0 535 218 | 44382 - 12 2 4561 18 | - | missing-sampled-strata
+full cold | 23.6 24.73 24.73 27.3 | 5984 4615 257 405 201 | 44382 917504 12 2 4561 18 | 0.0 | missing-sampled-strata
+noise factors forward,gather,planar[,sun gather] -> above positive target peak, voted flux, other flux [([1, 1, 1], [12, 2, 4561]), ([0, 1, 1], [7, 0, 1768]), ([1, 0, 1], [4, 2, 3255]), ([1, 1, 0], [11, 2, 4546]), ([1, 0, 0], [4, 2, 3240]), ([0, 1, 0], [6, 0, 1749]), ([0, 0, 1], [0, 0, 19]), ([1, 0.25, 0.25], [4, 2, 3362]), ([1, 0.0625, 0.0625], [4, 2, 3253]), ([1, 1, 1, 0], [10, 2, 4421])]
+continuation phases ms [('admission', 17), ('receivers', 1688), ('forward', 498), ('forward', 7290), ('reconstruction', 3276), ('rhs', 736), ('coupled-d1', 500)]
+full2 cold | 22.94 23.91 23.91 26.64 | 6035 4715 270 330 185 | 44382 917504 12 2 4561 18 | 0.0 | missing-sampled-strata
+identity cold | 22.39 23.2 23.2 25.95 | 5845 4696 269 119 218 | 44382 917504 12 2 4561 18 | 0.4754 | missing-sampled-strata
+continuation phases ms [('admission', 16), ('receivers', 1645), ('forward', 468), ('forward', 7121), ('reconstruction', 2396), ('rhs', 764), ('coupled-d1', 517)]
+prefix cold | 20.02 21.75 25.56 27.99 | 6317 4528 393 554 317 | 44382 917504 12 2 4561 18 | 0.0 | missing-sampled-strata
+continuation phases ms [('admission', 30), ('receivers', 1483), ('forward', 469), ('forward', 6468), ('reconstruction', 1363), ('rhs', 746), ('coupled-d1', 481), ('forward', 963), ('reconstruction', 3348), ('rhs', 168), ('coupled-d1', 113)]
+cheap cold | 17.43 18.24 18.24 20.89 | 1630 647 155 206 158 | 44364 229376 6 3 9113 9 | 1.6262 | missing-sampled-strata
+continuation phases ms [('admission', 32), ('receivers', 1566), ('forward', 466), ('forward', 2774), ('reconstruction', 2260), ('rhs', 744), ('coupled-d1', 477)]
+both2 cold | 18.27 19.23 19.23 21.85 | 1859 644 258 348 126 | 44382 917504 22 2 9008 18 | 0.6732 | missing-sampled-strata
+sun2 cold | 22.45 23.25 23.25 25.84 | 5798 4673 251 212 159 | 44382 917504 22 2 4847 18 | 0.2716 | missing-sampled-strata
+sky2 cold | 18.65 19.62 19.62 22.36 | 2061 792 254 342 185 | 44382 917504 13 2 8775 18 | 0.6651 | missing-sampled-strata
+dynamic cold | 22.34 23.16 23.16 25.88 | 5728 4632 259 173 159 | 44382 917504 12 2 4561 18 | 0.0 | missing-sampled-strata
+dynamic relight | 3.27 4.25 4.25 - | 645 0 0 417 182 | 44382 - 12 2 4565 18 | - | missing-sampled-strata
+dynamic undo | 3.2 4.01 4.01 - | 518 0 0 279 191 | 44382 - 12 2 4561 18 | - | missing-sampled-strata
+dynamic moveglass | 20.07 20.72 20.72 - | 5712 4672 280 171 199 | 44382 917504 12 2 4602 18 | - | missing-sampled-strata
+dynamic undo | 16.84 17.83 17.83 - | 5783 4796 248 279 234 | 44382 917504 12 2 4561 18 | - | missing-sampled-strata
+dynamic sky | 4.6 5.58 5.58 - | 651 0 0 334 253 | 44382 - 12 1 4671 18 | - | missing-sampled-strata
+dynamic undo | 3.12 3.79 3.79 - | 351 0 0 178 127 | 44382 - 12 2 4561 18 | - | missing-sampled-strata
+continuation phases ms [('admission', 30), ('receivers', 1462), ('forward', 478), ('forward', 7203), ('reconstruction', 3194), ('rhs', 759), ('coupled-d1', 476), ('admission', 17), ('receivers', 209), ('forward', 0), ('forward', 9), ('relight', 121), ('rhs', 171), ('coupled-d1', 406), ('admission', 11), ('receivers', 174), ('forward', 0), ('forward', 10), ('relight', 125), ('rhs', 170), ('coupled-d1', 430), ('admission', 11), ('receivers', 1231), ('forward', 327), ('forward', 6875), ('reconstruction', 2710), ('rhs', 764), ('coupled-d1', 444), ('admission', 22), ('receivers', 1232), ('forward', 364), ('forward', 6919), ('reconstruction', 1928), ('rhs', 786), ('coupled-d1', 439), ('admission', 11), ('receivers', 173), ('forward', 0), ('forward', 9), ('relight', 151), ('rhs', 201), ('coupled-d1', 393), ('admission', 10), ('receivers', 172), ('forward', 0), ('forward', 9), ('relight', 133), ('rhs', 176), ('coupled-d1', 421)]
+still 3520 135450 q 0.7433520731873335
+continuous 12 steps max relative indirect L2(area), indirect Linf, bound / B peak
+0 0.159926 0.265969 0.388197
+1 0.0109225 0.024952 0.0284783
+2 0.00386985 0.00866808 0.00889121
+4 0.000854911 0.00182135 0.00176947
+8 6.82424e-05 0.000108926 0.000102126
+12 6.64042e-06 8.06415e-06 7.23632e-06
+cert 0.000437632 0.000890877 0.000925421
+products to bound (checks excluded) [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4]
+EMA 0.0809048 0.133956 0.232143
+jump max relative indirect L2(area), indirect Linf, bound / B peak
+0 1.27062 0.994692 0.191524
+1 0.587426 0.251094 0.0445315
+2 0.309325 0.132536 0.00984294
+4 0.0902305 0.0338779 0.00242935
+8 0.00820741 0.00268392 0.000197811
+12 0.000783512 0.000255348 1.86323e-05
+cert 0.0270053 0.00883326 0.000639104
+products to bound (checks excluded) [6]
+EMA 1.14356 0.895223 0.172181
+cold max relative indirect L2(area), indirect Linf, bound / B peak
+0 1 1 1.0753
+1 0.102134 0.0701592 0.0878642
+2 0.036745 0.0158022 0.0170007
+4 0.01007 0.00208264 0.000432441
+8 0.000909203 0.000171916 3.02513e-05
+12 8.66012e-05 1.67605e-05 2.83872e-06
+cert 0.01007 0.00208264 0.000432441
+products to bound (checks excluded) [4]
+EMA 0.9 0.9 0.96777
+4 lamp knots interpolation 0.00252382 0.00493277 0.00935566
+gain superposition relative error 1.4344815802286653e-16
+bench 3520 135380 q 0.7433583157387398
+unmatched, K rows L1 >1e-10, b changed >1e-10, B changed >1e-10 5 2114 17 2114
+bench max relative indirect L2(area), indirect Linf, bound / B peak
+0 0.00245777 0.0034884 0.00177412
+1 0.00032742 0.000178889 0.000101096
+2 0.000116518 6.5131e-05 2.11884e-05
+4 2.74443e-05 1.24186e-05 3.10641e-06
+8 2.36858e-06 8.59438e-07 1.73123e-07
+12 2.33348e-07 6.53067e-08 1.26608e-08
+cert 0.00032742 0.000178889 0.000101096
+products to bound (checks excluded) [1]
+EMA 0.002212 0.00313956 0.00159671
+glass 3520 135472 q 0.7433520427723223
+unmatched, K rows L1 >1e-10, b changed >1e-10, B changed >1e-10 1 2114 4 2114
+glass max relative indirect L2(area), indirect Linf, bound / B peak
+0 0.00230653 0.00480068 0.00443644
+1 0.000181472 9.71166e-05 8.52839e-05
+2 5.82984e-05 3.00153e-05 1.11553e-05
+4 1.49165e-05 4.25608e-06 1.0279e-06
+8 1.24163e-06 4.02802e-07 7.47789e-08
+12 1.06512e-07 3.4907e-08 6.47229e-09
+cert 0.000181472 9.71166e-05 8.52839e-05
+products to bound (checks excluded) [1]
+EMA 0.00207588 0.00432061 0.0039928
+escape count, linear sky relative b and B errors 40712 1.8030783111268437e-16 1.07661642344236e-15
+cap degrees, bins(lat), samples in cap, rel b, J 10 8 479 0.778706 0.758242
+cap degrees, bins(lat), samples in cap, rel b, J 10 32 479 0.402446 0.338427
+cap degrees, bins(lat), samples in cap, rel b, J 10 128 479 0.205562 0.259578
+cap degrees, bins(lat), samples in cap, rel b, J 2 8 23 1 1
+cap degrees, bins(lat), samples in cap, rel b, J 2 32 23 1 1
+cap degrees, bins(lat), samples in cap, rel b, J 2 128 23 0.421685 0.887537
+tile, far nnz, compressed, original, worst 1 product relative J error 1 109998 84779 135450 0.38996482734865595
+tile, far nnz, compressed, original, worst 1 product relative J error 2 56362 35045 135450 0.40490585574991833
+tile, far nnz, compressed, original, worst 1 product relative J error 4 8162 4823 135450 0.05533762342247341
+still 3520 135450 q 0.7433520731873335
+still capacity violations 10 worst neighbor, needed, available 2505 0.032812501303851604 0.019583336804062178
+positive scale min max 4.4688075676225627e-41 2.362978575515298e+40
+largest conflicting component 48 largest overall 2136
+parallel balance iterations until max relative scale change <1e-12 on main 339
+bench 3520 135380 q 0.7433583157387398
+bench capacity violations 10 worst neighbor, needed, available 2505 0.032812501303851604 0.019583336804062178
+positive scale min max 4.4688075676225627e-41 2.362978575515298e+40
+largest conflicting component 48 largest overall 2136
+parallel balance iterations until max relative scale change <1e-12 on main 339
+log momentum max row L1 on largest component @0/2/8/16/32/64/128
+unit 0.4059 0.1272 0.01164 0.001114 3.189e-06 5.633e-11 8.484e-16
+reuse 0.09299 0.09869 0.006488 0.0004136 1.212e-06 1.599e-11 1.002e-15
+bench directed paired balanced (row difference >1e-10), balanced >1e-2 358 507 2114 325
+unit max K row L1 @0/2/8/16/32/64/128/500 0.4059 0.2164 0.1904 0.1741 0.1581 0.1306 0.09658 0.01206
+reuse max K row L1 @0/2/8/16/32/64/128/500 0.09299 0.03065 0.001635 0.0008047 0.001581 0.003009 0.005422 0.0124
+reused max K error in largest component 0.09299 0.03065 0.001635 7.33e-05 2.436e-07 1.352e-08 1.701e-10 7.917e-16
+glass 3520 135472 q 0.7433520427723223
+glass capacity violations 10 worst neighbor, needed, available 2505 0.032812501303851604 0.019583336804062178
+positive scale min max 4.4688075676225627e-41 2.362978575515298e+40
+largest conflicting component 48 largest overall 2136
+parallel balance iterations until max relative scale change <1e-12 on main 339
+log momentum max row L1 on largest component @0/2/8/16/32/64/128
+unit 0.4059 0.1315 0.01168 0.00111 3.188e-06 5.78e-11 9.997e-16
+reuse 0.03679 0.02304 0.002002 5.716e-05 2.401e-07 7.905e-12 1.077e-15
+glass directed paired balanced (row difference >1e-10), balanced >1e-2 93 245 2114 91
+unit max K row L1 @0/2/8/16/32/64/128/500 0.4059 0.2164 0.1904 0.1741 0.1581 0.1306 0.09658 0.01206
+reuse max K row L1 @0/2/8/16/32/64/128/500 0.03679 0.01053 0.0009531 0.0008047 0.001581 0.003009 0.005422 0.0124
+reused max K error in largest component 0.03679 0.01053 0.0009531 0.0004486 0.0001376 1.52e-05 1.917e-07 1.026e-15
+single edge max vs integrated conditional area 2.9976021664879227e-15
+cells 16384 47 updates | tree leaves, integrated leaves, changed cells, 128 iid mixed-cell RMS, 3x3 mean max error
+mean 3239.404 2153.383 2485.553 0.02880406 0.1096253
+max 3346 2202 2627 0.03013995 0.110146
+copies samples steps image gain bytes wall50 wall95 gpu50 gpu95 (ms)
+chromium 153.0.8010.12 csr
+apple metal-3 adapter/device ms 3.3999998569488525
+compile ms 129.79999995231628
+decode/pack/upload/bind ms 16.299999952316284 buffers 17960156
+1 0 0 0 1 17960156 0.4 0.6 0.00779 0.009
+1 0 0 1 1 17960156 0.5 0.6 0.07353 0.08816
+1 0 2 0 0 17960156 0.6 0.8 0.16849 0.20724
+1 0 8 0 0 17960156 1.5 1.7 0.90513 1.09981
+1 1 2 1 0 17960156 1.2 1.6 0.66714 0.99722
+1 4 2 1 0 17960156 1.4 2.4 0.86277 1.61162
+1 32 2 1 0 17960156 1.6 1.8 0.99876 1.14688
+1 32 8 1 0 17960156 2.4 3.6 1.82495 2.88725
+1 32 16 1 0 17960156 2.7 2.9 2.1163 2.38201
+4 0 8 0 0 26636276 2.4 3 1.8273 2.52655
+8 0 8 0 0 38204436 3.9 4.7 3.24637 3.61369
+16 0 8 0 0 61340756 6.3 7.9 5.67275 7.02123
+still 3520 135450 q 0.7433520731873335
+samples products edit | max flagged_patches flagged_rays b_errors>1e-5_peak rel_b_L2 rel_b_max rel_J_L2 rel_J_max bound/peak
+1 2 smooth | 0 0 754 0.135526 0.321074 0.0279047 0.0912181 1.43397
+1 2 jump | 0 0 535 0.818367 0.824476 0.649929 0.806216 4.70219
+4 2 smooth | 0 0 716 0.0505021 0.106214 0.0122184 0.0344207 0.426003
+4 2 jump | 0 0 458 0.385559 0.389526 0.444311 0.399177 2.22319
+32 2 smooth | 0 0 0 1.19496e-07 2.72177e-07 0.00233677 0.00649715 0.00740154
+32 2 jump | 0 0 0 5.06385e-07 4.75425e-07 0.309421 0.132551 0.00984379
+32 8 smooth | 0 0 0 1.19496e-07 2.72177e-07 3.40099e-05 7.03689e-05 7.86723e-05
+32 8 jump | 0 0 0 5.06385e-07 4.75425e-07 0.0082074 0.00268393 0.000197813
+32 16 smooth | 0 0 0 1.19496e-07 2.72177e-07 5.01503e-07 1.25544e-06 3.44911e-06
+32 16 jump | 0 0 0 5.06385e-07 4.75425e-07 7.71945e-05 2.73685e-05 3.16489e-06
+copies samples steps image gain bytes wall50 wall95 gpu50 gpu95 (ms)
+chromium 153.0.8010.12 sell
+apple metal-3 adapter/device ms 2.299999952316284
+compile ms 61.89999985694885
+decode/pack/upload/bind ms 19 buffers 18030032
+1 0 0 0 1 18030032 0.4 0.6 0.00775 0.00808
+1 0 0 1 1 18030032 0.6 0.7 0.07249 0.09045
+1 0 2 0 0 18030032 0.6 0.7 0.10816 0.1172
+1 0 8 0 0 18030032 1 1.3 0.47176 0.67254
+1 1 2 1 0 18030032 1.4 1.9 0.889 1.1927
+1 4 2 1 0 18030032 1.1 1.6 0.56332 0.68277
+1 32 2 1 0 18030032 2.1 3.9 1.49291 3.11949
+1 32 8 1 0 18030032 1.9 3.2 1.31952 1.76036
+1 32 16 1 0 18030032 3.1 4.8 2.59488 3.50086
+4 0 8 0 0 26782032 2.7 3.6 2.19442 2.57221
+8 0 8 0 0 38457552 3.1 4.8 2.52592 3.38332
+16 0 8 0 0 61811152 5.3 6.9 4.69318 5.84562
+Validation summary matches csr1.
+copies samples steps image gain bytes wall50 wall95 gpu50 gpu95 (ms)
+chromium 153.0.8010.12 sell
+apple metal-3 adapter/device ms 2.299999952316284
+compile ms 14.200000047683716
+decode/pack/upload/bind ms 21.800000190734863 buffers 18030032
+1 0 0 0 1 18030032 0.4 0.5 0.00771 0.00779
+1 0 0 1 1 18030032 0.5 0.8 0.08808 0.103
+1 0 2 0 0 18030032 0.6 0.7 0.12699 0.15802
+1 0 8 0 0 18030032 1.1 1.4 0.61417 0.72879
+1 1 2 1 0 18030032 1.1 1.3 0.59489 0.72076
+1 4 2 1 0 18030032 1.2 2.9 0.64539 0.79863
+1 32 2 1 0 18030032 2.6 5 1.96173 3.69476
+1 32 8 1 0 18030032 4.7 6 3.51615 4.45545
+1 32 16 1 0 18030032 5.6 7.5 4.53885 5.06713
+4 0 8 0 0 26782032 1.9 2.7 1.36336 2.15259
+8 0 8 0 0 38457552 3 3.8 2.41055 3.07537
+16 0 8 0 0 61811152 5.1 5.8 4.52647 5.28379
+Validation summary matches csr1.
+copies samples steps image gain bytes wall50 wall95 gpu50 gpu95 (ms)
+chromium 153.0.8010.12 csr
+apple metal-3 adapter/device ms 2.299999952316284
+compile ms 15.599999904632568
+decode/pack/upload/bind ms 19.59999990463257 buffers 17960156
+1 0 0 0 1 17960156 0.4 0.9 0.00775 0.21113
+1 0 0 1 1 17960156 0.5 0.9 0.10558 0.13178
+1 0 2 0 0 17960156 0.9 1.3 0.42787 0.52457
+1 0 8 0 0 17960156 2.4 2.7 1.89647 1.99262
+1 1 2 1 0 17960156 2.1 3.6 1.31271 2.05023
+1 4 2 1 0 17960156 2.6 3.3 1.60441 2.13414
+1 32 2 1 0 17960156 2.4 4 1.64135 2.61704
+1 32 8 1 0 17960156 5.7 6.8 4.30431 4.86222
+1 32 16 1 0 17960156 4.4 7.1 3.52649 5.94753
+4 0 8 0 0 26636276 2.9 3.6 2.38375 2.85967
+8 0 8 0 0 38204436 4.7 5.5 3.86315 4.75476
+16 0 8 0 0 61340756 6.3 6.9 5.68358 6.08874
+Validation summary matches csr1.
+reflected shader diagnostic control 0
+moon mirrored {"cpuEvents":4059,"cpuMatteHits":4006,"cpuMatteCells":2642,"GPUkeptEvents":0,"gpuMomentsRows":0,"gpuBandAbs":0,"hitsByFamily":{"coupled-dielectric-diffuse":4006},"cpuPower":0.5224220938244136,"gpuPower":0}
+sun mirrored {"cpuEvents":4887,"cpuMatteHits":4842,"cpuMatteCells":3328,"GPUkeptEvents":0,"gpuMomentsRows":0,"gpuBandAbs":0,"hitsByFamily":{"coupled-dielectric-diffuse":4842},"cpuPower":48797853.79389423,"gpuPower":0}
+reflected shader diagnostic control 1
+moon mirrored {"cpuEvents":4059,"cpuMatteHits":4006,"cpuMatteCells":2642,"GPUkeptEvents":0,"gpuMomentsRows":2642,"gpuBandAbs":0.0009440329441702471,"hitsByFamily":{"coupled-dielectric-diffuse":4006},"cpuPower":0.5224220938244136,"gpuPower":0.5224220800576873}
+sun mirrored {"cpuEvents":4887,"cpuMatteHits":4842,"cpuMatteCells":3328,"GPUkeptEvents":0,"gpuMomentsRows":3328,"gpuBandAbs":98920.43262036452,"hitsByFamily":{"coupled-dielectric-diffuse":4842},"cpuPower":48797853.79389423,"gpuPower":48797848.29856374}
+{
+  distantSamples: 2,
+  reflectedSamples: 2,
+  samplesPerCell: 16,
+  base: 1,
+  uPower: 1,
+  uBand: 1
+}
+{
+  distantSamples: 128,
+  reflectedSamples: 2,
+  samplesPerCell: 1024,
+  base: 1,
+  uPower: 0.015625,
+  uBand: 0.015625
+}
+{
+  n: 1048576,
+  empiricalMean: 0.24985647201538086,
+  shared: 0,
+  independent: 0.2504253387451172,
+  extraAtExactInteger4194304: 0.2505788803100586
+}

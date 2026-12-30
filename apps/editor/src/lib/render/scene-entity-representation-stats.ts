@@ -9,6 +9,8 @@ export type SceneEntityRepresentationStats = {
 	readonly built: number;
 	/** Items kept from the previous update. */
 	readonly retained: number;
+	/** Of the kept items, how many now stand elsewhere. */
+	readonly moved: number;
 	/** Items removed and released because the Scene no longer has them. */
 	readonly released: number;
 	readonly forms: number;
@@ -29,6 +31,7 @@ export function unchangedStats(
 		items,
 		built: 0,
 		retained: items,
+		moved: 0,
 		released: 0,
 		forms: 0,
 		textured: 0,

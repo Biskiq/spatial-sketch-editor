@@ -1,3 +1,5 @@
+import { TYPE_C_COLS, TYPE_C_ROWS } from '../../g4/forward-emission';
+
 /**
  * WS9 · where a budgeted path starts, on the GPU: `forward-emission.ts` and the launch guide, with
  * the same draws. A box is entered through exactly one of its faces that look at the light, so each
@@ -32,6 +34,8 @@ struct Source {
 	general: f32,
 	/** How a near light fades beyond the square of the distance. */
 	decay: f32, range: f32,
+	/** Of a light with a measured profile: its table, and the ways that its paths choose. */
+	shape: u32, ways: u32, share: f32,
 }
 var<private> source: Source;
 
@@ -195,6 +199,35 @@ fn drawSky(table: u32, share: f32, choice: f32, u1: f32, u2: f32) -> SkyDraw {
 	return SkyDraw(d, share * skyPair(table, low).y + even);
 }
 
+/** Ways about the axis, in ${TYPE_C_ROWS} rings of ${TYPE_C_COLS}, by the light that each one gets. */
+fn wayOf(z: f32, turn: f32) -> vec3f {
+	let s = sqrt(max(0., 1. - z * z));
+	let f = frameOf(source.axis);
+	return s * cos(turn) * f.t + s * sin(turn) * f.b + z * source.axis;
+}
+fn profilePdf(least: f32, d: vec3f) -> f32 {
+	let z = dot(d, source.axis);
+	if (z < least) { return 0.; }
+	let f = frameOf(source.axis);
+	var turn = atan2(dot(d, f.b), dot(d, f.t));
+	if (turn < 0.) { turn += 2. * PI; }
+	let ring = min(${TYPE_C_ROWS - 1}u, u32(max(0., (1. - z) / (1. - least) * ${TYPE_C_ROWS}.)));
+	let place = min(${TYPE_C_COLS - 1}u, u32(turn / (2. * PI) * ${TYPE_C_COLS}.));
+	return source.share * skyPair(source.ways, ring * ${TYPE_C_COLS}u + place).y + (1. - source.share) / (2. * PI * (1. - least));
+}
+fn drawProfile(least: f32, choice: f32, u1: f32, u2: f32) -> vec3f {
+	if (choice >= source.share) { return wayOf(1. - u1 * (1. - least), 2. * PI * u2); }
+	let wanted = choice / source.share;
+	var low = 0u;
+	var high = ${TYPE_C_ROWS * TYPE_C_COLS - 1}u;
+	while (low < high) {
+		let mid = (low + high) >> 1u;
+		if (skyPair(source.ways, mid).x <= wanted) { low = mid + 1u; } else { high = mid; }
+	}
+	let ring = f32(low / ${TYPE_C_COLS}u) + u1;
+	return wayOf(1. - ring * (1. - least) / ${TYPE_C_ROWS}., (f32(low % ${TYPE_C_COLS}u) + u2) * 2. * PI / ${TYPE_C_COLS}.);
+}
+
 /** \`aim\` is zero for a path that starts anywhere, and one more than its box otherwise. */
 fn launchPath(at: u32, aim: u32) -> Launched {
 	let n0 = numbers(at);
@@ -202,7 +235,8 @@ fn launchPath(at: u32, aim: u32) -> Launched {
 	let r3 = launch[at + 3u];
 	let r4 = launch[at + 4u];
 	let r7 = launch[at + 7u];
-	source = Source(n0.x, n0.z, n0.w, r2.xyz, r2.w, r3.xyz, r3.w, r4.xyz, r4.w, r7.z, r7.x, r7.y);
+	source = Source(n0.x, n0.z, n0.w, r2.xyz, r2.w, r3.xyz, r3.w, r4.xyz, r4.w, r7.z, r7.x, r7.y, 0u, 0u, r7.w);
+	if (source.kind == ${SOURCE_KIND.point}u) { let n8 = numbers(at + 8u); source.shape = n8.x; source.ways = n8.y; }
 	let row = source.boxes + ${BOX_ROWS}u * (aim - 1u);
 	let pos1 = launchDraw(0u);
 	let pos2 = launchDraw(1u);
@@ -241,7 +275,10 @@ fn launchPath(at: u32, aim: u32) -> Launched {
 	let r5 = launch[at + 5u];
 	let r6 = launch[at + 6u];
 	if (source.kind == ${SOURCE_KIND.point}u) {
-		if (r5.w > -2.) {
+		if (source.shape != 0u) {
+			direction = drawProfile(max(-1., r5.w), choice, dir1, dir2);
+			base = profilePdf(max(-1., r5.w), direction);
+		} else if (r5.w > -2.) {
 			let z = 1. - dir1 * (1. - r5.w);
 			let s = sqrt(max(0., 1. - z * z));
 			let f = frameOf(source.axis);
@@ -282,6 +319,7 @@ fn launchPath(at: u32, aim: u32) -> Launched {
 			let c = dot(direction, source.axis);
 			factor = select(select(0., 1., c >= r5.w), smoothstep(r5.w, max(r6.w, r5.w + 1e-7), c), r6.w > r5.w);
 		}
+		if (source.shape != 0u) { factor *= profileFactor(source.shape, direction); }
 	} else { factor = max(0., dot(direction, source.axis)) * source.size; }
 	return Launched(origin, direction, source.light * factor / pdf);
 }
@@ -289,6 +327,7 @@ fn launchPath(at: u32, aim: u32) -> Launched {
 fn baseToward(cosOuter: f32, direction: vec3f, sphere: f32) -> f32 {
 	let c = dot(direction, source.axis);
 	if (source.kind != ${SOURCE_KIND.point}u) { return max(0., c) / PI; }
+	if (source.shape != 0u) { return profilePdf(max(-1., cosOuter), direction); }
 	if (cosOuter > -2.) { return select(0., 1. / (2. * PI * (1. - cosOuter)), c >= cosOuter); }
 	return sphere;
 }

@@ -41,3 +41,7 @@ apps/editor/perf/.workloads/
 
 # T2.P02.S03 acceptance generates this 50 MiB refusal fixture; never commit it
 **/evidence/**/oversize-source.glb
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -9,6 +9,7 @@
  * opt-in. A missing local field/return is a labelled failure so the eye
  * estimator can take the explicit U fallback.
  */
+import { bulgeOf, FLAT_WITHIN_M, placeOnCurved } from './curved-charts';
 import { drainSteps } from '../optics/cooperative';
 import type { Vec3 } from '../atmosphere/types';
 import type { ReflectanceTable } from '../diffuse/types';
@@ -241,12 +242,48 @@ function bindingMaterialMatches(binding: V1PatchChartBinding, materialId: string
 	}
 }
 
+const BULGES = new WeakMap<V1PatchChartBinding, number>();
+function bulgeOfBinding(binding: V1PatchChartBinding): number {
+	let bulge = BULGES.get(binding);
+	if (bulge === undefined) BULGES.set(binding, (bulge = bulgeOf(binding.frame, binding.triangles)));
+	return bulge;
+}
+const isCurved = (binding: V1PatchChartBinding) => bulgeOfBinding(binding) > FLAT_WITHIN_M;
+
+/** The curved patch whose own face is nearest to a hit. */
+function nearestCurved(
+	bindings: Iterable<V1PatchChartBinding>,
+	hit: OpticalHit,
+	side: 0 | 1,
+): CausticQBindingMatch | null {
+	let best: CausticQBindingMatch | null = null;
+	let least = Infinity;
+	for (const binding of bindings) {
+		if (binding.path !== hit.instancePath || binding.side !== side) continue;
+		if (!bindingMaterialMatches(binding, hit.materialId)) continue;
+		const { frame, triangles } = binding;
+		const place = placeOnCurved(frame, triangles, bulgeOfBinding(binding), hit.position);
+		if (!place || place.distance >= least) continue;
+		least = place.distance;
+		best = { binding, point: [place.u, place.v] };
+	}
+	return best;
+}
+
 /** Find the unique V1 patch binding that covers an optical hit. */
 export function findCausticQBindingForHit(
 	bindings: readonly V1PatchChartBinding[],
 	hit: OpticalHit,
 ): CausticQBindingMatch | null {
 	const side = hit.side === 'front' ? 0 : 1;
+	const curved = bindings.filter(isCurved);
+	if (curved.length > 0) {
+		const flat = findCausticQBindingForHit(
+			bindings.filter((binding) => !isCurved(binding)),
+			hit,
+		);
+		return flat ?? nearestCurved(curved, hit, side);
+	}
 	const candidates: CausticQBindingMatch[] = [];
 	for (const binding of bindings) {
 		if (binding.path !== hit.instancePath) continue;
@@ -1016,6 +1053,8 @@ function buildBindingGroupIndex(
 type BindingLookup = {
 	/** Front and back groups of each occurrence path. */
 	readonly groups: ReadonlyMap<string, readonly [BindingGroupIndex[], BindingGroupIndex[]]>;
+	/** Curved patches of each occurrence path, which no plane finds. */
+	readonly curved: ReadonlyMap<string, readonly V1PatchChartBinding[]>;
 	/** The last answer: one hit is asked for its Q, its U point and its patch in turn. */
 	last: { readonly hit: OpticalHit; readonly match: CausticQBindingMatch | null } | null;
 };
@@ -1054,9 +1093,16 @@ function* bindingLookupSteps(
 	bindings: readonly V1PatchChartBinding[],
 ): Generator<void, BindingLookup, void> {
 	const grouped = new Map<string, [Map<string, IndexedBinding[]>, Map<string, IndexedBinding[]>]>();
+	const curved = new Map<string, V1PatchChartBinding[]>();
 	let indexed = 0;
 	for (const binding of bindings) {
 		if (++indexed % LOOKUP_STEP_ITEMS === 0) yield;
+		if (isCurved(binding)) {
+			const list = curved.get(binding.path);
+			if (list) list.push(binding);
+			else curved.set(binding.path, [binding]);
+			continue;
+		}
 		let sides = grouped.get(binding.path);
 		if (!sides) grouped.set(binding.path, (sides = [new Map(), new Map()]));
 		const byFrame = sides[binding.side];
@@ -1082,7 +1128,7 @@ function* bindingLookupSteps(
 			}
 		groups.set(path, built);
 	}
-	return { groups, last: null };
+	return { groups, curved, last: null };
 }
 
 function buildCellLookup(mesh: ReceiverMesh | undefined): CellLookup {
@@ -1151,8 +1197,9 @@ function findIndexedBindingForHit(
 	const match = groups
 		? (scanBindings(groups, hit, true) ??
 			scanBindings(groups, hit, false) ??
-			findSeamBinding(seamCandidates(groups, hit), hit, hit.side === 'front' ? 0 : 1))
-		: null;
+			findSeamBinding(seamCandidates(groups, hit), hit, hit.side === 'front' ? 0 : 1) ??
+			nearestCurved(lookup.curved.get(hit.instancePath) ?? [], hit, hit.side === 'front' ? 0 : 1))
+		: nearestCurved(lookup.curved.get(hit.instancePath) ?? [], hit, hit.side === 'front' ? 0 : 1);
 	lookup.last = { hit, match };
 	return match;
 }

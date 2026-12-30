@@ -5,6 +5,7 @@
  * into submissions that let the page draw in between. Every item leaves one record of fixed size
  * and any number of rows; blocks are made from both on the thread that asked.
  */
+import { groupsOf } from '../gpu-view/folding';
 import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
 import {
 	COMPUTE,
@@ -16,18 +17,19 @@ import {
 	type GpuDevice,
 	type GpuPipeline,
 } from '../gpu-view/device';
+import { createFaults, keepOpening } from '../gpu-view/faults';
+import { letGo } from '../gpu-view/let-go';
+import { holdTable, type SharedTable, type TableKind } from '../gpu-view/shared-tables';
 import { ROOT_BITS } from '../g4/photon-records';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { yieldBehind } from '../optics/yield';
 
-/** Items of one batch, and the rows it has room for: twice what most Worlds leave. */
+/** Items of one batch, unless a kernel says otherwise. */
 const BATCH_ITEMS = 16_384;
-const BATCH_ROWS = 2 * BATCH_ITEMS;
 /** Batches under way: one is read while the next is traced. */
 const BATCHES = 2;
 /** Fewest items of one submission, which bounds how many a batch may need. */
 const FEWEST = 256;
-const PIECES = BATCH_ITEMS / FEWEST;
 /** Uniform words that hold the first item of a submission, their number and the room for rows. */
 const PIECE_WORD = 8;
 /** Longest stretch of its own on the thread that it shares, in milliseconds. */
@@ -47,6 +49,11 @@ export type RecordKernel = {
 	readonly row: number;
 	/** Word of a row that says whose it is: the item, and above `ROOT_BITS` its place there. */
 	readonly key: number;
+	/** Items of one batch, and rows for each: twice what most Worlds leave. */
+	readonly items?: number;
+	readonly rowsPerItem?: number;
+	/** Initial items per submission before pacing adapts. */
+	readonly initialUnits?: number;
 };
 
 export type RecordStatus = {
@@ -59,6 +66,9 @@ export type RecordStatus = {
 	readonly items: number;
 	/** Time spent on turning records into blocks. */
 	readonly blockMs: number;
+	/** Readback maps completed and total bytes mapped across this runner. */
+	readonly mapCount: number;
+	readonly mappedBytes: number;
 };
 
 /** What a request left: the records of its items in order, and their rows in order. */
@@ -69,12 +79,31 @@ export type Records = {
 	readonly starts: Uint32Array;
 };
 
+export type Sink = {
+	readonly rows: GpuBuffer;
+	readonly landed: GpuBuffer;
+	readonly records: GpuBuffer | null;
+};
+
 export type RecordTask<Request, Block> = {
 	/** Read-only tables of the kernel, in the order of its bindings. */
 	readonly parts: readonly (Uint32Array | Float32Array)[];
+	/** What each of them is of, where others read the very same table. The last is always its own. */
+	readonly shared?: readonly (TableKind | null)[];
 	/** Bytes kept free at the end of the last table. */
 	readonly spare?: number;
 	readonly uniforms: Uint32Array;
+	/** What the kernel leaves stays in two buffers of these sizes, and nothing is read of a request. */
+	readonly sink?: {
+		readonly rows: number;
+		readonly landed: number;
+		/** Bytes of a third buffer in place of the records, if there is one. */
+		readonly records?: number;
+		/** Bytes that the task keeps here for as long as the session. */
+		readonly host?: number;
+		/** Fills them before the first request, for whoever knows a part already. */
+		readonly prepare?: (device: GpuDevice, sink: Sink) => Promise<void>;
+	};
 	readonly accepts: (request: Request) => boolean;
 	/** What each item is asked. `write` fills the spare bytes. */
 	readonly ask: (
@@ -85,6 +114,8 @@ export type RecordTask<Request, Block> = {
 		request: Request,
 		records: Records,
 	) => Generator<void, Block | null, undefined>;
+	/** Once, when the session is over and none of the above runs any more. */
+	readonly close?: () => void;
 };
 
 type Kernels = {
@@ -96,6 +127,7 @@ type Slot = {
 	readonly asked: GpuBuffer;
 	readonly uniform: GpuBuffer;
 	readonly result: GpuBuffer;
+	readonly landedRead: GpuBuffer;
 	readonly records: GpuBuffer;
 	readonly rows: GpuBuffer;
 	readonly landed: GpuBuffer;
@@ -106,6 +138,9 @@ type Open<Request, Block> = {
 	readonly task: RecordTask<Request, Block>;
 	readonly tables: readonly GpuBuffer[];
 	readonly slots: readonly Slot[];
+	readonly sink: Sink | null;
+	/** One for the session: nobody reads what goes to a sink, so nothing else would hold it back. */
+	readonly pacer: ReturnType<typeof createPacer>;
 };
 type Order<Request, Block> = {
 	readonly request: Request;
@@ -115,6 +150,18 @@ type Order<Request, Block> = {
 export type RecordSession<Request, Block> = {
 	/** Whether the kernels came to stand. */
 	readonly ready: Promise<boolean>;
+	/** What a task with a `sink` has left so far. Every holder has to let go of it. */
+	readonly kept: () => {
+		readonly device: GpuDevice;
+		readonly rows: GpuBuffer;
+		readonly landed: GpuBuffer;
+		readonly records: GpuBuffer | null;
+		/** Whether the GPU has reported a fault since, which may have left any of it unwritten. */
+		failed(): boolean;
+		/** Makes the records the caller's own, with what they are charged: the session lets go of them. */
+		takeRecords(): CapacityLease | null;
+		letGo(): void;
+	} | null;
 	/** `null` when there are no kernels, or no longer. */
 	readonly helper: () => {
 		/** None until the kernels stand. */
@@ -124,26 +171,58 @@ export type RecordSession<Request, Block> = {
 	end(): void;
 };
 
+/** What a session has on the GPU; `sink` outlives the rest while somebody reads it. */
+type Own = {
+	buffers: GpuBuffer[];
+	sink: GpuBuffer[];
+	/** Tables that others read too. */
+	shared: SharedTable[];
+	groups: unknown[];
+	device: GpuDevice | null;
+	lease: CapacityLease | null;
+	sinkLease: CapacityLease | null;
+	/** The records of the sink, which somebody may take over. */
+	records: GpuBuffer[];
+	recordsLease: CapacityLease | null;
+	/** Lets go of what the task holds here. */
+	closeTask: (() => void) | null;
+};
+
+/** Whether anything went wrong. It is made here so that whoever keeps it keeps nothing of the session. */
+const toldBy = (fault: () => string | null) => () => fault() !== null;
+
 export function createRecordRunner(
 	kernel: RecordKernel,
 	options: {
 		readonly capacity?: OpticalCapacity;
 		readonly device?: () => Promise<GpuDevice | null>;
+		readonly onMap?: (event: {
+			readonly owner: string;
+			readonly entry: string;
+			readonly bytes: number;
+			readonly items: number;
+			readonly rows: number;
+		}) => void;
 	},
 ) {
 	const { capacity } = options;
-	const pace: Pace = { units: 1024 };
+	const { items: batchItems = BATCH_ITEMS, rowsPerItem = 2 } = kernel;
+	const fewest = Math.min(FEWEST, batchItems);
+	const pace: Pace = { units: kernel.initialUnits ?? Math.min(2048, batchItems) };
+	const hasRows = rowsPerItem > 0;
+	const batchRows = Math.floor(batchItems * rowsPerItem);
 	const sizes = {
-		asked: BATCH_ITEMS * kernel.asked * 4,
-		uniform: PIECES * UNIFORM_STRIDE,
-		records: BATCH_ITEMS * kernel.record * 4,
-		rows: BATCH_ROWS * kernel.row * 4,
+		asked: batchItems * kernel.asked * 4,
+		uniform: Math.ceil(batchItems / fewest) * UNIFORM_STRIDE,
+		records: batchItems * kernel.record * 4,
+		// A binding cannot be empty.
+		rows: Math.max(16, batchRows * kernel.row * 4),
 	};
-	const resultBytes = LANDED_BYTES + sizes.records + sizes.rows;
+	const resultBytes = LANDED_BYTES + sizes.records + (hasRows ? sizes.rows : 0);
+	const sunkBytes = 3 * LANDED_BYTES + sizes.asked + sizes.uniform;
 	const slotBytes =
-		LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
-	let opening: Promise<Kernels | null> | null = null;
-	let failure: string | null = null;
+		2 * LANDED_BYTES + sizes.asked + sizes.uniform + sizes.records + sizes.rows + resultBytes;
+	const faults = createFaults();
 	let status: RecordStatus = {
 		refused: null,
 		packMs: 0,
@@ -152,18 +231,16 @@ export function createRecordRunner(
 		longestSubmissionMs: 0,
 		items: 0,
 		blockMs: 0,
+		mapCount: 0,
+		mappedBytes: 0,
 	};
 
-	function kernels(): Promise<Kernels | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((device) => device && build(device))
-			.catch((error) => {
-				failure = `gpu-kernels: ${String(error).slice(0, 200)}`;
-				return null;
-			});
-		return opening.then((held) => (failure ? null : held));
-	}
-	async function build(device: GpuDevice): Promise<Kernels> {
+	const opening = keepOpening('gpu-kernels', faults, async (gone) => {
+		const device = await (options.device ?? openDevice)();
+		return device && build(device, gone);
+	});
+	const kernels = () => opening.get();
+	async function build(device: GpuDevice, gone: () => boolean): Promise<Kernels> {
 		const storage = (binding: number, type: string) => ({
 			binding,
 			visibility: COMPUTE,
@@ -185,11 +262,11 @@ export function createRecordRunner(
 			],
 		});
 		void device.lost.then(() => {
-			// A device that was lost may come back once.
-			opening = null;
+			if (!gone()) return;
+			faults.note('gpu-lost');
 		});
 		device.addEventListener('uncapturederror', ({ error }) => {
-			failure ??= `gpu-error: ${error.message.slice(0, 200)}`;
+			faults.note(`gpu-error: ${error.message}`);
 		});
 		const pipeline = await device.createComputePipelineAsync({
 			layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -216,7 +293,11 @@ export function createRecordRunner(
 			if (step.done) return step.value;
 			if (performance.now() - since < SLICE_MS) continue;
 			await yieldBehind();
-			if (ended()) return null;
+			if (ended()) {
+				// Whatever it holds it lets go of on its way out.
+				steps.return(undefined as never);
+				return null;
+			}
 			since = performance.now();
 		}
 	}
@@ -224,41 +305,82 @@ export function createRecordRunner(
 	async function open<Request, Block>(
 		packing: () => Generator<void, RecordTask<Request, Block> | string, undefined>,
 		ended: () => boolean,
-		own: { buffers: GpuBuffer[]; lease: CapacityLease | null },
+		own: Omit<Own, 'groups'>,
+		fault: () => string | null,
 	): Promise<Open<Request, Block> | null> {
 		const held = await kernels();
 		if (ended()) return null;
-		if (!held) return refuse(failure ?? 'no-gpu');
+		if (!held) return refuse(fault() ?? 'no-gpu');
 		const started = performance.now();
 		const task = await run(packing(), ended);
 		if (task === null) return null;
 		if (typeof task === 'string') return refuse(task);
+		own.closeTask = task.close ?? null;
 		const { device, layout } = held;
 		const { parts, spare = 0 } = task;
 		if (parts.length !== PARTS) throw new Error('record-parts');
 		const bytes = parts.map((part, i) => part.byteLength + (i === PARTS - 1 ? spare : 0));
 		if (Math.max(...bytes) > device.limits.maxStorageBufferBindingSize)
 			return refuse('buffer-size');
-		const gpu = bytes.reduce((sum, size) => sum + size, 0) + BATCHES * slotBytes;
-		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+		if (
+			Math.max(0, task.sink?.rows ?? 0, task.sink?.records ?? 0) >
+			device.limits.maxStorageBufferBindingSize
+		)
+			return refuse('buffer-size');
+		const kindOf = (i: number) => (i < PARTS - 1 && task.shared?.[i]) || null;
+		const gpu =
+			bytes.reduce((sum, size, i) => sum + (kindOf(i) ? 0 : size), 0) +
+			BATCHES * (task.sink ? sunkBytes : slotBytes);
+		// What a batch brings is copied out of its buffer, and its rows once more into their order.
+		const cpu = BATCHES * 2 * (task.sink ? LANDED_BYTES : resultBytes) + (task.sink?.host ?? 0);
+		own.lease = capacity?.reserve(kernel.owner, { gpu, cpu }, 'job-scratch') ?? null;
 		if (capacity && !own.lease) return refuse('optical-budget');
-		const buffer = (size: number, usage: number) => {
-			const made = device.createBuffer({ size, usage });
-			own.buffers.push(made);
+		if (task.sink) {
+			const { rows, landed, records = 0 } = task.sink;
+			const chargeOf = (gpu: number) =>
+				capacity?.reserve(kernel.owner, { gpu, cpu: 0 }, 'job-scratch') ?? null;
+			own.sinkLease = chargeOf(rows + landed);
+			if (capacity && !own.sinkLease) return refuse('optical-budget');
+			own.recordsLease = records ? chargeOf(records) : null;
+			if (capacity && records && !own.recordsLease) return refuse('optical-budget');
+		}
+		own.device = device;
+		const buffer = (size: number, usage: number, into = own.buffers, label?: string) => {
+			const made = device.createBuffer({ size, usage, ...(label ? { label } : {}) });
+			into.push(made);
 			return made;
 		};
 		const slots: Slot[] = [];
+		const common: (GpuBuffer | null)[] = [];
+		for (const [i, part] of parts.entries()) {
+			const kind = kindOf(i);
+			const table = kind && (await holdTable(device, kind, part, capacity));
+			if (typeof table === 'string') return refuse(table);
+			if (table) own.shared.push(table);
+			if (ended()) return null;
+			common.push(table ? table.buffer : null);
+		}
 		let tables: GpuBuffer[] = [];
+		let sink: Open<Request, Block>['sink'] = null;
 		const room = await hasRoom(device, () => {
-			tables = bytes.map((size) => buffer(size, USAGE.storage | USAGE.to));
-			for (const [i, part] of parts.entries()) device.queue.writeBuffer(tables[i]!, 0, part);
+			tables = bytes.map((size, i) => common[i] ?? buffer(size, USAGE.storage | USAGE.to));
+			for (const [i, part] of parts.entries())
+				if (!common[i]) device.queue.writeBuffer(tables[i]!, 0, part);
+			if (task.sink) {
+				const written = USAGE.storage | USAGE.from | USAGE.to;
+				sink = {
+					rows: buffer(task.sink.rows, written, own.sink),
+					landed: buffer(task.sink.landed, written, own.sink),
+					records: task.sink.records ? buffer(task.sink.records, written, own.records) : null,
+				};
+			}
 			for (let i = 0; i < BATCHES; i++) {
 				const asked = buffer(sizes.asked, USAGE.storage | USAGE.to);
 				const uniform = buffer(sizes.uniform, USAGE.uniform | USAGE.to);
 				const written = USAGE.storage | USAGE.from | USAGE.to;
-				const records = buffer(sizes.records, written);
-				const rows = buffer(sizes.rows, written);
-				const landed = buffer(LANDED_BYTES, written);
+				const records = sink?.records ?? buffer(sink ? LANDED_BYTES : sizes.records, written);
+				const rows = sink?.rows ?? buffer(sizes.rows, written);
+				const landed = sink?.landed ?? buffer(LANDED_BYTES, written);
 				const bound = [uniform, ...tables, asked, records, rows, landed];
 				slots.push({
 					asked,
@@ -266,7 +388,18 @@ export function createRecordRunner(
 					records,
 					rows,
 					landed,
-					result: buffer(resultBytes, USAGE.read | USAGE.to),
+					result: buffer(
+						sink ? LANDED_BYTES : resultBytes,
+						USAGE.read | USAGE.to,
+						own.buffers,
+						`${kernel.owner}:records`,
+					),
+					landedRead: buffer(
+						LANDED_BYTES,
+						USAGE.read | USAGE.to,
+						own.buffers,
+						`${kernel.owner}:landed`,
+					),
 					group: device.createBindGroup({
 						layout,
 						entries: bound.map((part, binding) => ({
@@ -283,19 +416,31 @@ export function createRecordRunner(
 			capacity?.noteShortage();
 			return refuse('out-of-memory');
 		}
+		if (sink && task.sink?.prepare) {
+			await task.sink.prepare(device, sink);
+			if (ended()) return null;
+		}
 		status = { ...status, refused: null, packMs: performance.now() - started, bytes: gpu };
-		return { held, task, tables, slots };
+		const pacer = createPacer(device, pace, (ms) => {
+			status = {
+				...status,
+				submissions: status.submissions + 1,
+				longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
+			};
+		});
+		return { held, task, tables, slots, sink, pacer };
 	}
 
 	/** Runs the items on one slot; `null` when the GPU is gone, `'full'` when they left too much. */
 	async function trace(
-		{ held: { device, pipeline }, task: { uniforms } }: Open<never, never>,
+		{ held: { device, pipeline }, task: { uniforms }, sink, pacer }: Open<never, never>,
 		slot: Slot,
 		asked: readonly Uint32Array[],
+		fault: () => string | null,
 	): Promise<{ records: Uint32Array; rows: Uint32Array } | 'full' | null> {
 		const total = asked.reduce((sum, { length }) => sum + length, 0) / kernel.asked;
 		const nothing = new Uint32Array(0);
-		if (total === 0) return failure ? null : { records: nothing, rows: nothing };
+		if (total === 0) return fault() ? null : { records: nothing, rows: nothing };
 		const all = new Uint32Array(total * kernel.asked);
 		let at = 0;
 		for (const part of asked) {
@@ -304,50 +449,93 @@ export function createRecordRunner(
 		}
 		device.queue.writeBuffer(slot.asked, 0, all);
 		const recordBytes = total * kernel.record * 4;
-		const pacer = createPacer(device, pace, (ms) => {
-			status = {
-				...status,
-				submissions: status.submissions + 1,
-				longestSubmissionMs: Math.max(status.longestSubmissionMs, ms),
-			};
-		});
 		for (let first = 0, piece = 0; first < total; piece++) {
-			const fits = FEWEST * Math.max(1, Math.round(pace.units / FEWEST));
+			const fits = fewest * Math.max(1, Math.round(pace.units / fewest));
 			const count = Math.min(fits, total - first);
 			const words = uniforms.slice();
-			words.set([first, count, BATCH_ROWS], PIECE_WORD);
+			words.set([first, count, batchRows], PIECE_WORD);
 			device.queue.writeBuffer(slot.uniform, piece * UNIFORM_STRIDE, words);
 			const encoder = device.createCommandEncoder();
-			if (first === 0) {
+			if (first === 0 && !sink) {
 				encoder.clearBuffer(slot.landed, 0, LANDED_BYTES);
 				encoder.clearBuffer(slot.records, 0, recordBytes);
 			}
 			const pass = encoder.beginComputePass();
 			pass.setPipeline(pipeline);
 			pass.setBindGroup(0, slot.group, [piece * UNIFORM_STRIDE]);
-			pass.dispatchWorkgroups(Math.ceil(count / 64));
+			pass.dispatchWorkgroups(...groupsOf(count, device));
 			pass.end();
 			first += count;
-			if (first === total) {
-				const into = slot.result;
-				encoder.copyBufferToBuffer(slot.landed, 0, into, 0, LANDED_BYTES);
-				encoder.copyBufferToBuffer(slot.records, 0, into, LANDED_BYTES, recordBytes);
-				encoder.copyBufferToBuffer(slot.rows, 0, into, LANDED_BYTES + sizes.records, sizes.rows);
+			if (first === total && !sink) {
+				if (hasRows) {
+					encoder.copyBufferToBuffer(slot.landed, 0, slot.landedRead, 0, LANDED_BYTES);
+				} else {
+					encoder.copyBufferToBuffer(slot.landed, 0, slot.result, 0, LANDED_BYTES);
+					encoder.copyBufferToBuffer(slot.records, 0, slot.result, LANDED_BYTES, recordBytes);
+				}
 			}
 			await pacer.submit(encoder.finish(), count);
 		}
-		if (failure) return null;
-		await slot.result.mapAsync(MAP_READ, 0, resultBytes);
-		const mapped = slot.result.getMappedRange(0, resultBytes);
-		const landed = new Uint32Array(mapped, 0, 1)[0]!;
-		const full = landed > BATCH_ROWS;
-		const read = full
-			? null
-			: {
-					records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
-					rows: new Uint32Array(mapped, LANDED_BYTES + sizes.records, landed * kernel.row).slice(),
+		if (fault()) return null;
+		if (sink) {
+			status = { ...status, items: status.items + total };
+			return { records: nothing, rows: nothing };
+		}
+		let landed = 0;
+		let mapBytes = LANDED_BYTES + recordBytes;
+		let read: { records: Uint32Array; rows: Uint32Array } | null = null;
+		if (hasRows) {
+			await slot.landedRead.mapAsync(MAP_READ, 0, LANDED_BYTES);
+			landed = new Uint32Array(slot.landedRead.getMappedRange(0, LANDED_BYTES), 0, 1)[0]!;
+			slot.landedRead.unmap();
+			if (landed > batchRows) {
+				status = {
+					...status,
+					mapCount: status.mapCount + 1,
+					mappedBytes: status.mappedBytes + LANDED_BYTES,
 				};
-		slot.result.unmap();
+				return 'full';
+			}
+			const activeRowBytes = landed * kernel.row * 4;
+			const copyEnc = device.createCommandEncoder();
+			copyEnc.copyBufferToBuffer(slot.records, 0, slot.result, 0, recordBytes);
+			if (activeRowBytes > 0) {
+				copyEnc.copyBufferToBuffer(slot.rows, 0, slot.result, recordBytes, activeRowBytes);
+			}
+			device.queue.submit([copyEnc.finish()]);
+			const compactBytes = recordBytes + activeRowBytes;
+			mapBytes = LANDED_BYTES + compactBytes;
+			await slot.result.mapAsync(MAP_READ, 0, compactBytes);
+			const mapped = slot.result.getMappedRange(0, compactBytes);
+			read = {
+				records: new Uint32Array(mapped, 0, recordBytes / 4).slice(),
+				rows:
+					activeRowBytes > 0
+						? new Uint32Array(mapped, recordBytes, landed * kernel.row).slice()
+						: nothing,
+			};
+			slot.result.unmap();
+		} else {
+			await slot.result.mapAsync(MAP_READ, 0, mapBytes);
+			const mapped = slot.result.getMappedRange(0, mapBytes);
+			read = {
+				records: new Uint32Array(mapped, LANDED_BYTES, recordBytes / 4).slice(),
+				rows: nothing,
+			};
+			slot.result.unmap();
+		}
+		status = {
+			...status,
+			mapCount: status.mapCount + (hasRows ? 2 : 1),
+			mappedBytes: status.mappedBytes + mapBytes,
+		};
+		options.onMap?.({
+			owner: kernel.owner,
+			entry: kernel.entry,
+			bytes: mapBytes,
+			items: total,
+			rows: landed,
+		});
 		if (!read) return 'full';
 		status = { ...status, items: status.items + total };
 		return read;
@@ -394,23 +582,44 @@ export function createRecordRunner(
 			readonly onRoom?: () => void;
 		}): RecordSession<Request, Block> {
 			const { most, pack, onRoom } = input;
-			const together = Math.floor(BATCH_ITEMS / most);
+			const together = Math.floor(batchItems / most);
 			let ended = false;
+			const fault = faults.since();
 			let busy = 0;
 			let now: Open<Request, Block> | null = null;
 			const idle: Slot[] = [];
 			const orders: Order<Request, Block>[] = [];
 			let out = 0;
 			let flushing = false;
-			const own: { buffers: GpuBuffer[]; lease: CapacityLease | null } = {
+			const own: Own = {
 				buffers: [],
+				sink: [],
+				shared: [],
+				groups: [],
+				device: null,
 				lease: null,
+				sinkLease: null,
+				records: [],
+				recordsLease: null,
+				closeTask: null,
 			};
+			/** Who still reads what was left. */
+			let holders = 0;
 			const close = () => {
 				if (busy) return;
-				for (const buffer of own.buffers.splice(0)) buffer.destroy();
-				own.lease?.release();
+				const { device, lease, sinkLease, recordsLease } = own;
 				own.lease = null;
+				own.closeTask?.();
+				own.closeTask = null;
+				const [objects, buffers] = [own.groups.splice(0), own.buffers.splice(0)];
+				if (device) void letGo(device, { objects, buffers, leases: [lease] });
+				else lease?.release();
+				for (const table of own.shared.splice(0)) table.release();
+				if (holders) return;
+				own.sinkLease = own.recordsLease = null;
+				const left = [...own.sink.splice(0), ...own.records.splice(0)];
+				if (device) void letGo(device, { buffers: left, leases: [sinkLease, recordsLease] });
+				else for (const lease of [sinkLease, recordsLease]) lease?.release();
 			};
 			const end = () => {
 				ended = true;
@@ -419,14 +628,18 @@ export function createRecordRunner(
 				close();
 			};
 			busy++;
-			const ready = open(pack, () => ended, own)
+			const ready = open(pack, () => ended, own, fault)
 				.catch((error) => refuse(`gpu-pack: ${String(error).slice(0, 200)}`))
 				.then((opened) => {
 					busy--;
 					if (!opened || ended) {
+						if (opened) {
+							for (const slot of opened.slots) own.groups.push(slot.group);
+						}
 						end();
 						return false;
 					}
+					for (const slot of opened.slots) own.groups.push(slot.group);
 					now = opened;
 					idle.push(...opened.slots);
 					onRoom?.();
@@ -452,7 +665,7 @@ export function createRecordRunner(
 						if (words) asked.push(words);
 						if (!words || ended) return refuseAll(batch);
 					}
-				const read = await trace(opened as unknown as Open<never, never>, slot, asked);
+				const read = await trace(opened as unknown as Open<never, never>, slot, asked, fault);
 				if (ended || !read) return refuseAll(batch);
 				if (read === 'full') {
 					if (batch.length === 1) return refuseAll(batch);
@@ -460,7 +673,8 @@ export function createRecordRunner(
 					await serve(opened, batch.slice(0, half), slot, asked.slice(0, half));
 					return serve(opened, batch.slice(half), slot, asked.slice(half));
 				}
-				const parts = sorted(asked, read);
+				const none: Records = { records: read.records, rows: read.rows, starts: read.rows };
+				const parts = opened.sink ? batch.map(() => none) : sorted(asked, read);
 				let since = performance.now();
 				const lap = () => {
 					status = { ...status, blockMs: status.blockMs + performance.now() - since };
@@ -506,7 +720,7 @@ export function createRecordRunner(
 
 			const helper = {
 				get room() {
-					return now && !failure ? BATCHES * together - out : 0;
+					return now && !fault() ? BATCHES * together - out : 0;
 				},
 				take(request: Request) {
 					if (!now?.task.accepts(request)) return Promise.resolve(null);
@@ -529,7 +743,31 @@ export function createRecordRunner(
 					});
 				},
 			};
-			return { ready, helper: () => (ended || failure ? null : helper), end };
+			const kept = () => {
+				if (ended || fault() || !now?.sink) return null;
+				holders++;
+				let held = true;
+				return {
+					device: now.held.device,
+					...now.sink,
+					// Somebody may have taken them before.
+					records: own.records[0] ?? null,
+					failed: toldBy(fault),
+					takeRecords() {
+						const lease = own.recordsLease;
+						own.recordsLease = null;
+						own.records.length = 0;
+						return lease;
+					},
+					letGo() {
+						if (!held) return;
+						held = false;
+						holders--;
+						if (ended) close();
+					},
+				};
+			};
+			return { ready, kept, helper: () => (ended || fault() ? null : helper), end };
 		},
 	};
 }

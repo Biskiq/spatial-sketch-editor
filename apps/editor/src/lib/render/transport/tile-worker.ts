@@ -32,6 +32,8 @@ import {
 	type PatchReadings,
 	type SolvedCaustic,
 } from '../g4/caustic-closure';
+import { PLANNING_AHEAD_BYTES } from '../g4/solve-help';
+import type { GpuDevice } from '../gpu-view/device';
 import { createGpuPhotonTracer, type GpuPhotonTracer } from '../gpu-photons/photon-tracer';
 import { createOpticalCapacity } from '../optics/capacity';
 import { blockBuffers, type ForwardBlock, type ForwardBlockTracer } from '../g4/forward-blocks';
@@ -42,6 +44,14 @@ import {
 	type GatherRequest,
 	type GatherSetup,
 } from '../g4/gather-block';
+import { openPlanarBlocks } from '../g4/planar-ahead';
+import {
+	planarBlockBuffers,
+	type PlanarBlock,
+	type PlanarBlockRequest,
+	type PlanarReceivers,
+	type PlanarSetup,
+} from '../g4/planar-integrator';
 import type { ReceiverMesh } from '../g4/receiver-coverage';
 import { buildCausticTraceRuntime, eyeSourceOf, type CausticTraceRuntime } from '../g4/publication';
 import { gatherSheetsSteps } from '../g4/receiver-gather';
@@ -55,6 +65,8 @@ import {
 	type CausticDesignSetup,
 	type ForwardTracerSetup,
 } from '../g4/ws6-caustic-continuation';
+import type { CausticBudget } from '../g4/caustic-producer';
+import { prepareReceivers } from '../g4/receiver-preparation';
 import { drainSteps } from '../optics/cooperative';
 import { flatSheets } from '../optics/flat-sheet';
 import { OpticalScene } from '../optics/scene';
@@ -62,6 +74,7 @@ import type { SurfaceShading, Update } from '../optics/types';
 import { createBroadGuide, type BroadGuide, type GuideTargets } from './broad-guide';
 import { ownershipSteps, type OwnershipBlock, type OwnershipView } from './ownership';
 import { KEPT_OPERATORS } from '../g4/shared-lanes';
+import type { Ws6PartitionRefinement } from '../g4/ws6-allocation';
 import {
 	createWs6LaneSolver,
 	type Ws6LaneExtensiveInput,
@@ -131,6 +144,8 @@ export type TileMessage =
 	  }
 	/** The solve also has light for the receivers to gather. */
 	| { readonly kind: 'gather-setup'; readonly id: number; readonly setup: GatherSetup }
+	/** A design under this budget will follow, so its receivers may be built already. */
+	| { readonly kind: 'receivers'; readonly budget: CausticBudget }
 	| { readonly kind: 'design'; readonly id: number; readonly design: CausticDesignSetup }
 	/** The scene and its patches are here, so display rays may be asked for, also `beside` a solve. */
 	| { readonly kind: 'points'; readonly id: number; readonly beside: boolean }
@@ -138,6 +153,14 @@ export type TileMessage =
 	| { readonly kind: 'row-block'; readonly id: number; readonly request: RowRequest }
 	| { readonly kind: 'shadow-block'; readonly id: number; readonly request: ShadowRequest }
 	| { readonly kind: 'gather-block'; readonly id: number; readonly request: GatherRequest }
+	/** Planar light on these receivers may be asked for, beside whatever else is under way. */
+	| {
+			readonly kind: 'planar-setup';
+			readonly id: number;
+			readonly setup: PlanarSetup;
+			readonly receivers: PlanarReceivers;
+	  }
+	| { readonly kind: 'planar-block'; readonly id: number; readonly request: PlanarBlockRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
 /** What a worker can be ready for. It learns to trace photons while it already gathers. */
@@ -155,6 +178,7 @@ type Block =
 	| OwnershipBlock
 	| PatchReadings
 	| PatchPaths
+	| PlanarBlock
 	| AllocateCausticProductionPlanResult;
 export type TileReply =
 	| { readonly kind: 'ready'; readonly id: number; readonly skill: TileSkill }
@@ -162,6 +186,12 @@ export type TileReply =
 			readonly kind: 'block';
 			readonly id: number;
 			readonly block: Block | null;
+	  }
+	/** The cells of the design that it is at, whose block follows. */
+	| {
+			readonly kind: 'partition';
+			readonly id: number;
+			readonly partition: Ws6PartitionRefinement;
 	  }
 	| { readonly kind: 'failed'; readonly reason: string };
 
@@ -185,7 +215,7 @@ const gatheredBuffersOf = ({ sums, shown, flux, lit, cells, light }: GatherBlock
 		(array) => array.buffer as ArrayBuffer,
 	);
 
-export function serveTiles(port: TilePort): void {
+export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | null>): void {
 	let scene: OpticalScene | null = null;
 	let closureParts: ClosurePart[] = [];
 	let closure: DiffuseClosure | null = null;
@@ -201,11 +231,12 @@ export function serveTiles(port: TilePort): void {
 	const solvers = new Map<number, ReturnType<typeof createWs6LaneSolver>>();
 	/** The receivers of the solve it planned last, until that solve starts. */
 	let planned: ReceiverMesh | null = null;
-	/** Traces the pilots of plans on a device of its own. */
-	let recorder: GpuPhotonTracer | null = null;
+	/** Traces the pilots of plans. */
+	let recorder: (GpuPhotonTracer & { readonly ahead: boolean }) | null = null;
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
+	let planar: ReturnType<typeof openPlanarBlocks> | null = null;
 	const occurrences = new Map<string, OccurrenceEntry>();
 	/** The task it was last told of. */
 	let task = 0;
@@ -243,13 +274,16 @@ export function serveTiles(port: TilePort): void {
 		});
 	}
 
+	/** Comes once for a solve, and once more if this worker is to trace after all. */
 	function solveSetUp(id: number, trace: ForwardTracerSetup | null) {
-		task = id;
-		tracer = gathering = photons = null;
 		const mesh = planned;
 		planned = null;
-		solvers.clear();
-		port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		if (task !== id) {
+			task = id;
+			tracer = gathering = photons = null;
+			solvers.clear();
+			port.postMessage({ kind: 'ready', id, skill: 'lanes' }, []);
+		}
 		if (!trace) return;
 		// Takes seconds and pauses often, so blocks of gathered light go on meanwhile.
 		openForwardTracer(scene!, trace, () => task !== id, mesh).then(
@@ -271,7 +305,7 @@ export function serveTiles(port: TilePort): void {
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
 			shared = patches = aim = null;
-			planned = null;
+			planned = planar = null;
 			occurrences.clear();
 		} else if (message.kind === 'patches') {
 			occurrences.set(message.path, message.entry);
@@ -351,18 +385,30 @@ export function serveTiles(port: TilePort): void {
 			gathering = photons = null;
 			tracer = setUp(message.tile);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'tile' }, []);
+		} else if (message.kind === 'receivers') {
+			void prepareReceivers({
+				scene: scene!,
+				budget: message.budget,
+				looksUp: true,
+			});
 		} else if (message.kind === 'design') {
 			const { id } = message;
 			task = id;
 			tracer = gathering = photons = planned = null;
 			const { gpuBytes = 0 } = message.design;
 			if (gpuBytes)
-				recorder ??= createGpuPhotonTracer({
-					capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
-				});
+				recorder ??= {
+					...createGpuPhotonTracer({
+						capacity: createOpticalCapacity({ gpu: gpuBytes, cpu: 0 }),
+						...(device ? { device } : {}),
+					}),
+					ahead: gpuBytes >= PLANNING_AHEAD_BYTES,
+				};
 			recorder?.warm();
 			const paths = gpuBytes && recorder ? recorder : undefined;
-			designCausticProduction(scene!, message.design, () => task !== id, paths).then(
+			const tell = (partition: Ws6PartitionRefinement) =>
+				port.postMessage({ kind: 'partition', id, partition }, []);
+			designCausticProduction(scene!, message.design, () => task !== id, paths, tell).then(
 				({ result, mesh }) => {
 					if (task === id) planned = mesh;
 					port.postMessage({ kind: 'block', id, block: task === id ? result : null }, []);
@@ -379,11 +425,20 @@ export function serveTiles(port: TilePort): void {
 			port.postMessage({ kind: 'block', id: message.id, block }, []);
 		} else if (message.kind === 'gather-setup') {
 			if (task !== message.id) return;
-			gathering = openGatherBlocks(scene!, drainSteps(gatherSheetsSteps(scene!)), message.setup);
+			gathering = openGatherBlocks(
+				scene!,
+				drainSteps(gatherSheetsSteps(scene!, message.setup.sources)),
+				message.setup,
+			);
 			port.postMessage({ kind: 'ready', id: message.id, skill: 'gather' }, []);
 		} else if (message.kind === 'gather-block') {
 			const block = drainSteps(gathering!.steps(message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
+		} else if (message.kind === 'planar-setup') {
+			planar = openPlanarBlocks(scene!, message.setup, message.receivers);
+		} else if (message.kind === 'planar-block') {
+			const block = planar!(message.request);
+			port.postMessage({ kind: 'block', id: message.id, block }, planarBlockBuffers(block));
 		} else if (message.kind === 'photon-block') {
 			const block = drainSteps(photons!.steps(message.range));
 			port.postMessage({ kind: 'block', id: message.id, block }, blockBuffers(block));

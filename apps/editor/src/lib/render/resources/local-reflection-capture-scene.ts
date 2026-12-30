@@ -14,6 +14,9 @@ import type { Scene, Object3D, Material, Mesh } from 'three';
 import { CAPTURE_RENDER_LAYER, LIFTED_RENDER_LAYER } from '../render-layers';
 import { captureQuietOf } from './capture-fallback';
 
+/** Where objects are by default. The capture camera does not see it; shadow cameras do. */
+const DISPLAY_LAYER = 0;
+
 type MutableMaterial = {
 	envMapIntensity?: number;
 	emissive?: { getHex(): number; setHex(value: number): void };
@@ -77,24 +80,32 @@ export function beginSnapshotScene(scene: Scene): () => void {
 /**
  * Save the scene state a face mutates, then apply that face's participation.
  * The returned restore is synchronous and must run before the next yield.
+ *
+ * What the capture does not draw still casts its shadow, as it does on screen. With
+ * `shadowless` it casts none; then the caller has the display's shadow maps drawn anew.
  */
-export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () => void {
+export function beginCaptureScene(
+	scene: Scene,
+	roots: readonly Object3D[],
+	{ shadowless = false }: { readonly shadowless?: boolean } = {},
+): () => void {
 	const materials: MutedMaterial[] = [];
 	const seen = new Set<unknown>();
 	// A stage binding samples the primary frame at its own screen coordinates.
 	// A capture camera has different coordinates, so a bound pane is hidden (the
 	// capture sees the world it transmits) and the mirror draws its authored metal
-	// for the whole synchronous unit.
+	// for the whole synchronous unit. Only the capture camera loses sight of it: the
+	// shadow maps drawn here stay on screen, and glass casts its shadow in them.
 	const swapped: { mesh: Mesh; previous: Material }[] = [];
-	const hidden: { mesh: Mesh; visible: boolean }[] = [];
+	const hidden: { mesh: Object3D; mask: number; visible: boolean }[] = [];
 	scene.traverse((object) => {
 		const mesh = object as Object3D & { material?: unknown };
 		if (!Array.isArray(mesh.material)) {
 			const quiet = captureQuietOf(mesh.material);
 			const current = mesh.material as Material | null | undefined;
 			if (quiet?.kind === 'hide') {
-				hidden.push({ mesh: mesh as unknown as Mesh, visible: (mesh as unknown as Mesh).visible });
-				(mesh as unknown as Mesh).visible = false;
+				hidden.push({ mesh, mask: mesh.layers.mask, visible: mesh.visible });
+				if (shadowless) mesh.visible = false;
 			} else if (
 				quiet?.kind === 'material' &&
 				current !== null &&
@@ -157,7 +168,7 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 		const camera = light.shadow.camera;
 		if (camera?.layers !== undefined) {
 			cameraLayers.push({ layers: camera.layers, mask: camera.layers.mask });
-			camera.layers.mask |= 1;
+			camera.layers.mask |= 1 << DISPLAY_LAYER;
 			camera.layers.mask |= 1 << CAPTURE_RENDER_LAYER;
 			camera.layers.mask |= 1 << LIFTED_RENDER_LAYER;
 		}
@@ -165,9 +176,9 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 	for (const root of roots) {
 		root.traverse((object) => participate(object));
 	}
+	if (!shadowless) for (const { mesh } of hidden) mesh.layers.set(DISPLAY_LAYER);
 
 	return () => {
-		for (const record of hidden) record.mesh.visible = record.visible;
 		for (const record of swapped) record.mesh.material = record.previous;
 		for (const record of materials) {
 			if (record.envMapIntensity !== undefined)
@@ -177,6 +188,10 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 				record.material.emissiveIntensity = record.emissiveIntensity;
 		}
 		for (const [object, mask] of layers) object.layers.mask = mask;
+		for (const { mesh, mask, visible } of hidden) {
+			mesh.layers.mask = mask;
+			mesh.visible = visible;
+		}
 		for (const record of cameraLayers) record.layers.mask = record.mask;
 		for (const record of shadowPolicies) {
 			record.shadow.autoUpdate = record.autoUpdate;

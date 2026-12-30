@@ -8,8 +8,15 @@
  * The work is cut into blocks. Helpers compute them while the session does something else, and
  * whatever is left the session computes itself. Blocks are added up in one fixed order, so the
  * sums do not depend on who computed what.
+ *
+ * Light that a GPU keeps and light that is here are never added up together. Its planes also hold
+ * what no block asked for (cells of the reverse integral, cells taken over from the World before)
+ * and what a block that lost its turn wrote late, and its notes are of all cells together. None of
+ * that can be taken out again. So the planes are read only when every block stayed with them;
+ * otherwise what stayed is gathered again here.
  */
 import { chooseHelpers, createWaker } from '../optics/shared-blocks';
+import { yieldBehind } from '../optics/yield';
 import {
 	eachGathered,
 	gatherCellNormal,
@@ -18,11 +25,17 @@ import {
 	LIT_PHOTONS,
 	openGatherBlocks,
 	packGatherCellsSteps,
+	reverseReceiverOf,
 	type GatherBlock,
 	type GatherRequest,
 	type GatherSetup,
 } from './gather-block';
-import type { GatheredDeposit } from './production-u-store';
+import { resolveG4ExecutionMode } from './execution-mode';
+import { freezeReverseGatherSteps } from './reverse-gather-dispatch';
+import { openReverseGather } from './reverse-planar-gather';
+import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
+import type { GatheredDeposit, GatheredMomentsDeposit } from './production-u-store';
+import { U_BAND_STRIDE } from './u-receiver-table';
 import type { SurfaceShading } from '../optics/types';
 import type { ReceiverMesh } from './receiver-coverage';
 import {
@@ -37,12 +50,14 @@ import type { Ws6ReplicateLeafSums, Ws6SparseReplicateSums } from './ws6-termina
 
 export { GATHER_BATCHES, isSampledWhereSeen };
 
-/** Cells of one block: 10 to 20 ms of work. */
-const DIRECT_CELLS = 48;
-const REFLECTED_CELLS = 512;
+/** Cells of one direct block (`256 × 8 = 2048` items; 8 blocks fill one 16,384-item GPU batch). */
+const DIRECT_CELLS = 256;
+const REFLECTED_CELLS = 1024;
 const LIT_PHOTON_BYTES = 640;
 /** Bytes of one cell as blocks read it. */
 const CELL_BYTES = 200;
+/** Longest stretch on the thread while light that stayed is gathered again, in milliseconds. */
+const AGAIN_SLICE_MS = 6;
 
 export type GatheredField = {
 	readonly source: GatheredSource;
@@ -67,6 +82,10 @@ export type GatheredField = {
 	readonly batches: Ws6ReplicateLeafSums;
 	/** Per batch, how many samples found light and how much the brightest brought. */
 	readonly evidence: readonly Ws6SparseReplicateSums[];
+	/** Per-sheet physical evidence per batch, of sheets that every block with light watched. */
+	readonly sheetEvidence: ReadonlyMap<string, readonly Ws6SparseReplicateSums[]>;
+	/** Sheets that some block with light did not watch: what others saw of them is only a part. */
+	readonly unwatchedSheets: ReadonlySet<string>;
 };
 
 /** Someone else who computes blocks. */
@@ -87,12 +106,47 @@ export type GatheredLight = {
 	/** What a helper needs to compute blocks of this light. */
 	readonly setup: GatherSetup;
 	/** Ask for `samples` more on every cell, in each of the first `batches` batches. */
-	ask(batches: number, samples: number): void;
+	ask(
+		batches: number,
+		samples: number,
+		options?: {
+			readonly distantSamples?: number;
+			readonly reflectedSamples?: number;
+		},
+	): void;
 	/** Give blocks to helpers. Call it again when another helper is ready. */
 	share(): void;
 	/** Finish everything that was asked for. */
 	finishSteps(): Generator<void | Promise<unknown>, void, void>;
+	/** `null` unless the light is `sound`. */
 	read(sourceId: string): GatheredField | null;
+	/** Whether all that was asked for is here, and no GPU that it was taken from has failed since. */
+	readonly sound: boolean;
+	/** Whether all light that was asked for stayed with the GPU that gathered it. */
+	readonly kept: boolean;
+	/** Whether some of it did, and is missing here until `bringHere`. */
+	readonly away: boolean;
+	/** Samples that a cell took in each batch. */
+	samplesOf(sourceId: string): { readonly direct: number; readonly reflected: number } | null;
+	/** Uncertain optical queries met by this source's gather blocks. */
+	unresolvedOf(sourceId: string): number;
+	/** What `read` says of the samples themselves, of light that stayed: from the notes of the GPU. */
+	evidenceOf(
+		sourceId: string,
+		planes: Pick<GatheredPlanes, 'sheetPaths'>,
+		notes: readonly {
+			readonly direct: GatheredNotes;
+			readonly reflected: GatheredNotes;
+		}[],
+		/** Light on all cells in each batch, `[batch][channel]`, over the samples of a cell. */
+		perBatch: ArrayLike<number>,
+	): Pick<GatheredField, 'evidence' | 'sheetEvidence' | 'unwatchedSheets'>;
+	/**
+	 * Has all light here after all, each part of it once; `false` when it is lost or was stopped.
+	 * It comes out of `planes` when nothing was computed here, and is gathered again otherwise. After
+	 * `false`, what is here is a part, and trying again brings only what is still missing.
+	 */
+	bringHere(planes: GatheredPlanes | null, stopped?: () => boolean): Promise<boolean>;
 	/** Take nothing more from helpers. */
 	release(): void;
 };
@@ -117,8 +171,26 @@ export function* createGatheredLightSteps(input: {
 		readonly sourceIds: ReadonlySet<string>;
 		readonly shading: ReadonlyMap<string, SurfaceShading>;
 	};
+	/** The GPU gathers: see `device-gather` in `reverse-gather-dispatch.ts`. */
+	readonly deviceGather?: boolean;
+	/** Kinds of source whose certified cells the reverse integral may own; else what production admits. */
+	readonly reverseAdmitted?: ReadonlySet<GatheredSource['kind']>;
 	/** Told every sample of light that stays with the cells. */
 	readonly onSample?: (deposit: GatheredDeposit) => void;
+	/** Told pre-reduced separable U-moments + bands for lit cells (single-writer GPU gather). */
+	readonly onMoments?: (deposit: GatheredMomentsDeposit) => void;
+	/** Optional telemetry observer fired per completed gather block (evidence only). */
+	readonly onBlock?: (event: {
+		readonly sourceId: string;
+		readonly cells: number;
+		readonly samples: number;
+		readonly batches: number;
+		readonly reflected: boolean;
+		readonly viaHelper: boolean;
+		/** A helper had gathered it already, and its light could not be used. */
+		readonly again: boolean;
+		readonly elapsedMs: number;
+	}) => void;
 	readonly helpers?: () => readonly GatherHelper[];
 }): Generator<void, GatheredLight, void> {
 	const { scene, ...air } = input.ctx;
@@ -126,9 +198,26 @@ export function* createGatheredLightSteps(input: {
 		.filter((cell) => cell.isLeaf)
 		.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
 	const cellIds = Object.freeze(leaves.map((leaf) => leaf.cellId));
-	const setup: GatherSetup = {
-		cells: yield* packGatherCellsSteps(input.mesh, leaves, input.bindings, input.leafPatchKeys),
+	const cells = yield* packGatherCellsSteps(
+		input.mesh,
+		leaves,
+		input.bindings,
+		input.leafPatchKeys,
+	);
+	const reverse = yield* freezeReverseGatherSteps({
+		mode: resolveG4ExecutionMode(),
+		deviceGather: input.deviceGather === true,
 		sources: input.sources,
+		count: cells.count,
+		receiver: (i) => reverseReceiverOf(cells, i),
+		open: () => openReverseGather(input.ctx, input.sheets),
+		...(input.reverseAdmitted ? { admitted: input.reverseAdmitted } : {}),
+	});
+	const setup: GatherSetup = {
+		cells,
+		reverse,
+		sources: input.sources,
+		sheetCount: input.sheets.byPath.size,
 		air,
 		seed: input.seed,
 		receivers: input.shadingByMaterialId,
@@ -149,9 +238,17 @@ export function* createGatheredLightSteps(input: {
 				reflected:
 					isSampledWhereSeen(source) && input.reflected?.sourceIds.has(source.sourceId) === true,
 				batchLit: new Float64Array(GATHER_BATCHES * 2),
+				/** Per-sheet evidence accumulated across blocks: `sheetPath -> Float64Array(GATHER_BATCHES * 3)`. */
+				sheetLitByPath: new Map<string, Float64Array>(),
+				unwatched: new Set<string>(),
 				/** Light on all cells, summed over the samples of each batch. */
 				batchFlux: new Float64Array(GATHER_BATCHES * 3),
 				batchSamples: new Uint32Array(GATHER_BATCHES),
+				/** Direct samples per batch for the latest `ask` (used to scale reflected blocks to match). */
+				lastDirectSamples: 0,
+				lastReflectedSamples: 0,
+				/** Uncertain optical queries met by this source's blocks. */
+				unresolved: 0,
 				visits: 0,
 			},
 		]),
@@ -169,36 +266,103 @@ export function* createGatheredLightSteps(input: {
 	let next = 0;
 	let added = 0;
 	let released = false;
+	/** Blocks whose light stayed where they were gathered, and how many have theirs here. */
+	const there: GatherRequest[] = [];
+	let here = 0;
 
 	function add(request: GatherRequest, block: GatherBlock): void {
-		const { source, sums, shown, straight, batchFlux, batchLit } = entries[request.source]!;
+		const entry = entries[request.source]!;
+		if (block.kept) {
+			there.push(request);
+			return;
+		}
+		here++;
+		const { source, sums, shown, straight, batchFlux, batchLit } = entry;
+		const scale =
+			request.batch !== null && entry.lastDirectSamples > 0 && request.samples > 0
+				? entry.lastDirectSamples / request.samples
+				: 1;
 		const at = request.from * 3;
 		const first = request.batch ?? 0;
 		const values = (request.to - request.from) * 3;
 		for (let from = 0, b = first; from < block.sums.length; from += values, b++)
 			for (let i = 0; i < values; i++) {
-				const light = block.sums[from + i]!;
+				const light = block.sums[from + i]! * scale;
 				sums[b * leaves.length * 3 + at + i]! += light;
 				if (request.batch === null && straight) straight[at + i]! += light;
 			}
 		for (let b = 0; b < block.lit.length / 2; b++) {
 			const into = (first + b) * 2;
 			batchLit[into]! += block.lit[b * 2]!;
-			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]!);
+			batchLit[into + 1] = Math.max(batchLit[into + 1]!, block.lit[b * 2 + 1]! * scale);
+		}
+		// A block may keep evidence for some sheets only. Where it found light, the others lack a part.
+		if (block.lit.some((value) => value > 0)) {
+			const watched = new Set(block.sheetLit ? block.sheetPaths : []);
+			if (watched.size < input.sheets.byPath.size)
+				for (const path of input.sheets.byPath.keys())
+					if (!watched.has(path)) entry.unwatched.add(path);
+		}
+		if (block.sheetLit && block.sheetPaths) {
+			const sCount = block.sheetPaths.length;
+			const blockBatches = block.lit.length / 2;
+			for (let s = 0; s < sCount; s++) {
+				const path = block.sheetPaths[s]!;
+				let dst = entry.sheetLitByPath.get(path);
+				if (!dst) {
+					dst = new Float64Array(GATHER_BATCHES * 3);
+					entry.sheetLitByPath.set(path, dst);
+				}
+				for (let b = 0; b < blockBatches; b++) {
+					const srcOff = (b * sCount + s) * 3;
+					const pos = block.sheetLit[srcOff]!;
+					if (!(pos > 0)) continue;
+					const dstOff = (first + b) * 3;
+					dst[dstOff]! += pos;
+					dst[dstOff + 1]! += block.sheetLit[srcOff + 1]! * scale;
+					dst[dstOff + 2] = Math.max(dst[dstOff + 2]!, block.sheetLit[srcOff + 2]! * scale);
+				}
+			}
 		}
 		if (block.shown)
 			for (let i = 0; i < block.shown.length; i++) shown![at + i]! += block.shown[i]!;
 		const batch = first * 3;
-		for (let i = 0; i < block.flux.length; i++) batchFlux[batch + i]! += block.flux[i]!;
+		for (let i = 0; i < block.flux.length; i++) batchFlux[batch + i]! += block.flux[i]! * scale;
 		work.queries += block.work.queries;
 		work.triangles += block.work.triangles;
 		work.unresolved += block.work.unresolved;
+		entry.unresolved += block.work.unresolved;
+		if (block.moments && input.onMoments) {
+			const { cells: mCells, moments, bands } = block.moments;
+			for (let k = 0; k < mCells.length; k++) {
+				const mAt = k * 4;
+				input.onMoments({
+					leafId: cellIds[mCells[k]!]!,
+					sourceId: source.sourceId,
+					moments: [
+						moments[mAt]! * scale,
+						moments[mAt + 1]! * scale,
+						moments[mAt + 2]! * scale,
+						moments[mAt + 3]! * scale,
+					],
+					...(bands
+						? {
+								bands: Float64Array.from(
+									bands.subarray(k * U_BAND_STRIDE, (k + 1) * U_BAND_STRIDE),
+									(band) => band * scale,
+								),
+							}
+						: {}),
+				});
+			}
+		}
 		if (!input.onSample) return;
 		eachGathered(block, (cell, payload, incomingDirection) =>
 			input.onSample!({
 				leafId: cellIds[cell]!,
 				sourceId: source.sourceId,
-				payload,
+				payload:
+					scale === 1 ? payload : { ...payload, weights: payload.weights.map((w) => w * scale) },
 				incomingDirection,
 				shadingNormal: gatherCellNormal(setup.cells, cell),
 			}),
@@ -206,6 +370,23 @@ export function* createGatheredLightSteps(input: {
 	}
 
 	const waker = createWaker();
+
+	const tellBlock = (
+		request: GatherRequest,
+		viaHelper: boolean,
+		elapsedMs: number,
+		again = false,
+	) =>
+		input.onBlock?.({
+			sourceId: entries[request.source]!.source.sourceId,
+			cells: request.to - request.from,
+			samples: request.samples,
+			batches: request.batches,
+			reflected: request.batch !== null,
+			viaHelper,
+			again,
+			elapsedMs,
+		});
 
 	/** Keep block `k` until its turn. */
 	function finish(k: number, block: GatherBlock): void {
@@ -224,16 +405,200 @@ export function* createGatheredLightSteps(input: {
 		waker.wake();
 		const { first, rest } = chooseHelpers(input.helpers?.() ?? []);
 		const round = asked;
-		const give = (helper: GatherHelper, k: number) =>
-			void helper.gather(asked[k]!).then((block) => {
+		const give = (helper: GatherHelper, k: number) => {
+			const req = asked[k]!;
+			const t0 = input.onBlock ? performance.now() : 0;
+			void helper.gather(req).then((block) => {
 				if (asked !== round) return;
-				if (block) finish(k, block);
-				else if (k >= added && !waiting.has(k)) (helper.alone ? handedOn : returned).push(k);
+				if (block) {
+					tellBlock(req, true, performance.now() - t0);
+					finish(k, block);
+				} else if (k >= added && !waiting.has(k)) (helper.alone ? handedOn : returned).push(k);
 				share();
 			});
+		};
 		for (const helper of rest)
 			while (helper.room > 0 && handedOn.length > 0) give(helper, handedOn.pop()!);
 		for (const helper of first) while (helper.room > 0 && next < asked.length) give(helper, next++);
+	}
+
+	/** Sources whose planes were added here already. */
+	const fromPlanes = new Set<number>();
+	/** The planes that they were taken from. Until all light is here, and after, these answer for it. */
+	const takenFrom = new Set<GatheredPlanes>();
+	/**
+	 * Adding threw half way, or some was added from planes that failed: nobody can tell what is here,
+	 * and trying again would count it twice.
+	 */
+	let torn = false;
+	const whole = (change: () => void) => {
+		torn = true;
+		change();
+		torn = false;
+	};
+	/**
+	 * Whether what is here can no longer be trusted. A GPU may report a fault long after its light was
+	 * taken, and neither other planes nor a retry make that light good.
+	 */
+	const spoiled = (): boolean => {
+		for (const planes of takenFrom) if (planes.failed()) torn = true;
+		return torn;
+	};
+
+	const isSound = (): boolean =>
+		!released && added === asked.length && there.length === 0 && !spoiled();
+
+	/**
+	 * Computes the blocks that stayed, as if nobody had; `false` when stopped. A block is asked for until
+	 * its light is here, so whoever tries again goes on where this ended.
+	 */
+	async function gatherAgain(stopped: () => boolean): Promise<boolean> {
+		let since = performance.now();
+		while (there.length > 0) {
+			const request = there[0]!;
+			const steps = blocks.steps(request);
+			let from = performance.now();
+			let elapsedMs = 0;
+			let step = steps.next();
+			for (; !step.done; step = steps.next()) {
+				const now = performance.now();
+				if (now - since < AGAIN_SLICE_MS) continue;
+				elapsedMs += now - from;
+				await yieldBehind();
+				if (released || stopped()) return false;
+				from = since = performance.now();
+			}
+			const block = step.value;
+			whole(() => {
+				there.shift();
+				add(request, block);
+			});
+			tellBlock(request, false, elapsedMs + performance.now() - from, true);
+		}
+		return true;
+	}
+
+	/**
+	 * Adds what the planes hold of every source, each once however often this is tried. Planes that
+	 * failed after some of them was added may have been wrong already then, so nothing of that counts.
+	 */
+	async function takePlanes(
+		planes: GatheredPlanes | null,
+		stopped: () => boolean,
+	): Promise<boolean> {
+		const notes = await planes?.notes();
+		if (spoiled() || !planes || !notes) return false;
+		for (const entry of entries) {
+			if (fromPlanes.has(entry.index)) continue;
+			const plane = await planes.read(entry.index);
+			if (spoiled() || !plane || planes.failed() || released || stopped()) return false;
+			takenFrom.add(planes);
+			whole(() => {
+				addPlane(entry, plane, planes, notes);
+				fromPlanes.add(entry.index);
+			});
+		}
+		// The report of a fault may come after the last copy.
+		if (spoiled() || planes.failed()) return false;
+		here += there.length;
+		there.length = 0;
+		return true;
+	}
+	let bringing: Promise<unknown> = Promise.resolve();
+
+	const evidenceOf: GatheredLight['evidenceOf'] = (sourceId, { sheetPaths }, notes, perBatch) => {
+		const entry = held.get(sourceId)!;
+		const { direct, reflected } = notes[entry.index]!;
+		const scale = entry.lastReflectedSamples
+			? entry.lastDirectSamples / entry.lastReflectedSamples
+			: 0;
+		/** `[samples with light, total, most]` of both kinds of light together. */
+		const joined = (a: ArrayLike<number>, b: ArrayLike<number>, at: number) => ({
+			positiveRoots: a[at]! + b[at]!,
+			absoluteTotal: a[at + 1]! + scale * b[at + 1]!,
+			maxAbsolute: Math.max(a[at + 2]!, scale * b[at + 2]!),
+		});
+		const lit = [direct, reflected].some((part) => part.lit.some((value) => value > 0));
+		const watched = new Set(sheetPaths);
+		const sheetEvidence = new Map<string, Ws6SparseReplicateSums[]>();
+		for (const [s, path] of sheetPaths.entries()) {
+			const own = Array.from({ length: GATHER_BATCHES }, (_, b) =>
+				joined(direct.sheetLit, reflected.sheetLit, 3 * (b * sheetPaths.length + s)),
+			);
+			if (own.some(({ positiveRoots }) => positiveRoots > 0)) sheetEvidence.set(path, own);
+		}
+		return {
+			evidence: Array.from({ length: GATHER_BATCHES }, (_, b) => ({
+				positiveRoots: direct.lit[2 * b]! + reflected.lit[2 * b]!,
+				absoluteTotal: [0, 1, 2].reduce(
+					(sum, c) => sum + Math.abs(perBatch[3 * b + c]! * entry.lastDirectSamples),
+					0,
+				),
+				maxAbsolute: Math.max(direct.lit[2 * b + 1]!, scale * reflected.lit[2 * b + 1]!),
+			})),
+			sheetEvidence,
+			unwatchedSheets: new Set(
+				lit ? [...input.sheets.byPath.keys()].filter((path) => !watched.has(path)) : [],
+			),
+		};
+	};
+
+	function addPlane(
+		entry: (typeof entries)[number],
+		plane: Float64Array,
+		planes: GatheredPlanes,
+		notes: NonNullable<Awaited<ReturnType<GatheredPlanes['notes']>>>,
+	): void {
+		const n = leaves.length;
+		const values = 3 * n;
+		const { sums, straight, shown, batchFlux, batchLit } = entry;
+		const scale = entry.lastReflectedSamples
+			? entry.lastDirectSamples / entry.lastReflectedSamples
+			: 0;
+		const mirrored = GATHERED_PLANE.reflected * n;
+		for (let b = 0; b < GATHER_BATCHES; b++)
+			for (let i = 0; i < values; i++) {
+				const at = b * values + i;
+				const light = plane[at]! + scale * plane[mirrored + at]!;
+				sums[at]! += light;
+				if (straight) straight[i]! += plane[at]!;
+				batchFlux[3 * b + (i % 3)]! += light * leaves[Math.floor(i / 3)]!.coveredAreaM2;
+			}
+		if (shown) for (let i = 0; i < values; i++) shown[i]! += plane[GATHERED_PLANE.shown * n + i]!;
+		const found = evidenceOf(
+			entry.source.sourceId,
+			planes,
+			notes,
+			new Float64Array(3 * GATHER_BATCHES),
+		);
+		for (const [b, { positiveRoots, maxAbsolute }] of found.evidence.entries()) {
+			batchLit[2 * b]! += positiveRoots;
+			batchLit[2 * b + 1] = Math.max(batchLit[2 * b + 1]!, maxAbsolute);
+		}
+		for (const [path, own] of found.sheetEvidence) {
+			const sheetLit = entry.sheetLitByPath.get(path) ?? new Float64Array(GATHER_BATCHES * 3);
+			entry.sheetLitByPath.set(path, sheetLit);
+			for (const [b, { positiveRoots, absoluteTotal, maxAbsolute }] of own.entries()) {
+				sheetLit[3 * b]! += positiveRoots;
+				sheetLit[3 * b + 1]! += absoluteTotal;
+				sheetLit[3 * b + 2] = Math.max(sheetLit[3 * b + 2]!, maxAbsolute);
+			}
+		}
+		for (const path of found.unwatchedSheets) entry.unwatched.add(path);
+		const from = GATHERED_PLANE.moments * n;
+		// Only a mirror's light is the cells' own where eye paths sample the rest themselves.
+		const own = straight ? scale : 1;
+		for (let cell = 0; input.onMoments && cell < n; cell++) {
+			const at = from + 40 * cell;
+			if (!(plane[at + 3]! > 0)) continue;
+			input.onMoments({
+				leafId: cellIds[cell]!,
+				sourceId: entry.source.sourceId,
+				moments: [0, 1, 2, 3].map((k) => plane[at + k]! * own) as [number, number, number, number],
+				bands: plane.subarray(at + 4, at + 40).map((band) => band * own),
+			});
+		}
+		work.queries += notes[entry.index]!.direct.queries + notes[entry.index]!.reflected.queries;
 	}
 
 	return {
@@ -242,7 +607,7 @@ export function* createGatheredLightSteps(input: {
 		bytes: gatheredLightBytes(leaves.length, held.size),
 		work,
 		setup,
-		ask(batches, samples) {
+		ask(batches, samples, options) {
 			if (added === asked.length) {
 				asked = [];
 				next = added = 0;
@@ -250,14 +615,50 @@ export function* createGatheredLightSteps(input: {
 			}
 			const cut = (size: number, request: Omit<GatherRequest, 'from' | 'to'>) => {
 				for (let from = 0; from < leaves.length; from += size)
-					asked.push({ ...request, from, to: Math.min(leaves.length, from + size) });
+					asked.push({
+						...request,
+						from,
+						to: Math.min(leaves.length, from + size),
+					});
 			};
 			for (const entry of entries) {
-				const request = { source: entry.index, samples, batches, visit: entry.visits++ };
-				cut(DIRECT_CELLS, { ...request, batch: null });
+				const distantIrradiance =
+					entry.source.kind === 'distant'
+						? Math.max(
+								Math.abs(entry.source.irradiance[0] ?? 0),
+								Math.abs(entry.source.irradiance[1] ?? 0),
+								Math.abs(entry.source.irradiance[2] ?? 0),
+							)
+						: 0;
+				const directSamples =
+					entry.source.kind === 'distant' && options?.distantSamples !== undefined
+						? distantIrradiance < 1
+							? Math.min(options.distantSamples, 2)
+							: options.distantSamples
+						: entry.source.kind === 'sky' && entry.source.field.kind === 'uniform' && samples > 16
+							? 16
+							: samples;
+				const reflectedSamples = options?.reflectedSamples ?? samples;
+				entry.lastDirectSamples = directSamples;
+				entry.lastReflectedSamples = entry.reflected ? reflectedSamples : 0;
+				const visit = entry.visits++;
+				cut(DIRECT_CELLS, {
+					source: entry.index,
+					samples: directSamples,
+					batches,
+					visit,
+					batch: null,
+				});
 				if (entry.reflected)
-					for (let batch = 0; batch < batches; batch++) cut(REFLECTED_CELLS, { ...request, batch });
-				for (let b = 0; b < batches; b++) entry.batchSamples[b]! += samples;
+					for (let batch = 0; batch < batches; batch++)
+						cut(REFLECTED_CELLS, {
+							source: entry.index,
+							samples: reflectedSamples,
+							batches,
+							visit,
+							batch,
+						});
+				for (let b = 0; b < batches; b++) entry.batchSamples[b]! += directSamples;
 			}
 			share();
 		},
@@ -277,9 +678,12 @@ export function* createGatheredLightSteps(input: {
 					yield;
 					continue;
 				}
-				const steps = blocks.steps(asked[k]!);
+				const req = asked[k]!;
+				const t0 = input.onBlock ? performance.now() : 0;
+				const steps = blocks.steps(req);
 				for (let step = steps.next(); ; step = steps.next()) {
 					if (step.done) {
+						tellBlock(req, false, performance.now() - t0);
 						finish(k, step.value);
 						break;
 					}
@@ -292,9 +696,44 @@ export function* createGatheredLightSteps(input: {
 			released = true;
 			waiting.clear();
 		},
+		get kept() {
+			return added === asked.length && there.length > 0 && here === 0;
+		},
+		get sound() {
+			return isSound();
+		},
+		get away() {
+			return there.length > 0;
+		},
+		samplesOf(sourceId) {
+			const entry = held.get(sourceId);
+			return entry
+				? {
+						direct: entry.lastDirectSamples,
+						reflected: entry.lastReflectedSamples,
+					}
+				: null;
+		},
+		unresolvedOf(sourceId) {
+			return held.get(sourceId)?.unresolved ?? 0;
+		},
+		evidenceOf,
+		async bringHere(planes, stopped = () => false) {
+			const before = bringing;
+			const own = (async () => {
+				await before.catch(() => {});
+				if (spoiled() || released) return false;
+				if (there.length === 0) return true;
+				// Only planes that nothing was computed beside can be taken as they are.
+				if (here === 0) return takePlanes(planes, stopped);
+				return fromPlanes.size === 0 && gatherAgain(stopped);
+			})();
+			bringing = own;
+			return own;
+		},
 		read(sourceId) {
 			const entry = held.get(sourceId);
-			if (!entry || added < asked.length) return null;
+			if (!entry || !isSound()) return null;
 			const { sums, shown, straight, batchFlux, batchLit, batchSamples } = entry;
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;
@@ -335,6 +774,19 @@ export function* createGatheredLightSteps(input: {
 					absoluteTotal: [0, 1, 2].reduce((sum, c) => sum + Math.abs(batchFlux[b * 3 + c]!), 0),
 					maxAbsolute: batchLit[b * 2 + 1]!,
 				})),
+				sheetEvidence: new Map(
+					[...entry.sheetLitByPath]
+						.filter(([path]) => !entry.unwatched.has(path))
+						.map(([path, arr]) => [
+							path,
+							Array.from({ length: batches }, (_, b) => ({
+								positiveRoots: arr[b * 3]!,
+								absoluteTotal: arr[b * 3 + 1]!,
+								maxAbsolute: arr[b * 3 + 2]!,
+							})),
+						]),
+				),
+				unwatchedSheets: new Set(entry.unwatched),
 				shown: shown?.map((v) => v / samplesPerCell) ?? null,
 				flux,
 				covariance,

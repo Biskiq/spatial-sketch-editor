@@ -1,0 +1,14 @@
+2. Light read through chosen cells at 2,200 fixed places, 240 seeds, against the true light seen through the same cells
+                                        bias / s.d.  true / told s.e.  covered, t  told x 1.41
+separate pilots 1/9           smooth          0.000              1.01       94.7%        98.8%
+separate pilots 1/9           caustic         0.000              1.00       95.1%        98.8%
+separate pilots 1/9           rare            0.063              1.02       82.8%        88.0%
+swapped halves                smooth          0.000              1.00       94.2%        98.4%
+swapped halves                caustic         0.000              1.02       94.0%        97.9%
+swapped halves                rare            0.052              1.02       84.6%        91.6%
+each by other seven           smooth          0.020              1.09       94.3%        98.5%
+each by other seven           caustic         0.000              1.10       93.8%        97.9%
+each by other seven           rare            0.051              1.02       83.4%        90.6%
+same paths                    smooth          0.116              1.37       93.4%        98.1%
+same paths                    caustic         0.121              1.19       93.4%        97.7%
+same paths                    rare            0.084              1.04       83.8%        90.3%

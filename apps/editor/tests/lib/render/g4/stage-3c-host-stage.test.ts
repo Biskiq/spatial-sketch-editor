@@ -26,6 +26,7 @@ import {
 	witnessPublication,
 	witnessStageRequest,
 } from './stage-3c-fixtures';
+import type { CausticConsumerOutcome } from '$lib/render/g4/publication-binding';
 import { ADDITIVE_TOLERANCE } from '$lib/render/g4/composition-policy';
 
 const EPOCH: Epoch = STAGE3C_EPOCH;
@@ -336,19 +337,27 @@ describe('Stage 3c host composition', () => {
 describe('Stage 3c stage binding lifecycle', () => {
 	afterEach(() => vi.useRealTimers());
 
-	function harness(options: { capacity?: ReturnType<typeof createOpticalCapacity> } = {}) {
+	function harness(
+		options: {
+			capacity?: ReturnType<typeof createOpticalCapacity>;
+			drawnOnly?: () => boolean;
+			residentPass?: TraceClient['residentPass'];
+		} = {},
+	) {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 		const epoch: Epoch = EPOCH;
 		const jobs: {
 			job: TraceJob;
+			onPass: (outcome: TraceOutcome) => void;
 			signal?: AbortSignal;
 			resolve: (outcome: TraceOutcome) => void;
 		}[] = [];
 		const client: TraceClient = {
 			epoch: () => epoch,
-			trace: (job, _onPass, signal) =>
+			...(options.residentPass ? { residentPass: options.residentPass } : {}),
+			trace: (job, onPass, signal) =>
 				new Promise((resolve) => {
-					jobs.push({ job, signal, resolve });
+					jobs.push({ job, onPass, signal, resolve });
 					signal?.addEventListener('abort', () =>
 						resolve({ status: 'cancelled', epoch, reason: 'cancelled' }),
 					);
@@ -369,6 +378,7 @@ describe('Stage 3c stage binding lifecycle', () => {
 		let request: ReturnType<typeof witnessStageRequest> | null = null;
 		let causticReads = 0;
 		let updating = false;
+		const outcomes: CausticConsumerOutcome[] = [];
 		const stage = createG3Stage({
 			client,
 			scene: () => world3,
@@ -384,8 +394,10 @@ describe('Stage 3c stage binding lifecycle', () => {
 					return request;
 				},
 				updating: () => updating,
+				onOutcome: (outcome) => outcomes.push(outcome),
 			},
 			invalidate: () => {},
+			...(options.drawnOnly ? { drawnOnly: options.drawnOnly } : {}),
 		});
 		const pass = (job: TraceJob): TraceOutcome => ({
 			status: 'pass',
@@ -457,6 +469,11 @@ describe('Stage 3c stage binding lifecycle', () => {
 			world3,
 			camera,
 			causticReads: () => causticReads,
+			outcomes,
+			/** The renderer comes to the overlay, with this camera. */
+			draw(by: PerspectiveCamera = camera) {
+				(stage.overlay.onBeforeRender as (...of: unknown[]) => void)({}, world3, by);
+			},
 			setRequest(next: typeof request) {
 				request = next;
 			},
@@ -521,6 +538,119 @@ describe('Stage 3c stage binding lifecycle', () => {
 		h.stage.frame();
 		expect(visible()).toBe(false);
 		expect(h.stage.stats().caustic?.ghostFrames).toBe(0);
+		h.stage.dispose();
+		expect(h.capacity.stats().leases).toBe(0);
+	});
+
+	it('calls light drawn when the renderer draws it, not when it is admitted or traced', async () => {
+		const witness = await loadStage3cWitness();
+		const h = harness();
+		const first = witnessStageRequest(witness);
+		h.setRequest(first);
+		await h.settle();
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		h.draw();
+		await h.deliver();
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(true);
+		expect(h.outcomes).toEqual([]);
+		// Another view of the World is not the one that the light is for.
+		h.draw(new PerspectiveCamera());
+		expect(h.outcomes).toEqual([]);
+		h.draw();
+		h.draw();
+		expect(h.outcomes).toMatchObject([{ status: 'drawn' }]);
+		expect(h.outcomes[0]!.candidate).toBe(first.candidate);
+
+		// Finer light is admitted while the picture of the light before it stays: that one is drawn.
+		const finer = witnessStageRequest(witness, { identity: { diagnosticOptIn: true } });
+		h.setUpdating(true);
+		h.setRequest(finer);
+		await h.settle();
+		h.draw();
+		expect(h.stage.stats().caustic?.installs).toBe(2);
+		expect(h.outcomes).toHaveLength(1);
+		h.setUpdating(false);
+		await h.settle();
+		await h.deliver();
+		h.draw();
+		expect(h.outcomes).toHaveLength(2);
+		expect(h.outcomes[1]!.candidate).toBe(finer.candidate);
+
+		// What the binding refuses is told at once, with the reason, and once.
+		const broken = witnessStageRequest(witness);
+		h.setRequest({
+			...broken,
+			identity: {
+				...broken.identity,
+				dependencies: { ...broken.identity.dependencies, roughness: Number.NaN },
+			},
+		});
+		h.stage.frame();
+		h.stage.frame();
+		h.draw();
+		expect(h.outcomes.slice(2)).toMatchObject([
+			{ status: 'refused', reason: 'invalid-roughness', candidate: broken.candidate },
+		]);
+		h.stage.dispose();
+	});
+
+	it('gives a picture on loan back when another takes its place or it leaves the screen', async () => {
+		const witness = await loadStage3cWitness();
+		const lent: { key: string; names: readonly string[]; back: boolean }[] = [];
+		const h = harness({
+			residentPass: (key, names) => {
+				const loan = { key, names: names ?? [], back: false };
+				lent.push(loan);
+				return { display: { key } as never, release: () => void (loan.back = true) };
+			},
+		});
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		const send = async (residentKey: string) => {
+			const { job, onPass } = h.jobs.at(-1)!;
+			const outcome = h.pass(job);
+			if (outcome.status !== 'pass') throw new Error('no pass');
+			onPass({
+				...outcome,
+				pass: { ...outcome.pass, radiance: new Float32Array(), residentKey },
+			});
+			await Promise.resolve();
+		};
+		await send('a');
+		// Only what it shows, or the worker could not free the rest.
+		expect(lent).toEqual([{ key: 'a', names: ['display'], back: false }]);
+		await send('b');
+		expect(lent.map(({ back }) => back)).toEqual([true, false]);
+		h.stage.dispose();
+		expect(lent.map(({ back }) => back)).toEqual([true, true]);
+	});
+
+	it('steps aside for what is only drawn, keeps the solved light, and comes back afterwards', async () => {
+		const witness = await loadStage3cWitness();
+		let dragged = false;
+		const h = harness({ drawnOnly: () => dragged });
+		h.setRequest(witnessStageRequest(witness));
+		await h.settle();
+		await h.deliver();
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(true);
+		const traced = h.jobs.length;
+
+		// The traced picture would lie on top of the ghost of a dragged object.
+		dragged = true;
+		await h.settle();
+		expect(h.stage.overlay.visible).toBe(false);
+		expect(h.jobs).toHaveLength(traced);
+		expect(h.stage.stats().caustic?.state).toBe('valid');
+		expect(h.stage.stats().caustic?.installs).toBe(1);
+
+		dragged = false;
+		await h.settle();
+		expect(h.jobs.length).toBeGreaterThan(traced);
+		await h.deliver();
+		h.stage.frame();
+		expect(h.stage.overlay.visible).toBe(true);
 		h.stage.dispose();
 		expect(h.capacity.stats().leases).toBe(0);
 	});

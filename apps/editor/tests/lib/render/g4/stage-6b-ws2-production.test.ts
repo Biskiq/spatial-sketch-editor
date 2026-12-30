@@ -17,6 +17,7 @@ import type { TraceJob } from '$lib/render/transport/host';
 import { createG3Stage } from '$lib/render/transport/stage';
 import { createSkylightReceiver } from '$lib/render/skylight/receiver';
 import {
+	chartNormals,
 	chartPosition,
 	MAX_CHART_CUTS,
 	MAX_SURFACE_CHARTS,
@@ -47,6 +48,7 @@ import {
 	type CausticNavigationOutcome,
 	type CausticNavigationRequest,
 } from '$lib/render/g4/navigation-display';
+import { directionSet } from '$lib/render/diffuse/directions';
 import { displayPointKey } from '$lib/render/diffuse/display';
 import {
 	findCausticQBindingForPoint,
@@ -193,7 +195,7 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			expect(bank.stats.siteRays).toBeGreaterThan(0);
 			expect(bank.stats.bytes).toBeGreaterThan(0);
 			expect(bank.labels).toContain('raw-local-irradiance');
-			expect(bank.labels).toContain('already-reflected-return');
+			expect(bank.labels).toContain('gathered-return');
 
 			const inspection = state.worker().inspectGeneration(bank.generationId);
 			expect(inspection).not.toBeNull();
@@ -217,9 +219,11 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 
 			let mapped = 0;
 			let nonzeroSamples = 0;
-			let productionReturnPositive = 0;
 			let expectedRawPeak = 0;
-			let expectedReturnPeak = 0;
+			let returnedPeak = 0;
+			let brightest = 0;
+			for (let i = 0; i < causticPatches.total.length; i++)
+				brightest = Math.max(brightest, displayLane(causticPatches.total, i - (i % 3), i % 3));
 			const surface = bank.surface!;
 			const retSurface = bank.returnSurface!;
 			expect(surface).not.toBeNull();
@@ -238,19 +242,10 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 						const patchIndex = ordinaryPatches.keys.indexOf(match.binding.patchKey);
 						expect(patchIndex).toBeGreaterThanOrEqual(0);
 						mapped++;
-						const rho = [
-							ordinaryPatches.rho[patchIndex * 3]!,
-							ordinaryPatches.rho[patchIndex * 3 + 1]!,
-							ordinaryPatches.rho[patchIndex * 3 + 2]!,
-						];
-						const rawIndex = 4 * (SURFACE_NORMALS * sample + 4);
 						for (let c = 0; c < 3; c++) {
 							const rawExpected = displayLane(fieldCell.combinedValues, 0, c);
-							const returnExpected = displayLane(causticPatches.bounce, patchIndex * 3, c) / Math.PI;
 							if (rawExpected > 1e-9) nonzeroSamples++;
-							if (returnExpected > 1e-12) productionReturnPositive++;
 							expectedRawPeak = Math.max(expectedRawPeak, rawExpected);
-							expectedReturnPeak = Math.max(expectedReturnPeak, returnExpected);
 							// Every oriented normal carries the same local value at this texel.
 							for (let n = 0; n < SURFACE_NORMALS; n++) {
 								const at = 4 * (SURFACE_NORMALS * sample + n) + c;
@@ -263,24 +258,11 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 								expect(Math.abs(rawDecoded - rawExpected)).toBeLessThanOrEqual(
 									Math.max(1e-9, rawExpected * 3e-3),
 								);
-								expect(Math.abs(retDecoded - returnExpected)).toBeLessThanOrEqual(
-									Math.max(1e-9, returnExpected * 3e-3),
-								);
+								// Light from lit surfaces, none of which sends more than the brightest does.
+								expect(retDecoded).toBeGreaterThanOrEqual(0);
+								expect(retDecoded).toBeLessThanOrEqual(brightest * 1.02);
+								returnedPeak = Math.max(returnedPeak, retDecoded);
 							}
-							// Q × local response once: raw local irradiance takes the material
-							// direct response `rho/π` and the return radiance is added once.
-							const raw = decodeHalf(surface.values, rawIndex + c, surface.decode);
-							const ret = decodeHalf(retSurface.values, rawIndex + c, retSurface.decode);
-							const raster = (raw * rho[c]!) / Math.PI + ret;
-							const qReceiver =
-								(rho[c]! * rawExpected + returnExpected * Math.PI) / Math.PI;
-							expect(Math.abs(raster - qReceiver)).toBeLessThanOrEqual(
-								Math.max(1e-8, Math.abs(qReceiver) * 5e-3),
-							);
-							if (displayLane(causticPatches.bounce, patchIndex * 3, c) > 1e-6)
-								expect(
-									Math.abs(raster - (raw * rho[c]! + ret * rho[c]!) / Math.PI),
-								).toBeGreaterThan(0);
 						}
 					}
 			}
@@ -288,10 +270,10 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			expect(mapped).toBe(24);
 			expect(bank.stats.chartSamples).toBe(24);
 			expect(nonzeroSamples).toBeGreaterThan(0);
-			expect(productionReturnPositive).toBeGreaterThan(0);
+			expect(returnedPeak).toBeGreaterThan(0);
 			expect(bank.stats.returnPeak).toBeGreaterThan(0);
 			expect(bank.stats.rawPeak).toBeGreaterThanOrEqual(expectedRawPeak - 1e-12);
-			expect(bank.stats.returnPeak).toBeGreaterThanOrEqual(expectedReturnPeak - 1e-12);
+			expect(bank.stats.returnPeak).toBeGreaterThanOrEqual(returnedPeak * (1 - 3e-3));
 			expect(bank.stats.rawPeak).toBeGreaterThan(0);
 			// Multi-diffuse production result: the floor chart carries raw local
 			// irradiance, while the diffuse wall chart carries nonzero return.
@@ -344,9 +326,8 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			expect(siteDecoded.length).toBe(3 * 64 * 3);
 			expect(Math.max(...siteDecoded)).toBeGreaterThan(0);
 
-			// Return-channel parity with a nonzero reflected return: reuse the
-			// qualified production payload, replace the (numerically zero) bounce
-			// with a positive patch return and evaluate the same production path.
+			// Return-channel parity: reuse the qualified production payload with a known
+			// light on every patch, and rays that meet different patches at every texel.
 			const ordinaryKeys = ordinaryPatches.keys;
 			const patchedBounce = new Float64Array(3 * ordinaryKeys.length);
 			const patchedTotal = new Float64Array(3 * ordinaryKeys.length);
@@ -388,12 +369,15 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 				sites: state.sites,
 				charts: state.charts,
 			};
-			const raysFor = () => ({
+			const raysFor = (seed = 0) => ({
 				origin: [0, 0, 0] as [number, number, number],
-				target: Int32Array.from([0]),
-				indices: Int32Array.from([0]),
-				distance: Float32Array.from([1]),
+				// The last ray leaves the World, and the one before it goes through a tinted sheet.
+				target: Int32Array.from([...[0, 1, 2, 3].map((k) => (seed + k) % ordinaryKeys.length), -1]),
+				indices: Uint16Array.from([0, 1, 2, 3, 4].map((k) => (seed * 7 + k * 41) % 240)),
+				distance: Float32Array.from([1, 1, 1, 1, 1]),
+				transmission: new Map([[3, [0.5, 0.25, 0.125] as const]]),
 			});
+			const raysOf = (x: number, y: number) => raysFor(1 + x + 5 * y);
 			const points = new Map<string, ReturnType<typeof raysFor>>();
 			for (const site of state.sites)
 				if (site) points.set(displayPointKey('coarse', site, null), raysFor());
@@ -402,7 +386,7 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 					for (let x = 0; x < c.width; x++)
 						points.set(
 							displayPointKey('coarse', chartPosition(c, x, y), c.normal),
-							raysFor(),
+							raysOf(x, y),
 						);
 			const syntheticDisplay = {
 				state: { points },
@@ -465,7 +449,9 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 			const returnSurface = returnOutcome.bank.returnSurface!;
 			const rawSurface = returnOutcome.bank.surface!;
 			const sampleChart = state.charts.charts[0]!;
-			let distinguished = 0;
+			const directions = directionSet(2);
+			const normals = chartNormals(sampleChart);
+			const seen = new Set<number>();
 			for (let y = 0; y < sampleChart.height; y++)
 				for (let x = 0; x < sampleChart.width; x++) {
 					const point = chartPoint(sampleChart, x, y);
@@ -474,37 +460,43 @@ describe('Stage 6b WS2 · production raster navigation illumination', () => {
 					const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
 					if (!cell) continue;
 					const fieldCell = syntheticField.cells[cell.cellId]!;
-					const patchIndex = ordinaryKeys.indexOf(match.binding.patchKey);
 					const sample = sampleChart.offset + y * sampleChart.width + x;
 					const at = 4 * (SURFACE_NORMALS * sample + 0);
 					const raw = [0, 1, 2].map((c) =>
 						decodeHalf(rawSurface.values, at + c, rawSurface.decode),
 					);
-					const ret = [0, 1, 2].map((c) =>
-						decodeHalf(returnSurface.values, at + c, returnSurface.decode),
-					);
+					const rays = raysOf(x, y);
 					for (let c = 0; c < 3; c++) {
-						const expectedReturn = patchedBounce[patchIndex * 3 + c]! / Math.PI;
 						const expectedRaw = fieldCell.combinedValues[c]!;
-						const rho = ordinaryPatches.rho[patchIndex * 3 + c]!;
-						expect(Math.abs(ret[c]! - expectedReturn)).toBeLessThanOrEqual(
-							Math.max(1e-9, expectedReturn * 3e-3),
-						);
 						expect(Math.abs(raw[c]! - expectedRaw)).toBeLessThanOrEqual(
 							Math.max(1e-9, expectedRaw * 3e-3),
 						);
-						const once = (raw[c]! * rho) / Math.PI + ret[c]!;
-						const receiver =
-							(rho * fieldCell.combinedValues[c]! + patchedBounce[patchIndex * 3 + c]!) /
-							Math.PI;
-						const twice = (raw[c]! * rho + ret[c]! * rho) / Math.PI;
-						expect(Math.abs(once - receiver)).toBeLessThanOrEqual(
-							Math.max(1e-8, Math.abs(receiver) * 5e-3),
-						);
-						if (Math.abs(once - twice) > 1e-6) distinguished++;
+						for (const [n, normal] of normals.entries()) {
+							let expected = 0;
+							for (const [k, target] of rays.target.entries()) {
+								if (target < 0) continue;
+								const d = directions.direction[rays.indices[k]!]!;
+								const cosine = Math.max(
+									0,
+									normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2],
+								);
+								expected +=
+									(cosine *
+										directions.omega[rays.indices[k]!]! *
+										patchedTotal[target * 3 + c]! *
+										(rays.transmission.get(k)?.[c] ?? 1)) /
+									Math.PI;
+							}
+							const got = decodeHalf(returnSurface.values, at + 4 * n + c, returnSurface.decode);
+							expect(Math.abs(got - expected)).toBeLessThanOrEqual(
+								Math.max(1e-6, expected * 3e-3),
+							);
+							if (expected > 1e-6) seen.add(expected);
+						}
 					}
 				}
-			expect(distinguished).toBeGreaterThan(0);
+			// Every texel has light of its own; it is not one number for a patch.
+			expect(seen.size).toBeGreaterThan(sampleChart.width * sampleChart.height);
 
 			// Camera motion: change the view over many frames. No new navigation
 			// request, no new D1/G4 work and the installed world-space bank persists.

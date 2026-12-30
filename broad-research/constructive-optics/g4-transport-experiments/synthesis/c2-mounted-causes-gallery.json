@@ -1,0 +1,54 @@
+{
+	"contract": "c2-mounted-causes/v2",
+	"name": "gallery",
+	"designEpoch": "g4-6a:world:1:9:14:23:1831:4hydu4",
+	"physicalKey": "physical:34:lwr:9f3176351f61d0a339b7d54df05a41a3",
+	"saltedRuns": 4,
+	"refusal": null,
+	"status": {
+		"missed": 6285,
+		"unsupported": 13
+	},
+	"causes": {
+		"missed:unproven": 6285,
+		"unsupported:support-gap": 13
+	},
+	"countedStreams": 0,
+	"varianceIfUncountedHad32Roots": 87,
+	"refused": {
+		"replay-support-unobserved": 6090,
+		"replay-support-uncounted": 195
+	},
+	"byFamily": {
+		"flux:base-tile": {
+			"missed:unproven": 3119
+		},
+		"flux:chart-component": {
+			"missed:unproven": 112,
+			"unsupported:support-gap": 13
+		},
+		"flux:d1-patch": {
+			"missed:unproven": 1020
+		},
+		"flux:display-footprint": {
+			"missed:unproven": 2025
+		},
+		"peak:voted-interior": {
+			"missed:unproven": 9
+		}
+	},
+	"dominant": {
+		"forward": 4780,
+		"gather": 1504,
+		"planar": 1
+	},
+	"ratio": {
+		"variance": null,
+		"unproven": {
+			"median": 2.1788495990106793,
+			"p95": 20.31064242875252,
+			"most": 1922885478.5235348
+		},
+		"bias": null
+	}
+}

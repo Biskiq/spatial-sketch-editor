@@ -409,6 +409,37 @@ All on the code of the last commit that changes any.
 - **Units of work: the hard limit of 32 ms is broken.** Each main worker had 28–39 tasks above it after start-up in a cold solve, a move and an undo; one had 81, up to 192 ms. New helpers take up to 510 ms to start.
 - **Suites:** fast lane 9,372, heavy lane 125, architecture 298, stage 5c 8 and slicing 12 alone, `npm run check`, docs and the production build. Mounted witnesses and the 200-update calibration are left to WS7.
 
+## GPU completion: cold light and undo
+
+After the merge of WS9–10. One gallery, 16 GB M2, seconds from the request, one to four runs each.
+
+| | Merged | Now |
+| --- | ---: | ---: |
+| Cold, finished / first light | 32.6–35.2 / 10.5–11.4 | 22.2–22.7 / 6.7–7.0 |
+| Move / undo | 25.4 / 16.5 | 17.2–17.7 / 4.8–5.0 |
+| Lamp / sky / hour / camera | 4.4–5.1 / 5.8–6.5 / 26.5 / 0.7 | 3.9 / 5.2 / 19.3 / 0.7 |
+| Four galleries, cold / move / undo | 77 / 57 / 35.5 | 59.3 / 44.8 / 14.2 |
+| Hall, cold / move | 58.9 / 45.8 | 42.9 / 32.6 |
+
+Only the undo rests on kept light. Everything else a World gains when it is seen for the first time.
+
+| Change | Held by |
+| --- | --- |
+| The GPU casts the ordinary bounce, shadow and display rays, and names the backs of surfaces | `photons.mjs`: 901,632 gallery points, 5 surely different (limit 18); rows and shadows equal |
+| Light belongs to a World by content, so an undone World has it again | `stage-6b-ws4b-production.test.ts`: equal cell by cell to the first solve |
+| Faces with the whole World behind them have one cell for each patch | `receiver-areas.test.ts`: dark, no area lost; the accuracy report did not change |
+| Receivers are built while the sky is on its way | `receiver-preparation.test.ts`: the same plan, one build; `tile-schedule.test.ts`: the planner and its memory |
+| A second worker builds the aerial table | `geographic-aerial.test.ts`: the same sky; without the worker the sky's own builds it |
+| The display adds its rays up in a plain loop | 41 displays compared bit for bit with the old loop, once |
+
+- **Pictures:** pixel for pixel the same through all steps after the first. Against the merged build 7 % of pixels differ, by 5 of 255 at most, as often brighter as darker: rays in 32 bits.
+- **Frames** during all of it: p95 16.8 ms; longest 650 ms (cold), 183 ms (edits).
+- **Memory** at an undo: 1.46 GB of buffers in the scene worker, 1.16 GB before, since two Worlds are kept. All of it can be evicted.
+- **Checks:** fast lane 9,388, heavy lane 125, architecture 298, slicing 12, stage 5c 8, GPU paths 41, view 53, `npm run check`, docs and the build.
+- **Correction:** a cold solve with the first GPU rays took 33.9 s, not the 31.0 s reported in passing.
+
+What is left of a cold World, and what the research briefs can reach: [findings](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/c-findings-from-production.md).
+
 ## Candidates for consolidation before WS7
 
 - `gpu-view/device.ts` serves the sky as well as the view and belongs in a shared place.

@@ -12,6 +12,9 @@
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import { keptArrays } from './kept-links';
+import { keptWays } from './resident-exchange';
+import type { RaySums } from './resident-rays';
 import { type DirectRow, directBytes } from './direct';
 import type { DisplayLevel, DisplayProduct, DisplayState } from './display';
 import type { PatchGeometry } from './patches';
@@ -96,10 +99,13 @@ export function preflightDiffuseEnvelope(input: {
 type Retained = {
 	set: PatchSet;
 	rows: readonly RayRow[];
+	exchange?: import('./resident-exchange').ResidentExchange | null;
 	shadows: Map<string, ShadowRow[]>;
+	lamps?: import('./resident-shadows').ResidentShadows | null;
 	receivers: Iterable<{ row: RayRow; shadows: Map<string, ShadowRow> }>;
 	operator: { bytes: number };
 	x: Float64Array;
+	matte: Float64Array;
 	display: Map<
 		DisplayLevel,
 		{
@@ -116,6 +122,8 @@ type Retained = {
 				>;
 				set: PatchSet | null;
 				recorded?: DisplayState['recorded'];
+				unfinished?: DisplayState['unfinished'];
+				resident?: DisplayState['resident'];
 			};
 			set: PatchSet;
 		}
@@ -130,6 +138,17 @@ function patchBytes(patch: PatchGeometry): number {
 
 type Category = 'exchange' | 'shadows' | 'receivers' | 'geometry' | 'operator' | 'solution';
 type Held = Partial<Record<DisplayLevel, number>> & Record<Category, number>;
+
+/** Two colours and their names. */
+export const RECEIVED_BYTES = 96;
+/** What rays on the device add up to: the host holds that, and a name for each chunk. */
+export const sumsBytes = ({ seats, hits, through, open, dimmed }: RaySums) =>
+	seats.byteLength +
+	hits.byteLength +
+	(through === hits ? 0 : through.byteLength) +
+	open.byteLength +
+	48 * dimmed.length +
+	POINT_OVERHEAD;
 
 /**
  * Every retained allocation of a state once, by the object that owns its bytes:
@@ -166,7 +185,20 @@ function visitHeld(
 			);
 	};
 	for (const row of state.rows) ray(row, 'exchange');
+	const summed = (sums: RaySums) => {
+		visit(sums, sumsBytes(sums), 'exchange');
+		const ways = keptWays(sums);
+		if (ways) visit(ways, ways.byteLength, 'exchange');
+	};
+	for (const { chunks } of state.exchange?.rows ?? []) for (const { sums } of chunks) summed(sums);
+	// Exchanges before this one, which an undo finds again, still name the sums that they are of.
+	for (const kept of [...(state.exchange?.links ?? []), ...(state.exchange?.doubts ?? [])]) {
+		for (const own of keptArrays(kept)) visit(own, own.byteLength, 'exchange');
+		for (const chunks of kept.from.sums) for (const sums of chunks) summed(sums);
+	}
 	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
+	for (const { received } of state.lamps?.lamps.values() ?? [])
+		for (const one of received) visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');
 	for (const g of state.receivers) {
 		ray(g.row, 'receivers');
 		for (const s of g.shadows.values()) shadow(s, 'receivers');
@@ -174,7 +206,10 @@ function visitHeld(
 	const patch = (p: PatchGeometry) => visit(p.triangles, patchBytes(p), 'geometry');
 	for (const p of state.set.patches) patch(p);
 	for (const [level, kept] of state.display) {
-		for (const rays of kept.state.points.values()) {
+		for (const rays of [
+			...kept.state.points.values(),
+			...(kept.state.unfinished?.values() ?? []),
+		]) {
 			// Direction indices are shared by every point of one hemisphere.
 			visit(rays.indices, rays.indices.byteLength, level);
 			visit(
@@ -189,6 +224,11 @@ function visitHeld(
 			// the targets copy-on-write while old and new direct rows coexist.
 			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
 		}
+		// The rays themselves are on the device, whose ledger has them; the host names their points.
+		const { resident } = kept.state;
+		if (resident) visit(resident.rays, POINT_OVERHEAD * resident.rays.points, level);
+		for (const rows of resident?.direct.values() ?? [])
+			for (const row of rows.values()) visit(row, directBytes(row), level);
 		for (const recorded of kept.state.recorded?.points.values() ?? [])
 			visit(
 				recorded,
@@ -202,6 +242,7 @@ function visitHeld(
 	}
 	visit(state.operator, state.operator.bytes, 'operator');
 	visit(state.x, state.x.byteLength, 'solution');
+	visit(state.matte, state.matte.byteLength, 'solution');
 }
 
 /**
@@ -257,8 +298,8 @@ function retainedBytes(
 	};
 }
 
-/** Bytes `prior` still holds outside `kept` (shared allocations are alive once). */
-function unsharedBytes(prior: Retained, kept: Set<object>): number {
+/** Bytes `prior` still holds outside `kept`, which learns of them (shared allocations are alive once). */
+export function unsharedBytes(prior: Retained, kept: Set<object>): number {
 	let unshared = 0;
 	visitHeld(prior, (key, bytes) => {
 		if (kept.has(key)) return;

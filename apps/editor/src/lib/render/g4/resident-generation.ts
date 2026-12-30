@@ -9,6 +9,8 @@
  * controller release or worker disposal; released generations fail every
  * later resolve closed.
  */
+import { lateOf } from './packed-views';
+import { lateField } from './packed-field';
 import { holdAllShared } from '../optics/shared-charge';
 import { receiverChargeParts } from './receiver-geometry-cache';
 import type { Epoch } from '../optics/types';
@@ -138,7 +140,15 @@ function uStoreDigest(store: CausticTraceReference['uStore']): string {
 	return hashString(
 		JSON.stringify([
 			plain,
-			table ? [table.gains, table.leafIds.length, table.momentKeys.length, table.events] : null,
+			table
+				? [
+						table.gains,
+						table.leafIds.length,
+						// The same before and after its light has been brought here.
+						lateOf(table) ? 'late' : table.momentKeys.length,
+						table.events,
+					]
+				: null,
 		]),
 	);
 }
@@ -269,6 +279,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 		if (!entry.live && entries.get(entry.generationId) !== entry) return false;
 		entry.live = false;
 		entries.delete(entry.generationId);
+		lateField(entry.payload?.field)?.letGo();
 		entry.payload = null;
 		entry.runtimes.clear();
 		entry.lease?.release();
@@ -384,6 +395,7 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 			runtimes: new Map(),
 			lease,
 		};
+		lateField(payload.field)?.hold();
 		residentBytes += bytes;
 		entries.set(generationId, entry);
 		const initialOptions: RuntimeOptions = {

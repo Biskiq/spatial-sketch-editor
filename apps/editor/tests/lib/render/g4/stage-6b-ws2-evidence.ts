@@ -149,7 +149,6 @@ function parityReport(
 	const { readback, field, mesh, bindings } = inspection.payload;
 	const surface = bank.surface!;
 	const returnSurface = bank.returnSurface!;
-	const ordinaryPatches = readback.ordinary.patches;
 	const causticPatches = readback.caustic.patches!;
 	let mapped = 0;
 	let nonzeroChartSamples = 0;
@@ -157,12 +156,10 @@ function parityReport(
 	let returnTexelsChecked = 0;
 	let rawMaxAbsError = 0;
 	let rawMaxRelativeError = 0;
-	let returnMaxAbsError = 0;
-	let returnMaxRelativeError = 0;
-	let compositionMaxAbsError = 0;
-	let compositionMaxRelativeError = 0;
+	let returnFiniteNonNegative = true;
 	let productionReturnPositive = 0;
-	let doubleMultiplyDistinguished = 0;
+	// What comes back is gathered from the patches: no texel gets more than the brightest sends.
+	const brightestPatch = causticPatches.total.reduce((most, value) => Math.max(most, value), 0);
 	const perChart = state.charts.charts.map((chart, chartIndex) => {
 		let chartMapped = 0;
 		let chartNonzeroRaw = 0;
@@ -176,57 +173,34 @@ function parityReport(
 				const cell = findReceiverCellForPoint(mesh, match.binding, match.point);
 				if (!cell) continue;
 				const fieldCell = field.cells[cell.cellId]!;
-				const patchIndex = ordinaryPatches.keys.indexOf(match.binding.patchKey);
 				mapped++;
 				chartMapped++;
 				const sample = chart.offset + y * chart.width + x;
 				for (let c = 0; c < 3; c++) {
 					const rawExpected = fieldCell.combinedValues[c]!;
-					const returnExpected = causticPatches.bounce[patchIndex * 3 + c]! / Math.PI;
 					if (rawExpected > 1e-9) {
 						nonzeroChartSamples++;
 						chartNonzeroRaw++;
 					}
-					if (returnExpected > 1e-12) {
-						productionReturnPositive++;
-						chartPositiveReturn++;
-					}
 					chartRawPeak = Math.max(chartRawPeak, rawExpected);
-					chartReturnPeak = Math.max(chartReturnPeak, returnExpected);
-					const rho = ordinaryPatches.rho[patchIndex * 3 + c]!;
 					const rawIndex = 4 * (SURFACE_NORMALS * sample + 0) + c;
 					for (let n = 0; n < SURFACE_NORMALS; n++) {
 						const at = rawIndex + 4 * n;
 						const rawDecoded = decodeHalf(surface.values, at, surface.decode);
 						const returnDecoded = decodeHalf(returnSurface.values, at, returnSurface.decode);
 						const rawAbs = Math.abs(rawDecoded - rawExpected);
-						const returnAbs = Math.abs(returnDecoded - returnExpected);
 						rawTexelsChecked++;
 						returnTexelsChecked++;
 						rawMaxAbsError = Math.max(rawMaxAbsError, rawAbs);
-						returnMaxAbsError = Math.max(returnMaxAbsError, returnAbs);
+						if (!(returnDecoded >= 0)) returnFiniteNonNegative = false;
+						if (returnDecoded > 1e-12) {
+							productionReturnPositive++;
+							chartPositiveReturn++;
+						}
+						chartReturnPeak = Math.max(chartReturnPeak, returnDecoded);
 						if (rawExpected > 1e-9)
 							rawMaxRelativeError = Math.max(rawMaxRelativeError, rawAbs / rawExpected);
-						if (returnExpected > 1e-12)
-							returnMaxRelativeError = Math.max(
-								returnMaxRelativeError,
-								returnAbs / returnExpected,
-							);
 					}
-					const raw = decodeHalf(surface.values, rawIndex, surface.decode);
-					const ret = decodeHalf(returnSurface.values, rawIndex, returnSurface.decode);
-					const raster = (raw * rho) / Math.PI + ret;
-					const receiver =
-						(rho * rawExpected + causticPatches.bounce[patchIndex * 3 + c]!) / Math.PI;
-					const abs = Math.abs(raster - receiver);
-					compositionMaxAbsError = Math.max(compositionMaxAbsError, abs);
-					if (Math.abs(receiver) > 1e-8)
-						compositionMaxRelativeError = Math.max(
-							compositionMaxRelativeError,
-							abs / Math.abs(receiver),
-						);
-					const doubleMultiply = (raw * rho + ret * rho) / Math.PI;
-					if (Math.abs(raster - doubleMultiply) > 1e-6) doubleMultiplyDistinguished++;
 				}
 			}
 		return {
@@ -268,19 +242,17 @@ function parityReport(
 		returnTexelsChecked,
 		rawMaxAbsError: round(rawMaxAbsError),
 		rawMaxRelativeError: round(rawMaxRelativeError),
-		returnMaxAbsError: round(returnMaxAbsError),
-		returnMaxRelativeError: round(returnMaxRelativeError),
-		compositionMaxAbsError: round(compositionMaxAbsError),
-		compositionMaxRelativeError: round(compositionMaxRelativeError),
+		returnFiniteNonNegative,
+		returnPeak: round(Math.max(0, ...perChart.map((chart) => chart.returnPeak))),
+		brightestPatch: round(brightestPatch),
 		productionReturnPositiveValues: productionReturnPositive,
-		doubleMultiplyDistinguished,
-		formula: 'raster = rawLocalIrradiance * rho / pi + returnRadiance; Q_receiver = (rho * rawLocalIrradiance + bounce) / pi',
+		formula: 'raster = (rawLocalIrradiance + returnIrradiance) * rho / pi; returnIrradiance = sum over the display rays of cos * dOmega * patchTotal / pi',
 		siteLattice: {
 			activeSites: bank.stats.siteCount,
 			valuesChecked: siteValues.length,
 			finiteNonNegative: siteFiniteNonNegative,
 			peakDecoded: round(Math.max(0, ...siteValues)),
-			note: 'Site tiles carry raw local incident Q irradiance (already-reflected return integrated through the site directions); the return chart bank has no site texture.',
+			note: 'Site tiles carry raw local incident Q irradiance (what lit patches send on, integrated through the site directions); the return chart bank has no site texture.',
 		},
 	};
 }

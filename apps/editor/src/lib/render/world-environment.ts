@@ -9,7 +9,6 @@ import {
 import {
 	dominantGeographicBody,
 	geographicSkylightReading,
-	resolveGeographicBodies,
 	resolveGeographicEnvironment,
 	type GeographicBodyReading,
 	type GeographicEnvironmentLook,
@@ -432,42 +431,6 @@ export function worldEnvironmentPlate(
 	return radiance === null
 		? null
 		: { radiance, catchShadows: worldEnvironmentCastsShadow(look, frame) };
-}
-
-/**
- * Lightweight shadow key for a Sky source: for geographic skies, resolves only
- * body directions/photometry (zero sky radiance map or diffuse quadrature).
- */
-export function skySourceShadowKey(
-	sky: SceneSkySource | null | undefined,
-	frame: WorldEnvironmentFrame,
-): string {
-	if (!sky) return sunShadowKey(null, frame);
-	if (isGeographicSky(sky)) {
-		const { sun, moon } = resolveGeographicBodies(sky);
-		const sunLight = bodyLight(sun, 'sun', frame, true, 2) as SunLightDescriptor | null;
-		const moonLight = bodyLight(moon, 'moon', frame, true, 2) as MoonLightDescriptor | null;
-		const shadow = (light: SunLightDescriptor | MoonLightDescriptor | null) => {
-			if (!light?.castShadow) return 'off';
-			const { camera, bias, normalBias, mapSize } = light.shadow;
-			return [
-				light.kind,
-				...light.position,
-				...light.target,
-				mapSize,
-				bias,
-				normalBias,
-				camera.left,
-				camera.right,
-				camera.top,
-				camera.bottom,
-				camera.near,
-				camera.far,
-			].join('|');
-		};
-		return `${shadow(sunLight)};${shadow(moonLight)}`;
-	}
-	return sunShadowKey(worldEnvironmentLook(sky), frame);
 }
 
 export function sunShadowKey(

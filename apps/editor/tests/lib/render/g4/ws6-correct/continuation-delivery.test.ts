@@ -37,10 +37,12 @@ import type {
 	CausticOutcome,
 	CausticReport,
 } from '$lib/render/g4/caustic-producer';
+import { buildWs6CoverageReport } from '$lib/render/g4/ws6-coverage-accounting';
 import type { CausticResidentPublished } from '$lib/render/g4/resident-generation';
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import {
 	createWs6ProductionPlan,
+	ws6PlanKey,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
 import {
@@ -67,6 +69,7 @@ function cumulativeRanges(plan: Ws6ProductionPlan, step: number) {
 function publicationReply(
 	request: Ws6MilestoneRequest,
 	plan: Ws6ProductionPlan,
+	candidate = residentPublished(EPOCH),
 ): Ws6MilestoneReply<CausticResidentPublished> {
 	const milestone = plan.milestones[request.step]!;
 	const sealedBySource: Record<string, number[]> = {};
@@ -90,7 +93,7 @@ function publicationReply(
 		sealedRanges: cumulativeRanges(plan, request.step),
 		sealedBySource,
 		outcome: 'publication',
-		candidate: residentPublished(EPOCH),
+		candidate,
 	};
 }
 
@@ -112,6 +115,7 @@ function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6Produc
 		sourceId,
 		targetRoots,
 		targetPerReplicate,
+		capRoots: targetRoots,
 		exponent: steps - 1,
 		sparse: false,
 		unresolvedFlags: [],
@@ -137,16 +141,17 @@ function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6Produc
 			})),
 		),
 	}));
-	return {
+	const plan = {
 		contract: 'g4-ws6-production-plan/v1',
-		planKey: 'tiny-plan',
 		replicateCount,
 		sources,
+		workRoots: targetRoots * sourceIds.length,
 		milestones,
 		unresolvedFlags: [],
 		planReasons: [],
 		deterministicZeroSources: [],
 	} as unknown as Ws6ProductionPlan;
+	return { ...plan, planKey: ws6PlanKey(plan) };
 }
 
 function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {
@@ -673,6 +678,45 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('keeps the first look, says so and solves the next edit when the final look breaks', async () => {
+		const harness = controllerHarness({
+			canonical: true,
+			onMilestone: async (request, plan) =>
+				request.step === 0
+					? publicationReply(request, plan)
+					: {
+							...publicationReply(request, plan),
+							sealedRanges: [],
+							sealedBySource: Object.fromEntries(
+								plan.sources.map(({ sourceId }) => [sourceId, new Array(plan.replicateCount).fill(0)]),
+							),
+							outcome: 'withheld' as const,
+							candidate: undefined,
+							reason: 'worker-caustic-error',
+						},
+		});
+		try {
+			harness.controller.read();
+			await until(() => harness.controller.stats().withheld === 1);
+			const { generationId, ...stats } = harness.controller.stats();
+			expect(stats).toMatchObject({ lastStatus: 'published', lastReason: 'worker-caustic-error', running: false });
+			expect(stats.lastReport?.labels).toContain('refinement-failed');
+			expect(stats.ws6Milestones).toBe(1);
+			for (let i = 0; i < 5; i++) {
+				expect(harness.controller.read()).not.toBeNull();
+				expect(harness.controller.stats()).toMatchObject({ starts: 1, generationId });
+			}
+			expect(harness.releasedGenerations).not.toContain(generationId);
+			expect(harness.releasedContinuations).toHaveLength(1);
+			(harness.settled.sources as { key: string }).key = 'edited';
+			expect(harness.controller.read()).toBeNull();
+			expect(harness.releasedGenerations).toContain(generationId);
+			await until(() => harness.controller.stats().starts === 2);
+		} finally {
+			harness.controller.dispose();
+		}
+	});
+
 	it('releases the first-light incumbent when allocation returns terminal withheld or absent', async () => {
 		for (const status of ['withheld', 'absent'] as const) {
 			const harness = controllerHarness({
@@ -961,6 +1005,73 @@ describe('WS6 controller single-continuation protocol', () => {
 		}
 	});
 
+	it('reports light as drawn only from the consumer of the very generation at hand', async () => {
+		const coverage = buildWs6CoverageReport({
+			outcome: 'published',
+			published: true,
+			readbackQualified: true,
+			d1Labels: [],
+			labels: [],
+			untransported: [],
+			casterAdmission: [],
+			transmissionFallback: null,
+			fogCount: 0,
+			weatherBodies: 0,
+			gathered: [],
+			planar: [],
+			allocationSources: [],
+			dispersiveReplay: { required: false, admitted: false, reason: null },
+		});
+		let second!: () => void;
+		const waits = new Promise<void>((resolve) => (second = resolve));
+		const h = controllerHarness({
+			onMilestone: async (request, plan) => {
+				if (request.step > 0) await waits;
+				const light = residentPublished(EPOCH);
+				return publicationReply(request, plan, {
+					...light,
+					report: { ...light.report, coverage },
+				});
+			},
+		});
+		const reported = () => h.controller.stats().lastReport!.coverage!;
+		h.controller.read();
+		await until(() => h.controller.stats().ws6Milestones === 1);
+		const early = h.controller.read()!;
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		h.controller.consumed({
+			status: 'drawn',
+			candidate: early.candidate,
+			version: 'v1',
+			labels: [],
+		});
+		const drawn = reported();
+		expect(drawn).toMatchObject({ drawn: true, publication: { outcome: 'drawn' } });
+
+		// Finer light arrives. That the light before it was drawn says nothing of it.
+		second();
+		await until(() => h.controller.stats().ws6Milestones === 2);
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		h.controller.consumed({
+			status: 'drawn',
+			candidate: early.candidate,
+			version: 'v1',
+			labels: [],
+		});
+		expect(reported()).toMatchObject({ drawn: false, publication: null });
+		const { candidate } = h.controller.read()!;
+		h.controller.consumed({ status: 'refused', candidate, reason: 'worker-realm-lost', labels: [] });
+		expect(reported()).toMatchObject({
+			drawn: false,
+			outcomeReason: 'worker-realm-lost',
+			publication: { outcome: 'refused' },
+		});
+		h.controller.consumed({ status: 'drawn', candidate, version: 'v2', labels: [] });
+		expect(reported().drawn).toBe(true);
+		expect(reported().publication!.generationId).not.toBe(drawn.publication!.generationId);
+		h.controller.dispose();
+	});
+
 	it('cancels a pending continuation on dispose and releases the late candidate', async () => {
 		let releaseReply!: (reply: Ws6MilestoneReply<CausticResidentPublished> | null) => void;
 		let capturedRequest: Ws6MilestoneRequest | null = null;
@@ -1008,6 +1119,28 @@ describe('WS6 controller single-continuation protocol', () => {
 			harness.controller.dispose();
 		}
 	});
+
+	it.each(['relight-ready', 'design-ready'])(
+		'counts one publication and no first light when %s answers without a first look',
+		async (reason) => {
+			const harness = controllerHarness({
+				firstLight: () => ({ status: 'cancelled', reason, epoch: EPOCH }) as CausticOutcome,
+			});
+			try {
+				harness.controller.read();
+				await until(
+					() => harness.milestoneCalls.length === 2 && !harness.controller.stats().running,
+				);
+				const stats = harness.controller.stats();
+				expect(stats.published).toBe(1);
+				expect(stats.ws6Milestones).toBe(2);
+				expect(stats.ws6FirstLightMs).toBeNull();
+				expect(stats.lastStatus).toBe('published');
+			} finally {
+				harness.controller.dispose();
+			}
+		},
+	);
 
 	it('keeps the legacy path for a canonical client without causticAllocate', async () => {
 		const harness = controllerHarness({ canonical: true, withAllocate: false });
@@ -1140,12 +1273,12 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 			expect(stats.lastStatus).toBe('published');
 			expect(stats.ws6Milestones).toBe(2);
 			// Unguided sun roots can bounce off the rough dielectric floor into the mirror. One such
-			// root exceeds 1% of a replicate, so the mirror is sparse and needs 2^21 roots.
+			// root exceeds 1% of a replicate: whether anyone meets it is chance, but without it the
+			// mirror still needs more roots than there are.
 			// The harness caps the plan at 65,536, so it must finish limited, not settled.
 			expect(stats.ws6Progress?.state).toBe('limited');
 			expect(stats.ws6Progress?.reason).toEqual(
 				expect.arrayContaining([
-					'missing-sampled-strata',
 					'predicted-target-shortfall:sun',
 					'terminal-linear-se-missed:flux:chart-component:combined',
 				]),
@@ -1155,8 +1288,6 @@ describe('WS6 real controller to scene-host continuation integration', () => {
 				(group) => group.group === 'flux:chart-component',
 			);
 			expect(charts!.worstSe).toBeGreaterThan(charts!.worstTarget);
-			// Whether a pilot met such a root is chance; production did.
-			expect(stats.lastReport?.terminal?.casters.some(({ sparse }) => sparse)).toBe(true);
 			expect(stats.lastReport?.roots).toBe(65_536);
 			// Real first light, allocation preflight and both milestones ran on the
 			// resident scene host with one producer resident at a time.

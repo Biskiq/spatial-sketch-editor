@@ -11,6 +11,7 @@ import { cellFinder } from './receiver-v1-geometry';
 import { createChartBoxIndex, type ChartBoxIndex } from './chart-box-index';
 import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
+import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
 import type { Point2 } from './chart-geometry';
 import type { SliceClock } from '../optics/cooperative';
 import {
@@ -24,7 +25,11 @@ import {
 	type ReceiverRefineResult,
 } from './receiver-coverage';
 import { WS6_MAX_SUPPORT_DEPTH } from './receiver-support-forest';
-import { chooseWs6PartitionSteps } from './ws6-partition-choice';
+import {
+	chooseWs6PartitionSteps,
+	partitionMomentsSteps,
+	type PartitionMoments,
+} from './ws6-partition-choice';
 
 export const WS6_ADAPTIVE_FLOOR_M = 0.0009765625;
 const MAX_ADAPTIVE_DEPTH = WS6_MAX_SUPPORT_DEPTH;
@@ -278,13 +283,18 @@ function* applyTargetedSplitSet(
 
 export type Ws6AdaptivePartitionInput = {
 	readonly mesh: ReceiverMesh;
-	readonly streams: readonly Ws6PilotStream[];
 	/** Production roots per source the partition is chosen for. */
 	readonly productionRoots: number;
 	readonly maxLiveCells: number;
 	readonly maxBytes?: number;
 	readonly floorM?: number;
-};
+	/** Additional pilot-selected resident-page leaf IDs (from `evaluateAdaptivePageSplits`). */
+	readonly extraSplitCellIds?: readonly string[];
+} & (
+	| { readonly streams: readonly Ws6PilotStream[] }
+	/** Whoever has added the pilots up already has these, of cells down to the same floor. */
+	| { readonly moments: PartitionMoments }
+);
 
 /** Choose and apply the partition; no production estimate enters. */
 export function selectWs6AdaptivePartition(
@@ -307,16 +317,23 @@ export function* ws6AdaptivePartitionSteps(
 			reason: 'invalid-max-bytes',
 			message: 'WS6 partition byte budget must be nonnegative.',
 		};
+	const moments =
+		'moments' in input
+			? input.moments
+			: yield* paused(partitionMomentsSteps({ mesh, streams: input.streams, floorM }));
 	const choice = yield* paused(
 		chooseWs6PartitionSteps({
 			mesh,
-			streams: input.streams,
+			moments,
 			productionRoots: input.productionRoots,
 			maxLeaves: input.maxLiveCells,
-			floorM,
 		}),
 	);
-	const applied = yield* applyTargetedSplitSet(mesh, choice.splitCellIds, {
+	const mergedSplitIds: ReadonlySet<string> =
+		input.extraSplitCellIds && input.extraSplitCellIds.length > 0
+			? new Set([...choice.splitCellIds, ...input.extraSplitCellIds])
+			: choice.splitCellIds;
+	const applied = yield* applyTargetedSplitSet(mesh, mergedSplitIds, {
 		maxLiveCells: input.maxLiveCells,
 		maxWork: Number.MAX_SAFE_INTEGER,
 		maxBytes: input.maxBytes ?? null,
@@ -486,7 +503,7 @@ export type Ws6ValidationRegionVarianceResult =
 	  }
 	| { readonly ok: false; readonly reason: string; readonly message: string };
 
-type RegionDef = {
+export type RegionDef = {
 	readonly regionId: string;
 	readonly regionKind: Ws6ValidationRegionKind;
 	readonly chartKey: string | null;
@@ -525,15 +542,51 @@ export function summarizeWs6ValidationRegionVariance(
 	return drainMeshSteps(ws6ValidationRegionVarianceSteps(input));
 }
 
-export type Ws6ValidationRegionVarianceInput = {
+type Ws6ValidationRegionInput = {
 	readonly mesh: ReceiverMesh;
-	readonly streams: readonly Ws6PilotStream[];
 	readonly votes?: readonly Ws6ValidationRegionVote[];
 	readonly leafPatchKeys?: Readonly<Record<string, string>>;
 	readonly displayFootprints?: readonly Ws6DisplayFootprint[];
+	/** Optional unified immutable page directory for incremental chart-level reuse. */
+	readonly directory?: ResidentPageDirectory;
+	/** Optional previous validation regions for O(dirty charts) incremental reuse. */
+	readonly previous?: {
+		readonly directory: ResidentPageDirectory;
+		readonly votesKey: string;
+		readonly leafPatchKeys?: Readonly<Record<string, string>>;
+		readonly regions: Ws6ValidationRegions;
+	} | null;
 };
 
-/** The same summary as pausable steps. */
+export type Ws6ValidationRegionVarianceInput = Ws6ValidationRegionInput & {
+	readonly streams: readonly Ws6PilotStream[];
+};
+
+/**
+ * What one source left per root in each region and leaf that it lit: the luminance first, then every
+ * physical channel. What it did not light is absent.
+ */
+export type Ws6PilotSpread = {
+	readonly sourceId: string;
+	/** Launched roots of both halves, misses included. */
+	readonly roots: number;
+	readonly regions: ReadonlyMap<string, readonly Ws6ValidationVarianceSummary[]>;
+	readonly leaves: ReadonlyMap<string, readonly Ws6ValidationVarianceSummary[]>;
+};
+
+/** The regions of a mesh, and which of them a point of a leaf belongs to. */
+export type Ws6ValidationRegions = {
+	/** By id. */
+	readonly regions: readonly RegionDef[];
+	readonly leafById: ReadonlyMap<string, ReceiverCell>;
+	/** Those that hold the leaf whole. */
+	readonly ofLeaf: (leaf: ReceiverCell) => readonly string[];
+	/** Those that are boxes on its chart, of which a leaf may lie half inside. */
+	readonly boxesAt: (chartKey: string, point: Point2) => readonly string[];
+	/** Those that touch these bounds. */
+	readonly boxesOver: (chartKey: string, bounds: ChartBounds) => readonly RegionDef[];
+};
+
 type ChartBounds = {
 	readonly uMin: number;
 	readonly uMax: number;
@@ -548,38 +601,98 @@ const boxOf = ({ uMin, uMax, vMin, vMax }: ChartBounds): ChartBox => ({
 	maxV: vMax,
 });
 
-export function* ws6ValidationRegionVarianceSteps(
-	input: Ws6ValidationRegionVarianceInput,
-): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
-	if (!Array.isArray(input.streams))
-		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
-	const seenSources = new Set<string>();
-	for (const stream of input.streams) {
-		if (!stream || typeof stream.sourceId !== 'string' || stream.sourceId.length === 0)
-			return {
-				ok: false,
-				reason: 'invalid-source',
-				message: 'Validation region variance requires a nonempty source id.',
-			};
-		if (seenSources.has(stream.sourceId))
-			return {
-				ok: false,
-				reason: 'duplicate-source',
-				message: `Validation region variance received duplicate source ${stream.sourceId}.`,
-			};
-		seenSources.add(stream.sourceId);
-		if (!Number.isSafeInteger(stream.roots) || stream.roots < 1)
-			return {
-				ok: false,
-				reason: 'invalid-roots',
-				message: 'Validation region variance requires positive integer root counts per half.',
-			};
+/** The regions of `mesh`, as pausable steps. */
+export function* ws6ValidationRegionsSteps(
+	input: Ws6ValidationRegionInput,
+): Ws6MeshSteps<Ws6ValidationRegions> {
+	const votesKeyNow = input.previous ? JSON.stringify(input.votes ?? []) : '';
+	let reusableCharts: ReadonlySet<string> | null = null;
+	if (input.directory && input.previous && input.previous.votesKey === votesKeyNow) {
+		const diff = diffPageDirectories(input.previous.directory, input.directory);
+		const samePageAndLeafCounts =
+			diff.dirtyPages.length === 0 &&
+			input.previous.directory.pageCount === input.directory.pageCount &&
+			diff.untouchedLeaves === input.previous.directory.leafCount;
+		const resolvedPatch = (
+			keys: Readonly<Record<string, string>> | undefined,
+			dir: ResidentPageDirectory,
+			i: number,
+		): string | undefined =>
+			keys
+				? leafPatchKeyOf(keys, {
+						cellId: dir.leafIds[i]!,
+						baseCellId: dir.leafBaseCellIds[i]!,
+					})
+				: undefined;
+		let samePatchKeys = input.leafPatchKeys === input.previous.leafPatchKeys;
+		if (!samePatchKeys && samePageAndLeafCounts) {
+			samePatchKeys = true;
+			for (let i = 0; i < input.directory.leafCount; i++) {
+				const old = diff.cellThen[i]!;
+				if (
+					old >= input.previous.directory.leafCount ||
+					resolvedPatch(input.leafPatchKeys, input.directory, i) !==
+						resolvedPatch(input.previous.leafPatchKeys, input.previous.directory, old)
+				) {
+					samePatchKeys = false;
+					break;
+				}
+			}
+		}
+		const prevFpById = new Map<string, RegionDef>();
+		for (const r of input.previous.regions.regions) {
+			if (r.regionKind === 'display-footprint') {
+				prevFpById.set(r.regionId.slice('display-footprint:'.length), r);
+			}
+		}
+		const curFps = input.displayFootprints ?? [];
+		const sameFootprints =
+			prevFpById.size === curFps.length &&
+			curFps.every((fp) => {
+				const prev = prevFpById.get(fp.footprintId);
+				return (
+					prev !== undefined &&
+					(prev.chartKey ?? null) === (fp.chartKey ?? null) &&
+					prev.bounds !== null &&
+					prev.bounds.uMin === fp.minU &&
+					prev.bounds.uMax === fp.maxU &&
+					prev.bounds.vMin === fp.minV &&
+					prev.bounds.vMax === fp.maxV
+				);
+			});
+		if (samePageAndLeafCounts && samePatchKeys && sameFootprints) {
+			return input.previous.regions;
+		}
+		const dirtyCharts = new Set<string>();
+		for (let k = 0; k < diff.dirtyPages.length; k++) {
+			dirtyCharts.add(input.directory.pages[diff.dirtyPages[k]!]!.chartKey);
+		}
+		if (input.leafPatchKeys !== input.previous.leafPatchKeys) {
+			for (let i = 0; i < input.directory.leafCount; i++) {
+				const old = diff.cellThen[i]!;
+				if (
+					old >= input.previous.directory.leafCount ||
+					resolvedPatch(input.leafPatchKeys, input.directory, i) !==
+						resolvedPatch(input.previous.leafPatchKeys, input.previous.directory, old)
+				) {
+					dirtyCharts.add(input.directory.leafChartKeys[i]!);
+				}
+			}
+		}
+		const clean = new Set<string>();
+		for (const [chartKey, pageIds] of input.directory.chartToPages) {
+			const prevPages = input.previous.directory.chartToPages.get(chartKey);
+			if (
+				!dirtyCharts.has(chartKey) &&
+				prevPages !== undefined &&
+				prevPages.length === pageIds.length &&
+				sameFootprints
+			) {
+				clean.add(chartKey);
+			}
+		}
+		if (clean.size > 0) reusableCharts = clean;
 	}
-	let channelCount = 1;
-	for (const stream of input.streams)
-		for (const half of [stream.a, stream.b])
-			for (const observation of half)
-				channelCount = Math.max(channelCount, observation?.channelWeights?.length ?? 1);
 	const leaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const leafById = new Map(leaves.map((cell) => [cell.cellId, cell] as const));
 	yield;
@@ -720,19 +833,28 @@ export function* ws6ValidationRegionVarianceSteps(
 		point[1] >= bounds.vMin &&
 		point[1] <= bounds.vMax;
 	// A regular base has a footprint for every few cells, too many to test against every cell.
+	// Skip building spatial grids for unchanged charts whose spatial regions are reused directly.
 	const leafGrid = new Map<string, ChartBoxIndex>();
 	for (const [chartKey, chartLeaves] of leavesByChart) {
+		if (reusableCharts?.has(chartKey)) continue;
 		yield;
 		leafGrid.set(chartKey, createChartBoxIndex(chartLeaves.map((leaf) => boxOf(leaf.bounds))));
 	}
 	/** Leaves whose centroid lies in `bounds`, on one chart or on all of them. */
 	const leavesInside = (bounds: ChartBounds, chartKey?: string): string[] => {
 		const found: string[] = [];
-		for (const key of chartKey ? [chartKey] : leavesByChart.keys())
+		for (const key of chartKey ? [chartKey] : leavesByChart.keys()) {
+			if (!leafGrid.has(key)) {
+				leafGrid.set(
+					key,
+					createChartBoxIndex(leavesByChart.get(key)!.map((leaf) => boxOf(leaf.bounds))),
+				);
+			}
 			for (const at of leafGrid.get(key)?.query(boxOf(bounds)) ?? []) {
 				const leaf = leavesByChart.get(key)![at]!;
 				if (inside(bounds, leaf.centroidChart)) found.push(leaf.cellId);
 			}
+		}
 		return found.sort(compareCodeUnits);
 	};
 	const addSpatialRegion = (def: RegionDef): void => {
@@ -745,9 +867,21 @@ export function* ws6ValidationRegionVarianceSteps(
 			spatialRegionsByChart.set(def.chartKey, list);
 		}
 	};
+	if (reusableCharts && input.previous) {
+		for (const prevDef of input.previous.regions.regions) {
+			if (
+				(prevDef.regionKind === 'voted-interior' || prevDef.regionKind === 'display-footprint') &&
+				prevDef.chartKey !== null &&
+				reusableCharts.has(prevDef.chartKey)
+			) {
+				addSpatialRegion(prevDef);
+			}
+		}
+	}
 	for (const vote of input.votes ?? []) {
 		yield;
 		if (typeof vote.chartKey !== 'string' || !vote.chartKey) continue;
+		if (reusableCharts?.has(vote.chartKey)) continue;
 		const layout = chartLayoutsMap.get(vote.chartKey);
 		if (!layout) continue;
 		if (!Number.isInteger(vote.level) || vote.level <= 0) continue;
@@ -770,6 +904,7 @@ export function* ws6ValidationRegionVarianceSteps(
 		});
 	}
 	for (const footprint of input.displayFootprints ?? []) {
+		if (footprint.chartKey && reusableCharts?.has(footprint.chartKey)) continue;
 		yield;
 		if (typeof footprint.footprintId !== 'string' || footprint.footprintId.length === 0) continue;
 		if (
@@ -819,10 +954,49 @@ export function* ws6ValidationRegionVarianceSteps(
 			patchRegionByPatchKey.set(region.regionId.slice('d1-patch:'.length), region.regionId);
 		}
 	}
+	return {
+		regions,
+		leafById,
+		ofLeaf(leaf) {
+			const patchKey = patchByLeaf.get(leaf.cellId);
+			return [
+				componentRegionByLeaf.get(leaf.cellId),
+				baseRegionByBaseId.get(leaf.baseCellId),
+				patchKey && patchRegionByPatchKey.get(patchKey),
+			].filter((id) => id !== undefined && id !== '') as string[];
+		},
+		boxesOver: (chartKey, bounds) => [
+			...(regionGrid.get(chartKey)?.query(boxOf(bounds)) ?? []).map(
+				(index) => spatialRegionsByChart.get(chartKey)![index]!,
+			),
+			...spatialRegionsAllCharts,
+		],
+		boxesAt(chartKey, point) {
+			const at = { minU: point[0], maxU: point[0], minV: point[1], maxV: point[1] };
+			const found: string[] = [];
+			for (const index of regionGrid.get(chartKey)?.query(at) ?? []) {
+				const region = spatialRegionsByChart.get(chartKey)![index]!;
+				if (inside(region.bounds!, point)) found.push(region.regionId);
+			}
+			for (const region of spatialRegionsAllCharts)
+				if (region.bounds && inside(region.bounds, point)) found.push(region.regionId);
+			return found;
+		},
+	};
+}
+
+/** What every source of `streams` left in the regions, from the observations themselves. */
+export function* ws6PilotSpreadSteps(
+	{ regions: _, leafById, ofLeaf, boxesAt }: Ws6ValidationRegions,
+	streams: readonly Ws6PilotStream[],
+): Ws6MeshSteps<{ readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] }> {
+	let channelCount = 1;
+	for (const stream of streams)
+		for (const half of [stream.a, stream.b])
+			for (const observation of half)
+				channelCount = Math.max(channelCount, observation?.channelWeights?.length ?? 1);
 	// Slot 0 is the luminance scalar; slots 1..channelCount are physical channels.
 	type RootTotals = Map<string, Float64Array>;
-	const regionTotalsBySource = new Map<string, Map<string, RootTotals>>();
-	const leafTotalsBySource = new Map<string, Map<string, RootTotals>>();
 	const accumulate = (
 		groups: Map<string, RootTotals>,
 		groupId: string,
@@ -848,29 +1022,21 @@ export function* ws6ValidationRegionVarianceSteps(
 				if (Number.isFinite(value) && value > 0) values[c + 1] = values[c + 1]! + value;
 			}
 	};
-	const observationRegions = (leaf: ReceiverCell, point: Point2 | null): readonly string[] => {
-		const ids = new Set<string>();
-		const componentId = componentRegionByLeaf.get(leaf.cellId);
-		if (componentId) ids.add(componentId);
-		const baseId = baseRegionByBaseId.get(leaf.baseCellId);
-		if (baseId) ids.add(baseId);
-		const patchKey = patchByLeaf.get(leaf.cellId);
-		if (patchKey) {
-			const patchId = patchRegionByPatchKey.get(patchKey);
-			if (patchId) ids.add(patchId);
+	const summarize = function* (groups: ReadonlyMap<string, RootTotals>, roots: number) {
+		const summaries = new Map<string, readonly Ws6ValidationVarianceSummary[]>();
+		for (const [id, totals] of groups) {
+			yield;
+			summaries.set(
+				id,
+				Array.from({ length: channelCount + 1 }, (_, slot) =>
+					summarizeRootTotals(totals, slot, roots),
+				),
+			);
 		}
-		if (point) {
-			const at = { minU: point[0], maxU: point[0], minV: point[1], maxV: point[1] };
-			for (const index of regionGrid.get(leaf.chartKey)?.query(at) ?? []) {
-				const region = spatialRegionsByChart.get(leaf.chartKey)![index]!;
-				if (inside(region.bounds!, point)) ids.add(region.regionId);
-			}
-			for (const region of spatialRegionsAllCharts)
-				if (region.bounds && inside(region.bounds, point)) ids.add(region.regionId);
-		}
-		return [...ids];
+		return summaries;
 	};
-	for (const stream of input.streams) {
+	const spread: Ws6PilotSpread[] = [];
+	for (const stream of streams) {
 		const regionTotals = new Map<string, RootTotals>();
 		const leafTotals = new Map<string, RootTotals>();
 		for (const half of [stream.a, stream.b]) {
@@ -887,38 +1053,180 @@ export function* ws6ValidationRegionVarianceSteps(
 				if (!leaf) continue;
 				const raw = observation.lumaWeight ?? observation.weight;
 				if (!Number.isFinite(raw) || raw <= 0) continue;
-				const point: Point2 | null =
-					Number.isFinite(observation.pointChart[0]) && Number.isFinite(observation.pointChart[1])
-						? observation.pointChart
-						: null;
-				for (const regionId of observationRegions(leaf, point))
-					accumulate(regionTotals, regionId, observation.rootId, raw, observation.channelWeights);
-				accumulate(leafTotals, leaf.cellId, observation.rootId, raw, observation.channelWeights);
+				const { rootId, pointChart, channelWeights } = observation;
+				const placed = Number.isFinite(pointChart[0]) && Number.isFinite(pointChart[1]);
+				const boxes = placed ? boxesAt(leaf.chartKey, pointChart) : [];
+				for (const regionId of [...ofLeaf(leaf), ...boxes])
+					accumulate(regionTotals, regionId, rootId, raw, channelWeights);
+				accumulate(leafTotals, leaf.cellId, rootId, raw, channelWeights);
 			}
 		}
-		regionTotalsBySource.set(stream.sourceId, regionTotals);
-		leafTotalsBySource.set(stream.sourceId, leafTotals);
+		const roots = stream.roots * 2;
+		spread.push({
+			sourceId: stream.sourceId,
+			roots,
+			regions: yield* paused(summarize(regionTotals, roots)),
+			leaves: yield* paused(summarize(leafTotals, roots)),
+		});
 	}
-	const summarize = (totals: RootTotals | undefined, totalRoots: number) =>
-		Object.freeze(
-			Array.from({ length: channelCount }, (_, c) =>
-				summarizeRootTotals(totals, c + 1, totalRoots),
-			),
-		);
-	const dark = new Map(
-		input.streams.map(({ roots }) => [2 * roots, summarize(undefined, 2 * roots)]),
+	return { channelCount, spread };
+}
+
+/** The same summary as pausable steps. */
+export function* ws6ValidationRegionVarianceSteps(
+	input: Ws6ValidationRegionVarianceInput,
+): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
+	if (!Array.isArray(input.streams))
+		return { ok: false, reason: 'invalid-streams', message: 'Validation streams must be a list.' };
+	const seenSources = new Set<string>();
+	for (const stream of input.streams) {
+		if (!stream || typeof stream.sourceId !== 'string' || stream.sourceId.length === 0)
+			return {
+				ok: false,
+				reason: 'invalid-source',
+				message: 'Validation region variance requires a nonempty source id.',
+			};
+		if (seenSources.has(stream.sourceId))
+			return {
+				ok: false,
+				reason: 'duplicate-source',
+				message: `Validation region variance received duplicate source ${stream.sourceId}.`,
+			};
+		seenSources.add(stream.sourceId);
+		if (!Number.isSafeInteger(stream.roots) || stream.roots < 1)
+			return {
+				ok: false,
+				reason: 'invalid-roots',
+				message: 'Validation region variance requires positive integer root counts per half.',
+			};
+	}
+	const regions = yield* ws6ValidationRegionsSteps(input);
+	return yield* ws6RegionSummariesSteps(
+		regions,
+		yield* ws6PilotSpreadSteps(regions, input.streams),
 	);
-	const channelSummaries = (totals: RootTotals | undefined, totalRoots: number) =>
-		totals ? summarize(totals, totalRoots) : dark.get(totalRoots)!;
+}
+
+function sameVarianceSummary(
+	a: Ws6ValidationVarianceSummary | undefined,
+	b: Ws6ValidationVarianceSummary,
+): boolean {
+	if (a === b) return true;
+	return (
+		a !== undefined &&
+		a.roots === b.roots &&
+		a.observedRoots === b.observedRoots &&
+		a.mean === b.mean &&
+		a.variance === b.variance &&
+		a.allZero === b.allZero
+	);
+}
+
+/** Canonical signature of source ids, root counts, and channel count for region summary reuse. */
+export function ws6RegionSummarySignature(
+	channelCount: number,
+	spread: readonly Pick<Ws6PilotSpread, 'sourceId' | 'roots'>[],
+): string {
+	return `${channelCount}|${spread.map(({ sourceId, roots }) => `${sourceId}:${roots}`).join(',')}`;
+}
+
+function sameRegionMembership(prev: Ws6ValidationRegionSummary, region: RegionDef): boolean {
+	if (prev.regionKind !== region.regionKind || prev.chartKey !== region.chartKey) return false;
+	if (prev.leafIds.length !== region.leafIds.length) return false;
+	if (Boolean(prev.bounds) !== Boolean(region.bounds)) return false;
+	if (
+		prev.bounds &&
+		region.bounds &&
+		(prev.bounds.uMin !== region.bounds.uMin ||
+			prev.bounds.uMax !== region.bounds.uMax ||
+			prev.bounds.vMin !== region.bounds.vMin ||
+			prev.bounds.vMax !== region.bounds.vMax)
+	) {
+		return false;
+	}
+	for (let i = 0; i < region.leafIds.length; i++) {
+		if (prev.leafIds[i] !== region.leafIds[i]) return false;
+	}
+	return true;
+}
+
+/** Puts the spread of every source beside the region that it lies in. */
+export function* ws6RegionSummariesSteps(
+	{ regions }: Ws6ValidationRegions,
+	{
+		channelCount,
+		spread,
+	}: { readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] },
+	previous?: {
+		readonly summariesByRegionId: ReadonlyMap<string, Ws6ValidationRegionSummary>;
+		readonly dirtyObjectives: ReadonlySet<string>;
+		readonly signature: string;
+	} | null,
+	onSummary?: (stats: { readonly reusedRegions: number; readonly rebuiltRegions: number }) => void,
+): Ws6MeshSteps<Ws6ValidationRegionVarianceResult> {
+	const channelsOf = (slots: readonly Ws6ValidationVarianceSummary[]) =>
+		Object.freeze(slots.slice(1));
+	const dark = new Map(
+		spread.map(({ roots }) => [
+			roots,
+			Object.freeze(Array.from({ length: channelCount }, () => darkSummary(roots))),
+		]),
+	);
+	const canReuse =
+		previous != null && previous.signature === ws6RegionSummarySignature(channelCount, spread);
+	let reusedRegions = 0;
+	let rebuiltRegions = 0;
 	const summaries: Ws6ValidationRegionSummary[] = [];
 	for (const region of regions) {
 		yield;
+		if (canReuse && !previous.dirtyObjectives.has(region.regionId)) {
+			const prev = previous.summariesByRegionId.get(region.regionId);
+			if (prev && sameRegionMembership(prev, region)) {
+				let same = true;
+				for (const { sourceId, roots, regions: lit } of spread) {
+					const slots = lit.get(region.regionId);
+					const main = slots?.[0] ?? darkSummary(roots);
+					if (!sameVarianceSummary(prev.bySource[sourceId], main)) {
+						same = false;
+						break;
+					}
+					const prevChannels = prev.channelsBySource[sourceId];
+					if (!prevChannels || prevChannels.length !== channelCount) {
+						same = false;
+						break;
+					}
+					if (!slots) {
+						const d = darkSummary(roots);
+						for (let c = 0; c < channelCount; c++) {
+							if (!sameVarianceSummary(prevChannels[c], d)) {
+								same = false;
+								break;
+							}
+						}
+					} else {
+						for (let c = 0; c < channelCount; c++) {
+							if (!sameVarianceSummary(prevChannels[c], slots[c + 1]!)) {
+								same = false;
+								break;
+							}
+						}
+					}
+					if (!same) break;
+				}
+				if (same) {
+					summaries.push(prev);
+					reusedRegions++;
+					continue;
+				}
+			}
+		}
+		rebuiltRegions++;
 		const bySource: Record<string, Ws6ValidationVarianceSummary> = {};
 		const channelsBySource: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
-		for (const stream of input.streams) {
-			const totals = regionTotalsBySource.get(stream.sourceId)?.get(region.regionId);
-			bySource[stream.sourceId] = summarizeRootTotals(totals, 0, stream.roots * 2);
-			channelsBySource[stream.sourceId] = channelSummaries(totals, stream.roots * 2);
+		for (const { sourceId, roots, regions: lit } of spread) {
+			const slots = lit.get(region.regionId);
+			bySource[sourceId] = slots?.[0] ?? darkSummary(roots);
+			channelsBySource[sourceId] = slots ? channelsOf(slots) : dark.get(roots)!;
 		}
 		summaries.push(
 			Object.freeze({
@@ -932,18 +1240,18 @@ export function* ws6ValidationRegionVarianceSteps(
 			}),
 		);
 	}
+	onSummary?.({ reusedRegions, rebuiltRegions });
 	const leafChannelsBySource: Record<
 		string,
 		Readonly<Record<string, readonly Ws6ValidationVarianceSummary[]>>
 	> = {};
-	for (const stream of input.streams) {
+	for (const { sourceId, leaves } of spread) {
 		const out: Record<string, readonly Ws6ValidationVarianceSummary[]> = {};
-		const leafTotals = leafTotalsBySource.get(stream.sourceId);
-		for (const leafId of [...(leafTotals?.keys() ?? [])].sort(compareCodeUnits)) {
+		for (const leafId of [...leaves.keys()].sort(compareCodeUnits)) {
 			yield;
-			out[leafId] = channelSummaries(leafTotals!.get(leafId), stream.roots * 2);
+			out[leafId] = channelsOf(leaves.get(leafId)!);
 		}
-		leafChannelsBySource[stream.sourceId] = Object.freeze(out);
+		leafChannelsBySource[sourceId] = Object.freeze(out);
 	}
 	return {
 		ok: true,

@@ -11,6 +11,28 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
+import type { GatheredPlanes, ResidentPhotonLight } from './solve-help';
+import type { ResidentIrradiance } from './caustic-rhs';
+import type { GatheredSource } from './receiver-gather';
+import type { Ws6NeumannOperator } from './ws6-reconstruction';
+import { ws6OperatorOf, ws6OperatorReportSteps } from './caustic-producer';
+import { jointMomentOf } from './joint-moments';
+import type { LightSlot, ResidentSourceLight } from '../gpu-photons/resident-light';
+import {
+	packWs6OperatorForGpu,
+	type PackedGpuNeumannOperator,
+} from '../gpu-photons/resident-reconstruct-gpu';
+import { rowLookup } from './packed-views';
+import {
+	gatheredPartsOf,
+	lateFieldOf,
+	lateSolveOf,
+	terminalMomentsOf,
+	terminalSlots,
+	totalsOf,
+	type LateSolve,
+} from './resident-solve';
+import { bulgeOf, FLAT_WITHIN_M } from './curved-charts';
 import { fieldBoundBytes, fieldValueBytes } from './packed-field';
 import { receiverFaces } from './receiver-links';
 import { ordinaryBaselineResult } from '../diffuse/host';
@@ -22,6 +44,7 @@ import { dielectricSceneSignature } from '../optics/query';
 import type { Epoch, SurfaceShading } from '../optics/types';
 import {
 	createOpticalCapacity,
+	type CapacityLease,
 	type CapacityTimelineLease,
 	type CapacityTimelinePhase,
 	type OpticalCapacity,
@@ -34,8 +57,9 @@ import {
 	runCooperativeSteps,
 	sortedSteps,
 	type SliceClockStats,
+	type SliceClock,
 } from '../optics/cooperative';
-import { hurry, URGENCY, yieldBehind, yieldCooperative } from '../optics/yield';
+import { hurry, URGENCY, yieldBehind, yieldToAll, yieldCooperative } from '../optics/yield';
 import { buildCausticQOnlyRhsCooperative, causticRhsToDiffuseRequest } from './caustic-rhs';
 import { createCausticRhsResident } from './caustic-resident';
 import { buildCausticWorldReadback, type CausticWorldLabReadback } from './caustic-readback';
@@ -43,10 +67,12 @@ import { buildStudioWorldReadback } from './studio-readback';
 import {
 	receiverGeometryCache,
 	setReceiverChargeParts,
-	receiverGeometrySceneDigest,
+	RECEIVER_LEAF_BYTES,
 	type ReceiverGeometryCacheStats,
 } from './receiver-geometry-cache';
+import { receiverDependenciesOf } from './receiver-preparation';
 import { coarsestCellM, type BaseCells } from './receiver-areas';
+import { chargeCuts } from './kept-cuts';
 import { buildBaseReceivers } from './receiver-base';
 import {
 	causticDesignKey,
@@ -66,6 +92,7 @@ import {
 	type RetainedRelightEntry,
 	type RetainedSourceMoment,
 } from './relightable-store';
+import { physicalKeyOf, worldKeyOf } from './world-objects';
 import { selectCausticModes, type CausticModeSelection } from './caustic-modes';
 import { prepareSurfaceAlbedoSteps } from '../transport/surface';
 import { acceptedDomainSteps, type AcceptedDomain } from './domain';
@@ -85,47 +112,90 @@ import { admitForwardSources } from './forward-source-admission';
 import {
 	deriveForwardProducerRecipe,
 	type ForwardTransportContext,
-	type ForwardRootTraceResult,
 } from './forward-surface-address';
 import { traceForwardRoot, validateForwardProducerBinding } from './forward-transport';
 import { createRawMeasureStore, getRegisteredStoreMemoryCounts } from './measure-store';
 import type { OrderedReplayBlockInput, RawMeasureReader, RawMeasureStore } from './measure-types';
 import { ORDERED_PREFIX_BLOCK_SIZE } from './ordered-prefix';
-import { createOwnershipLedger } from './ownership';
+import { freezeContract } from './contract';
+import {
+	admitResidentHoldingInternal,
+	createOwnershipLedger,
+	type ResidentHoldingHandle,
+} from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
 import {
+	domainLeafOf,
 	getRegisteredReceiverMeshSupport,
 	prepareReceiverMeshSupportCooperative,
 	accountFinishedGraphsSteps,
 	plainDataAccountedBytes,
 	type ReceiverMesh,
 } from './receiver-coverage';
-import type { ReconstructedReceiverField } from './receiver-reconstruction';
+import { WS6_SOLVE_CELL_BYTES } from './ws6-reconstruction';
+import type { RawReceiverField, ReconstructedReceiverField } from './receiver-reconstruction';
 import { type V1PatchChartBinding, type V1ReceiverGeometryResult } from './receiver-v1-geometry';
 import type { SamplingPlan } from './sampling-plan';
 import {
 	budgetOfAims,
 	choosePathBudget,
 	evenPathBudget,
+	validPathBudget,
 	pathAim,
 	plannedAims,
 	type PathBudget,
 } from './path-budgets';
-import { relocateWs6PilotStreamSteps, runWs6DesignPilot, ws6RootScore } from './ws6-pilots';
+import { createEarlyPilots } from './early-pilots';
+import { runResidentPilots, type PilotVerdict } from './resident-pilots';
+import type { PilotSession } from './solve-help';
+import { relocateWs6PilotStreamSteps, runWs6DesignPilot, WS6_PILOT_WAVE_ROOTS } from './ws6-pilots';
 import {
 	evaluateWs6TerminalChecks,
 	screenGatheredSheets,
 	ws6TerminalMomentsSteps,
 	ws6TerminalVarianceSteps,
+	intactWs6SealedTerminalTargetsSteps,
 	openWs6TerminalTargetsSteps,
+	ownWs6SealedTerminalTargets,
+	validWs6SealedTerminalTargets,
+	ws6SealedTargetSources,
 	scaleWs6TerminalTargets,
 	type Ws6SealedTerminalTargets,
 	type Ws6TerminalTargets,
-	ws6GainsBreakTargets,
 	Ws6CasterScreenTally,
+	type Ws6CasterScreen,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
+	type Ws6ReplicateLeafSums,
+	WS6_FIELD_NOISE_TARGET,
 } from './ws6-terminal-checks';
+import {
+	buildWs6BaselineInventory,
+	type Ws6BaselineInventory,
+	type Ws6SourceTechniques,
+	type Ws6TechniqueEvidence,
+} from './ws6-baseline-inventory';
+import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-summary';
+import { Ws6ScoredRoots } from './ws6-scored-roots';
+import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-scored-support';
+import { addScoredRoots, scoredTable, type ScoredRoots } from '../gpu-photons/scored-counts';
+import {
+	reconcileWs6TerminalChecks,
+	type Ws6TerminalReconciliation,
+} from './ws6-terminal-reconciliation';
+import { ROUGH_SHEET_MAX_TAIL, isCappedRoughSheet } from './rough-sheet-tail';
+import {
+	buildWs6CoverageReport,
+	buildWs6ProductionStrata,
+	type Ws6CoverageReport,
+	type Ws6ProductionStrataReport,
+} from './ws6-coverage-accounting';
+import {
+	replicateSlotValues,
+	tallySlotValues,
+	type Ws6ObjectiveSlotValues,
+	type Ws6TechniqueReplicates,
+} from './ws6-attribution';
 import {
 	ws6ValidationAllocationSteps,
 	type Ws6ValidationAllocation,
@@ -140,8 +210,11 @@ import {
 	ws6AdaptivePartitionSteps,
 	type Ws6PilotStream,
 	ws6PartitionReplaySteps,
-	ws6ValidationRegionVarianceSteps,
-	fixedWs6DisplayFootprintSteps,
+	WS6_ADAPTIVE_FLOOR_M,
+	ws6PilotSpreadSteps,
+	ws6RegionSummariesSteps,
+	ws6RegionSummarySignature,
+	ws6ValidationRegionsSteps,
 } from './ws6-adaptive-mesh';
 import { acceptedSnapshotKey, type AcceptedSnapshot } from './snapshot';
 import { basisLayoutKey } from './units';
@@ -151,8 +224,10 @@ import {
 	type LaunchGuide,
 } from './launch-guide';
 import {
+	createWs6ProductionPlan,
+	sameWs6Sources,
 	ws6ProductionPlanSteps,
-	verifyWs6ProductionPlan,
+	verifyWs6ProductionPlanSteps,
 	WS6_BASE_ROOTS,
 	WS6_CANONICAL_COMMIT_ROOTS,
 	WS6_REPLICATE_COUNT,
@@ -165,6 +240,7 @@ import {
 	buildProducerSnapshot,
 	ws6FieldOperatorSteps,
 	ws6ReconstructedFieldSteps,
+	type Ws6FieldOperators,
 	causticSourceCandidates,
 	causticLanesFor,
 	CAUSTIC_PRODUCER_VERSION,
@@ -180,6 +256,7 @@ import {
 	type CausticAllocationReport,
 	type CausticAllocationSourceReport,
 	type CausticGatheredReport,
+	type CausticPlanarReport,
 	type CausticBudget,
 	type CausticCandidatePayload,
 	type CausticDispersiveReplayReport,
@@ -212,6 +289,16 @@ import {
 	type ProductionUStoreOutcome,
 } from './production-u-store';
 import { createUFieldSmootherSteps } from './u-field-smoother';
+import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
+import {
+	scaleWs6FieldPilot,
+	validWs6FieldPilot,
+	ws6GainShortfall,
+	ws6MostRoots,
+	ws6PlanAllocation,
+	ws6ShortfallReason,
+} from './ws6-field-targets';
+import { measureWs6FieldNoiseSteps, type Ws6FieldNoise } from './ws6-field-noise';
 import {
 	GATHER_BATCHES,
 	createGatheredLightSteps,
@@ -229,9 +316,47 @@ import {
 	type ForwardBlockTracer,
 } from './forward-blocks';
 import type { OrderedRootRange } from './measure-types';
-import type { PathRecorder, SolveHelp } from './solve-help';
-import { gatherSheetsSteps, isGatheredSource, type GatherSheets } from './receiver-gather';
+import type {
+	PathRecorder,
+	ResidentPhotonSession,
+	ResidentPhotonSourceResult,
+	SolveHelp,
+} from './solve-help';
+import {
+	gatherSheetsSteps,
+	gatheredSheetPathsForSource,
+	isGatheredSource,
+	type GatherSheets,
+} from './receiver-gather';
 import { reflectedSourcesOf } from './reflected-gather';
+import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
+import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
+import type { PlanarApertureDiscovery } from './planar-support';
+import { buildResidentPageDirectory, evaluateAdaptivePageSplits } from './resident-pages';
+import {
+	buildObjectiveIncidence,
+	incrementalDisplayFootprints,
+	incrementalObjectiveIncidence,
+} from './kept-planning';
+import {
+	mergeResidentFields,
+	residentFieldBytes,
+	residentFieldOf,
+	type ResidentSourceField,
+	withResidentSources,
+} from './resident-results';
+import { jointMomentOfLeaves } from './joint-moments';
+
+import { resolveG4ExecutionMode } from './execution-mode';
+import { planarRunKey, startPlanarBlocks, type PlanarRun } from './planar-ahead';
+import {
+	foldPlanarBlocksSteps,
+	packPlanarReceiversSteps,
+	planarFieldBytes,
+	planarLeavesOf,
+	type PlanarSetup,
+	type PlanarSourceResult,
+} from './planar-integrator';
 import { hashWords128 } from './measure-stage';
 import { relightUReceiverStore } from './u-receiver';
 
@@ -331,11 +456,15 @@ type ProductionSessionInput =
 	| (AllocateCausticProductionPlanInput & {
 			readonly kind: 'allocate';
 			readonly receiversOnly?: true;
+			/** Receivers of these cells, not only the ones that every plan starts from. */
+			readonly partition?: Ws6PartitionRefinement;
 	  })
 	| (OpenCausticContinuationInput & {
 			readonly kind: 'continuation';
 			readonly tracesOnly?: true;
 			readonly plannedMesh?: ReceiverMesh | null;
+			/** The plan holds the first look alone. This brings the whole one, or `null` if there is none. */
+			readonly settled?: Promise<OpenCausticContinuationInput | null>;
 	  });
 
 type ProductionSessionResult =
@@ -355,11 +484,17 @@ type ProductionSessionResult =
 	| { readonly ok: false; readonly outcome: CausticContinuationRefusal };
 
 /** Samples each of the eight gather batches has taken on every cell when a run settles. */
-const GATHER_SAMPLES_PER_BATCH = 2;
+const GATHER_SAMPLES_PER_BATCH = 32;
+/** Direct distant (sun) gather samples per batch (2D stratified over each cell; zero rays on non-sunlit cells). */
+const GATHER_DISTANT_SAMPLES_PER_BATCH = 128;
+/** Reflected gather samples per batch (smooth indirect reflection). */
+const GATHER_REFLECTED_SAMPLES_PER_BATCH = 16;
 /** First light gathers one sample in each of these batches. */
 const GATHER_FIRST_LIGHT_BATCHES = 2;
 /** Slice label for session work outside a named phase. */
 const SESSION_PHASE = 'session';
+/** How often a session that waits for others looks whether it goes on (ms). */
+const HALT_CHECK_MS = 8;
 
 function epochKeyOf(epoch: Epoch): string {
 	return `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -377,6 +512,17 @@ const tracerSetupOf = (input: OpenCausticContinuationInput): ForwardTracerSetup 
 });
 
 /** A planned range as the blocks an ordered store commits. */
+/** The ranges of each source, in the order the sources first appear: the order they are traced in. */
+function bySource(ranges: readonly Ws6MilestoneRange[]): [string, Ws6MilestoneRange[]][] {
+	const sources = new Map<string, Ws6MilestoneRange[]>();
+	for (const range of ranges) {
+		const own = sources.get(range.sourceId);
+		if (own) own.push(range);
+		else sources.set(range.sourceId, [range]);
+	}
+	return [...sources];
+}
+
 function orderedBlocksOf(range: Ws6MilestoneRange): OrderedRootRange[] {
 	const blocks: OrderedRootRange[] = [];
 	for (let offset = 0; offset < range.count; offset += ORDERED_PREFIX_BLOCK_SIZE)
@@ -428,6 +574,69 @@ export async function openCausticContinuation(
 	throw new Error('unexpected-continuation-result');
 }
 
+/** The first look of a solve, under way while its plan is still counted out. */
+export type CausticLook = {
+	readonly epoch: Epoch;
+	/** Goes on with the whole plan; `null` where the look does not fit it or could not be begun. */
+	adopt(input: OpenCausticContinuationInput): Promise<OpenCausticContinuationResult | null>;
+	/** Lets everything go. */
+	end(): Promise<void>;
+};
+
+/**
+ * Begins the solve that a plan is being made for. Its cells and aims are settled, and with them the
+ * first roots of every light: they are the same numbers as after the plan, only sooner.
+ */
+export function beginCausticLook(
+	input: AllocateCausticProductionPlanInput & { readonly plan: Ws6ProductionPlan },
+): CausticLook {
+	let settle!: (whole: OpenCausticContinuationInput | null) => void;
+	const settled = new Promise<OpenCausticContinuationInput | null>((resolve) => (settle = resolve));
+	let whole: OpenCausticContinuationInput | null = null;
+	let ended = false;
+	// Until the whole plan names it, it goes by a name of its own.
+	const own = 'ws6-look';
+	const running = runProductionSession({
+		...input,
+		stopped: () => ended || (whole ?? input).stopped(),
+		kind: 'continuation',
+		continuationId: own,
+		physicalKey: own,
+		realizationKey: own,
+		epochKey: epochKeyOf(input.epoch),
+		captureKey: own,
+		settled,
+		// A fault shows again, and is told of, when the solve is opened in its turn.
+	}).catch(() => null);
+	return {
+		epoch: input.epoch,
+		async adopt(next) {
+			whole = next;
+			settle(next);
+			const result = await running;
+			return result?.ok && 'continuation' in result ? result : null;
+		},
+		async end() {
+			ended = true;
+			settle(null);
+			const result = await running;
+			if (result?.ok && 'continuation' in result) result.continuation.release('ended');
+		},
+	};
+}
+
+/** Whether a plan starts with exactly the roots, aims and cells of a look. */
+function startsWithLook(plan: Ws6ProductionPlan, look: Ws6ProductionPlan): boolean {
+	const said = (of: Ws6ProductionPlan) =>
+		JSON.stringify([
+			of.replicateCount,
+			of.sources.map(({ sourceId, aims }) => [sourceId, aims ?? null]),
+			of.partitionRefinement ?? null,
+			rangesKey(of.milestones[0]!.ranges),
+		]);
+	return said(plan) === said(look);
+}
+
 /** What a helper needs to plan a solve on its own copy of the scene. */
 export type CausticDesignSetup = {
 	readonly epoch: Epoch;
@@ -447,6 +656,10 @@ export const designCausticProduction = (
 	stopped: () => boolean,
 	/** Traces the pilots, if it can. */
 	paths?: PathRecorder,
+	/** Hears of the cells before the plan is done. */
+	onPartition?: (partition: Ws6PartitionRefinement) => void,
+	/** Optional persistent spatial pilot repair cache. */
+	pilotRepair?: import('./pilot-repair').PilotRepairCache,
 ): Promise<PlannedProduction> =>
 	planProduction({
 		scene,
@@ -459,8 +672,23 @@ export const designCausticProduction = (
 			capacity: createOpticalCapacity({ cpu: cpuBytes, gpu: 0 }),
 			...(aims ? { aims } : {}),
 			...(paths ? { paths } : {}),
+			...(onPartition ? { onPartition } : {}),
+			...(pilotRepair ? { pilotRepair } : {}),
 		},
 	});
+
+/** How the cells of a plan come about from those that every plan starts from. */
+const partitionOf = (
+	base: BaseCells | null,
+	splitRounds: Ws6PartitionRefinement['splitRounds'],
+	partitionGeneration: string,
+	cellSizeM: number,
+): Ws6PartitionRefinement => ({
+	baseCellSizeM: base?.sizeM ?? cellSizeM,
+	...(base?.coarser.length ? { coarserAreas: base.coarser } : {}),
+	splitRounds,
+	partitionGeneration,
+});
 
 const NO_D1: CausticD1Host = {
 	busy: () => false,
@@ -499,7 +727,10 @@ export async function runDirectCausticProduction(
 	input: DirectCausticProductionInput,
 ): Promise<CausticOutcome> {
 	const unhurry = hurry(URGENCY.firstLight);
-	const result = await runProductionSession({ ...input, kind: 'direct' }).finally(unhurry);
+	const result = await runProductionSession({
+		...input,
+		kind: 'direct',
+	}).finally(unhurry);
 	if (!result.ok) return result.outcome;
 	if ('outcome' in result) return result.outcome;
 	throw new Error('unexpected-direct-result');
@@ -515,8 +746,15 @@ export async function allocateCausticProductionPlan(
 /** Build the receivers of a solve ahead of its plan. The solve finds them in the scene's cache. */
 export async function prepareCausticReceivers(
 	input: AllocateCausticProductionPlanInput,
+	/** The cells that its plan has settled on, once they are known. */
+	partition?: Ws6PartitionRefinement,
 ): Promise<void> {
-	await runProductionSession({ ...input, kind: 'allocate', receiversOnly: true });
+	await runProductionSession({
+		...input,
+		kind: 'allocate',
+		receiversOnly: true,
+		...(partition ? { partition } : {}),
+	});
 }
 
 /** A plan and, for whoever goes on to trace it, the receivers it is made for. */
@@ -535,7 +773,10 @@ async function planProduction(
 	}
 	if ('outcome' in planned)
 		return {
-			result: { ok: false, outcome: planned.outcome as CausticContinuationRefusal },
+			result: {
+				ok: false,
+				outcome: planned.outcome as CausticContinuationRefusal,
+			},
 			mesh: null,
 		};
 	throw new Error('unexpected-allocation-result');
@@ -551,9 +792,6 @@ const DESIGN_DEFICITS = [
 	['ws6-discovery-low-evidence', 'unresolved-discovery'],
 	['ws6-adaptive-limited', 'partition-cell-limit'],
 ] as const;
-
-/** Typical bytes of one receiver cell with its links and support, before the mesh exists. */
-const RECEIVER_LEAF_BYTES = 1440;
 
 function trustedWs6AllocationReport(
 	supplied: CausticAllocationReport | undefined,
@@ -602,20 +840,43 @@ function trustedWs6AllocationReport(
 		pilotReplicates: supplied.pilotReplicates,
 		pilotRootsPerReplicate: supplied.pilotRootsPerReplicate,
 		sources: [...supplied.sources]
-			.map((source) => ({ ...source, unresolvedFlags: [...source.unresolvedFlags] }))
+			.map((source) => ({
+				...source,
+				unresolvedFlags: [...source.unresolvedFlags],
+			}))
 			.sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0)),
 		unresolvedFlags: [...supplied.unresolvedFlags],
 		budgetCapped: supplied.budgetCapped,
 		receiver: { ...supplied.receiver },
+		...(validWs6FieldPilot(
+			supplied.fieldPilot,
+			plan.sources.map(({ sourceId }) => sourceId),
+		)
+			? { fieldPilot: supplied.fieldPilot }
+			: {}),
 	};
 }
+
+/** The plan with targets of its own, where they have the form of any. */
+const withOwnTargets = (plan: Ws6ProductionPlan): Ws6ProductionPlan =>
+	plan.terminalTargets && validWs6SealedTerminalTargets(plan.terminalTargets)
+		? Object.freeze({
+				...plan,
+				terminalTargets: ownWs6SealedTerminalTargets(plan.terminalTargets),
+			})
+		: plan;
 
 async function runProductionSession(
 	input: ProductionSessionInput,
 ): Promise<ProductionSessionResult> {
-	const { scene, d1, epoch, job, observers = {} } = input;
+	const { scene, d1, epoch, observers = {} } = input;
+	let job = input.job;
 	const kind = input.kind;
-	const budget: CausticBudget = { ...DEFAULT_CAUSTIC_BUDGET, ...(job.budget ?? {}) };
+	const settled = input.kind === 'continuation' ? input.settled : undefined;
+	const budget: CausticBudget = {
+		...DEFAULT_CAUSTIC_BUDGET,
+		...(job.budget ?? {}),
+	};
 	const route: CausticRoute = job.route ?? 'd1-coupled';
 	const modes: CausticModeSelection = selectCausticModes();
 	const timings: Record<string, number> = {};
@@ -638,6 +899,8 @@ async function runProductionSession(
 		(entry) => entry.transport === 'exact-u-moments' || entry.transport === 'exact-u-events',
 	);
 	const pilotIdentities: PilotIdentity[] = [];
+	let endEarlyPilots: (() => void) | undefined;
+	let endPilotSums: (() => void) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -733,12 +996,64 @@ async function runProductionSession(
 		await yieldTask();
 		sliceClock.beginUnit();
 	};
-	/** Terminal targets travel sealed; `null` means the session was cancelled. */
+	/**
+	 * Copies of sealed targets that this session made and then held against their seals. Nothing else is
+	 * opened. Whoever handed the targets in may change its own bytes at any time, also while they are
+	 * looked over, so the copy comes first and never leaves before the last step has read it.
+	 */
+	const vouched = new WeakSet<Ws6SealedTerminalTargets>();
+	/**
+	 * Holds a plan with its targets against their seals, and gives the plan with targets of this
+	 * session's own; `null` means the session was cancelled.
+	 */
+	const verifyPlan = async (
+		given: Ws6ProductionPlan,
+	): Promise<
+		| { readonly ok: true; readonly plan: Ws6ProductionPlan }
+		| { readonly ok: false; readonly issues: readonly string[] }
+		| null
+	> => {
+		const own = withOwnTargets(given);
+		const found = await runCooperativeSteps(verifyWs6ProductionPlanSteps(own), sliceClock, halted);
+		if (!found) return null;
+		if (!found.value.ok) return { ok: false, issues: found.value.issues };
+		if (own.terminalTargets) vouched.add(own.terminalTargets);
+		return { ok: true, plan: own };
+	};
+	/**
+	 * Targets that were kept beside finished light, as this session's own; `broken` unless they are
+	 * those that were sealed, of these sources. `null` means the session was cancelled.
+	 */
+	const verifyKeptTargets = async (
+		kept: Ws6SealedTerminalTargets,
+		sources: readonly string[],
+	): Promise<Ws6SealedTerminalTargets | 'broken' | null> => {
+		if (!validWs6SealedTerminalTargets(kept)) return 'broken';
+		const sealed = ownWs6SealedTerminalTargets(kept);
+		const intact = await runCooperativeSteps(
+			intactWs6SealedTerminalTargetsSteps(sealed),
+			sliceClock,
+			halted,
+		);
+		if (!intact) return null;
+		const named = intact.value && ws6SealedTargetSources(sealed);
+		if (!named || !sameWs6Sources(named, sources)) return 'broken';
+		vouched.add(sealed);
+		return sealed;
+	};
+	/**
+	 * Terminal targets travel sealed; `null` means the session was cancelled. Opened targets may be
+	 * sealed again under another digest, so bytes that nobody held against theirs never get that far.
+	 */
 	const openTargets = async (
 		sealed: Ws6SealedTerminalTargets,
-	): Promise<Ws6TerminalTargets | null> =>
-		(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
-		null;
+	): Promise<Ws6TerminalTargets | null> => {
+		if (!vouched.has(sealed)) throw new Error('ws6-terminal-targets-unverified');
+		return (
+			(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
+			null
+		);
+	};
 	/** The same design for the receivers of this scene. */
 	const fitDesign = async (design: KeptDesign, base: ReceiverMesh) => {
 		sliceClock.beginUnit('ws6-fit-design');
@@ -781,7 +1096,11 @@ async function runProductionSession(
 			ws6ProductionPlanSteps({
 				sources: design.plan.sources,
 				replicateCount: design.plan.replicateCount,
-				oneLook: design.plan.milestones.length === 1,
+				...(design.plan.milestones.length === 1
+					? { oneLook: true }
+					: design.plan.milestones.length === 2
+						? { twoLooks: true }
+						: {}),
 				unresolvedFlags: design.plan.unresolvedFlags,
 				planReasons: design.plan.planReasons,
 				...(fitted?.value ? { terminalTargets: fitted.value } : {}),
@@ -809,8 +1128,15 @@ async function runProductionSession(
 			mesh,
 			allocation: {
 				...design.allocation,
+				// The light that this plan makes is as strong as the lights are now, and so are its pilots.
+				...(design.allocation.fieldPilot && design.gains
+					? { fieldPilot: scaleWs6FieldPilot(design.allocation.fieldPilot, design.gains) }
+					: {}),
 				planKey: plan.planKey,
-				receiver: { leaves: mesh.leafCount, bytes: mesh.leafCount * RECEIVER_LEAF_BYTES },
+				receiver: {
+					leaves: mesh.leafCount,
+					bytes: mesh.leafCount * RECEIVER_LEAF_BYTES,
+				},
 			},
 		};
 	};
@@ -827,7 +1153,9 @@ async function runProductionSession(
 			: DEFAULT_RELIGHT_TOP_K;
 	const geometryCache = receiverGeometryCache(scene, sharedCapacity ?? undefined);
 	const key = epochKeyOf(epoch);
+	const worldKey = worldKeyOf(scene);
 	const sourcesKey = job.sources.key;
+	const productionDesignEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
 	let geometryKey: string | null = null;
 	let relightContext: RelightTransportContext | null = null;
 	let relightEntry: RetainedRelightEntry | null = null;
@@ -846,6 +1174,20 @@ async function runProductionSession(
 	};
 	const halted = () => stopped() || !scene.current(epoch);
 	let stopped = input.stopped;
+	/** Waits for work of another task, but no longer than this session goes on; null when it ended first. */
+	const untilHalted = async <T>(work: Promise<T>): Promise<{ readonly value: T } | null> => {
+		const done = work.then((value) => ({ value }));
+		for (;;) {
+			let timer!: ReturnType<typeof setTimeout>;
+			const turn = new Promise<null>(
+				(resolve) => (timer = setTimeout(resolve, HALT_CHECK_MS, null)),
+			);
+			const settled = await Promise.race([done, turn]).finally(() => clearTimeout(timer));
+			if (settled) return settled;
+			if (halted()) return null;
+		}
+	};
+	let pinsGeometry = false;
 	let released = false;
 	let continuationStopped = false;
 	let stepInFlight = false;
@@ -855,6 +1197,7 @@ async function runProductionSession(
 	let casterAdmission: readonly CausticCasterAdmission[] = [];
 	let rootRanges: readonly Ws6MilestoneRange[] = [];
 	let gatheredReport: readonly CausticGatheredReport[] = [];
+	let planarReport: readonly CausticPlanarReport[] = [];
 	let sourceIds: string[] = [];
 	let untransported: string[] = [];
 	let baseCells: BaseCells | null = null;
@@ -870,6 +1213,8 @@ async function runProductionSession(
 	let uStoreOutcome: ProductionUStoreOutcome | null = null;
 	/** Flat rough sheets whose daylight the receivers gather, and that light. */
 	let gatherSheets: GatherSheets | null = null;
+	/** The flat sheets of the scene, found once: the photons' words and the receivers read the same. */
+	let apertures: PlanarApertureDiscovery | undefined;
 	let gatheredLight: GatheredLight | null = null;
 	let help: ReturnType<SolveHelp['beginSolve']> | null = null;
 	let forwardBlocks: ForwardBlocks | null = null;
@@ -916,56 +1261,136 @@ async function runProductionSession(
 			recomputeCostMs: 0,
 		};
 	let terminalReport: Ws6TerminalReport | null = null;
+	let terminalInventory: Ws6BaselineInventory | null = null;
+	let terminalReconciliation: Ws6TerminalReconciliation | null = null;
+	let terminalStrata: Ws6ProductionStrataReport | null = null;
+	let accuracySummary: Ws6AccuracySummary | null = null;
+	/** Tables with a row per objective are made for whoever asked, and nobody else pays for them. */
+	const wantsTables = Boolean(
+		observers.onTerminalBreakdown ||
+			observers.onTerminalInventory ||
+			observers.onTerminalReplicates,
+	);
+	const coverageState: {
+		published: boolean;
+		readbackQualified: boolean;
+		d1Labels: readonly string[];
+	} = { published: false, readbackQualified: true, d1Labels: [] };
+	let measuredTechniques: readonly (Ws6SourceTechniques | null)[] = [];
 	const report = (
-		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> = {},
-	): CausticReport => ({
-		version: CAUSTIC_PRODUCER_VERSION,
-		route,
-		receiverFamilies,
-		dispersiveReplay: dispersiveReplayReport,
-		spectral: {
-			mode: spectralMode,
-			basisId: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId : 'linear-rgb-control',
-			basisKey: basisLayoutKey(lanes.basis),
-			dimension: laneCount,
-			measureTag: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.measureTag : null,
-			samplingKey: spectralFirst ? DEFAULT_SPECTRAL_SAMPLING.key : null,
-			responsePolicy: spectralFirst
-				? 'spectral-first-display-projection'
-				: 'rgb-comparison-control',
-		},
-		lifecycle: {
+		extra: Partial<Pick<CausticReport, 'memory' | 'variability' | 'reconstruction'>> & {
+			readonly outcome?: 'published' | 'withheld' | 'absent';
+			readonly outcomeReason?: string | null;
+		} = {},
+	): CausticReport => {
+		const outcome = extra.outcome ?? 'withheld';
+		const boundedCoverage = [
+			...(gatherSheets?.supports?.values() ?? gatherSheets?.apertures?.supports ?? []),
+		]
+			.filter((support) => isCappedRoughSheet(support.roughness))
+			.map((support) => ({
+				id: `rough-sheet-tail:${support.path}`,
+				input: `sheet:${support.path}`,
+				disposition: 'dispatched' as const,
+				rule: 'smoothSheetTransfer 128-event rough-sheet residual bound',
+				reason: `residualBound<=${ROUGH_SHEET_MAX_TAIL}`,
+			}));
+		const coverage: Ws6CoverageReport = buildWs6CoverageReport({
+			outcome,
+			outcomeReason: extra.outcomeReason ?? null,
+			published: coverageState.published,
+			readbackQualified: coverageState.readbackQualified,
+			d1Labels: [...coverageState.d1Labels],
+			labels: [...labels],
+			untransported: [...untransported],
+			casterAdmission: casterAdmission.map((entry) => ({
+				caster: entry.caster,
+				kind: entry.kind,
+				admitted: entry.admitted,
+				reason: entry.reason,
+			})),
+			transmissionFallback: labels.has('preview-approx-transmission')
+				? 'preview-approx-transmission'
+				: null,
+			fogCount: job.sources.fog?.length ?? 0,
+			weatherBodies: job.sources.sky?.field.weather?.bodies?.length ?? 0,
+			gathered: gatheredReport.map((entry) => ({
+				sourceId: entry.sourceId,
+				unresolved: gatheredLight?.unresolvedOf(entry.sourceId) ?? 0,
+			})),
+			planar: planarReport.map((entry) => ({
+				sourceId: entry.sourceId,
+				fallbackOverlaps: entry.fallbackOverlaps,
+			})),
+			...(boundedCoverage.length > 0 ? { bounded: boundedCoverage } : {}),
+			allocationSources: (allocationReport?.sources ?? []).map((entry) => ({
+				sourceId: entry.sourceId,
+				sparse: entry.sparse,
+				unresolvedFlags: entry.unresolvedFlags,
+			})),
+			dispersiveReplay: {
+				required: dispersiveReplayReport.required,
+				admitted: dispersiveReplayReport.admitted,
+				reason: dispersiveReplayReport.reason,
+			},
+		});
+		return {
+			version: CAUSTIC_PRODUCER_VERSION,
 			route,
-			receiverGeometryKey: geometryKey,
-			receiverGeometryReused: geometryReused,
-			receiverGeometryCache: geometryCache.stats() as ReceiverGeometryCacheStats,
-			relight: lifecycleRelight(),
-		},
-		modes,
-		casters,
-		casterAdmission,
-		transmissionFallback: labels.has('preview-approx-transmission')
-			? 'preview-approx-transmission'
-			: null,
-		sources: sourceIds,
-		untransported,
-		cellSizeM: baseCells && coarsestCellM(baseCells),
-		coarserAreas: baseCells?.coarser ?? [],
-		roots,
-		rootRanges,
-		gathered: gatheredReport,
-		slices,
-		timingsMs: { ...timings, total: performance.now() - started },
-		memory: extra.memory ?? null,
-		variability: extra.variability ?? stagedVariability,
-		reconstruction: extra.reconstruction ?? stagedReconstruction,
-		allocation: allocationReport,
-		terminal: terminalReport,
-		guideKey,
-		sliceTelemetry: sliceTelemetry(),
-		labels: [...labels].sort(),
-		detail,
-	});
+			receiverFamilies,
+			dispersiveReplay: dispersiveReplayReport,
+			spectral: {
+				mode: spectralMode,
+				basisId: spectralFirst
+					? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.basisId
+					: 'linear-rgb-control',
+				basisKey: basisLayoutKey(lanes.basis),
+				dimension: laneCount,
+				measureTag: spectralFirst ? DEFAULT_SPECTRAL_PRODUCTION_CONTRACT.measureTag : null,
+				samplingKey: spectralFirst ? DEFAULT_SPECTRAL_SAMPLING.key : null,
+				responsePolicy: spectralFirst
+					? 'spectral-first-display-projection'
+					: 'rgb-comparison-control',
+			},
+			lifecycle: {
+				route,
+				receiverGeometryKey: geometryKey,
+				receiverGeometryReused: geometryReused,
+				receiverGeometryCache: geometryCache.stats() as ReceiverGeometryCacheStats,
+				relight: lifecycleRelight(),
+			},
+			modes,
+			casters,
+			casterAdmission,
+			transmissionFallback: labels.has('preview-approx-transmission')
+				? 'preview-approx-transmission'
+				: null,
+			sources: sourceIds,
+			untransported,
+			cellSizeM: baseCells && coarsestCellM(baseCells),
+			coarserAreas: baseCells?.coarser ?? [],
+			roots,
+			rootRanges,
+			gathered: gatheredReport,
+			...(planarReport.length > 0 ? { planar: planarReport } : {}),
+			slices,
+			timingsMs: { ...timings, total: performance.now() - started },
+			memory: extra.memory ?? null,
+			variability: extra.variability ?? stagedVariability,
+			reconstruction: extra.reconstruction ?? stagedReconstruction,
+			allocation: allocationReport,
+			terminal: terminalReport,
+			accuracy: accuracySummary,
+			baselineInventory: terminalInventory,
+			reconciliation: terminalReconciliation,
+			strata: terminalStrata,
+			coverage,
+			guideKey,
+			sliceTelemetry: sliceTelemetry(),
+			labels: [...labels].sort(),
+			detail,
+		};
+	};
 	const refuse = (
 		status: 'absent' | 'withheld',
 		reason: string,
@@ -977,7 +1402,13 @@ async function runProductionSession(
 		if (casterAdmission.some((entry) => entry.kind === 'dielectric'))
 			labels.add('preview-approx-transmission');
 		if (message) detail = message;
-		return { status, epoch, sourcesKey, reason, report: report() };
+		return {
+			status,
+			epoch,
+			sourcesKey,
+			reason,
+			report: report({ outcome: status, outcomeReason: reason }),
+		};
 	};
 	const cancelled = (): CausticContinuationRefusal => ({
 		status: scene.current(epoch) ? 'cancelled' : 'superseded',
@@ -985,16 +1416,19 @@ async function runProductionSession(
 		reason: scene.current(epoch) ? 'cancelled' : 'obsolete-acceptance',
 	});
 
-	let plan: Ws6ProductionPlan | null = null;
-	if (kind === 'continuation') {
-		const cont = input as OpenCausticContinuationInput & { readonly kind: 'continuation' };
-		const planCheck = verifyWs6ProductionPlan(cont.plan);
+	let plan = null as Ws6ProductionPlan | null;
+	/** The targets beside the kept light that this session uses, where its plan brings none. */
+	let keptTargets = null as Ws6SealedTerminalTargets | null;
+	/** Takes a plan as the one of this session; what it says is wrong with it otherwise. */
+	const admitPlan = async (
+		cont: OpenCausticContinuationInput,
+	): Promise<CausticContinuationRefusal | null> => {
+		const planCheck = await verifyPlan(cont.plan);
+		if (!planCheck) return cancelled();
 		if (!planCheck.ok)
-			return {
-				ok: false,
-				outcome: refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(',')),
-			};
-		plan = cont.plan;
+			return refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(','));
+		const own = planCheck.plan;
+		plan = own;
 		if (
 			!cont.continuationId ||
 			!cont.physicalKey ||
@@ -1002,32 +1436,32 @@ async function runProductionSession(
 			!cont.epochKey ||
 			!cont.captureKey
 		)
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-identity') };
+			return refuse('withheld', 'ws6-continuation-invalid-identity');
 		if (cont.epochKey !== epochKeyOf(epoch))
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-epoch-mismatch') };
-		if (plan.replicateCount !== budget.replicates)
-			return {
-				ok: false,
-				outcome: refuse(
-					'withheld',
-					'ws6-continuation-replicate-mismatch',
-					`plan replicates ${plan.replicateCount} != budget replicates ${budget.replicates}`,
-				),
-			};
-		const maxBudgetRootsPerSource = budget.replicates * budget.rootsPerReplicate;
+			return refuse('withheld', 'ws6-continuation-epoch-mismatch');
+		if (own.replicateCount !== budget.replicates)
+			return refuse(
+				'withheld',
+				'ws6-continuation-replicate-mismatch',
+				`plan replicates ${own.replicateCount} != budget replicates ${budget.replicates}`,
+			);
+		const maxBudgetRootsPerSource = ws6MostRoots(budget);
 		if (
 			!Number.isSafeInteger(maxBudgetRootsPerSource) ||
 			maxBudgetRootsPerSource <= 0 ||
-			plan.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
+			// Its ranges were held against these caps with the form of the plan.
+			own.sources.some((source) => source.capRoots > maxBudgetRootsPerSource)
 		)
-			return {
-				ok: false,
-				outcome: refuse(
-					'withheld',
-					'ws6-continuation-plan-exceeds-budget',
-					`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
-				),
-			};
+			return refuse(
+				'withheld',
+				'ws6-continuation-plan-exceeds-budget',
+				`plan target exceeds budget cap ${maxBudgetRootsPerSource} roots per source`,
+			);
+		return null;
+	};
+	if (input.kind === 'continuation') {
+		const refused = await admitPlan(input);
+		if (refused) return { ok: false, outcome: refused };
 	}
 	if (kind === 'allocate') {
 		const budgetCap = budget.replicates * budget.rootsPerReplicate;
@@ -1049,7 +1483,12 @@ async function runProductionSession(
 	if (!scene.current(epoch)) return { ok: false, outcome: cancelled() };
 	if (halted()) return { ok: false, outcome: cancelled() };
 	geometryCache.invalidateStaleEpoch(key);
-	let plannedPartition = kind === 'continuation' ? plan?.partitionRefinement : undefined;
+	let plannedPartition =
+		kind === 'continuation'
+			? plan?.partitionRefinement
+			: 'partition' in input
+				? input.partition
+				: undefined;
 	const shading = new Map(job.shading);
 	const patchSizeM = job.options.patch ?? 0.5;
 	const snapshot: AcceptedSnapshot = buildProducerSnapshot(scene, epoch, job.revision, lanes);
@@ -1059,14 +1498,7 @@ async function runProductionSession(
 	const castersKey = casterBoxes
 		.map(({ occurrencePath, min, max }) => [occurrencePath, min, max].join())
 		.join('\n');
-	const geometryDependencies = {
-		epoch: key,
-		sceneDigest: receiverGeometrySceneDigest(scene),
-		patchSizeM,
-		// The size asked for: a plan made on coarsened cells must find what its design built.
-		cellSizeM: budget.cellSizeM,
-		maxLeaves: budget.coarsenAbove ?? budget.maxLeaves,
-	};
+	const geometryDependencies = receiverDependenciesOf(scene, key, patchSizeM, budget);
 	const baseGeometryKey = receiverGeometryKey(geometryDependencies);
 	const requestedGeometryKey = baseGeometryKey;
 
@@ -1153,7 +1585,7 @@ async function runProductionSession(
 		};
 	}
 	if (scan.kind === 'none') {
-		relightStore?.invalidateStale(`no-caster:${key}:${requestedGeometryKey}:none`);
+		relightStore?.observe(`no-caster:${worldKey}:${requestedGeometryKey}:none`);
 		return {
 			ok: false,
 			outcome:
@@ -1168,7 +1600,7 @@ async function runProductionSession(
 	for (const id of skipped) labels.add(`untransported-${id}`);
 	// The lat-long field encodes the frozen sky map at cell centres; spatially
 	// varying cloud and fog are not evaluated at the launch origin.
-	if (job.sources.sky && (job.sources.sky.field.weather || job.sources.fog?.length))
+	if ((job.sources.sky && job.sources.sky.field.weather) || job.sources.fog?.length)
 		labels.add('sky-field-origin-independent');
 	const admission = admitForwardSources(candidates);
 	for (const withheld of admission.withheldSources)
@@ -1177,8 +1609,11 @@ async function runProductionSession(
 	sourceIds = admitted.map((s) => s.sourceId);
 	if (relightStore) {
 		relightContext = buildRelightTransportContext({
-			epochKey: key,
-			geometryKey: requestedGeometryKey,
+			worldKey,
+			geometryKey: receiverGeometryKey({
+				...geometryDependencies,
+				epoch: worldKey,
+			}),
 			...(plannedPartition ? { partitionRefinement: plannedPartition } : {}),
 			route,
 			spectralKey: lanes.spectrumKey,
@@ -1198,7 +1633,7 @@ async function runProductionSession(
 			admittedSources: admitted,
 			randomization: job.designEpochTag,
 		});
-		relightStore.invalidateStale(relightContext.transportKey);
+		relightStore.observe(relightContext.transportKey);
 	}
 	if (admitted.length === 0) {
 		return { ok: false, outcome: refuse('absent', 'no-transported-source') };
@@ -1206,7 +1641,17 @@ async function runProductionSession(
 	const designs = kind === 'direct' ? null : (observers.designs ?? null);
 	/** Only finished light is worth keeping. */
 	const keptLanes = kind === 'continuation' ? observers.lanes : undefined;
-	const keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
+	let keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
+	if (keptDesign) {
+		const intact = await verifyPlan(keptDesign.plan);
+		if (!intact) return { ok: false, outcome: cancelled() };
+		if (!intact.ok) {
+			// What it says is not what was designed: it goes, and the pilots are asked again.
+			designs!.drop(keptDesign.key);
+			keptDesign = null;
+			labels.add('ws6-design-broken');
+		} else keptDesign = { ...keptDesign, plan: intact.plan };
+	}
 	if (kind === 'continuation') {
 		const frozenPlan = plan!;
 		const admittedSet = new Set(sourceIds);
@@ -1228,7 +1673,10 @@ async function runProductionSession(
 					!(frozenPlan.sources.find((s) => s.sourceId === source.sourceId)!.targetPerReplicate > 0),
 			)
 		)
-			return { ok: false, outcome: refuse('withheld', 'ws6-continuation-invalid-plan') };
+			return {
+				ok: false,
+				outcome: refuse('withheld', 'ws6-continuation-invalid-plan'),
+			};
 	}
 	phase('admission');
 	if (halted()) return { ok: false, outcome: cancelled() };
@@ -1238,12 +1686,100 @@ async function runProductionSession(
 	// 2 · Receivers on real V1 charts, coarsened under the leaf budget.
 	let built: Extract<V1ReceiverGeometryResult, { ok: true }> | null = null;
 	let store: RawMeasureStore | null = null;
+	let planarDispatch: PlanarWordDispatchTable | null = null;
+	let planarFields: Map<string, PlanarSourceResult> | null = null;
+	let planarPromise: Promise<'done' | 'stopped' | 'refused'> | null = null;
+	let planarWaiting = false;
+	/** The draws of planar light under way. */
+	let planarDrawing: PlanarRun | null = null;
+	const endPlanarDrawing = () => {
+		planarDrawing?.end();
+		planarDrawing = null;
+	};
+	/**
+	 * What the operators of the first look are made of. Those of the last look have other radii over
+	 * the same cells and edges, so it is charged and kept until then.
+	 */
+	const operatorTopologies: Ws6KeptTopologies = { open: null, closed: null };
+	let topologyRoom: CapacityLease | null = null;
+	const keepTopologies = (keep: boolean) => {
+		topologyRoom?.release();
+		topologyRoom = null;
+		const cpu = keep ? keptTopologyBytes(operatorTopologies) : 0;
+		if (cpu > 0)
+			topologyRoom =
+				sharedCapacity?.reserve('g4-operator-topology', { gpu: 0, cpu }, 'job-scratch') ?? null;
+		if (topologyRoom || (keep && !sharedCapacity)) return;
+		operatorTopologies.open = null;
+		operatorTopologies.closed = null;
+	};
+	let planarRoom: CapacityLease | null = null;
+	const releasePlanarRoom = () => {
+		planarRoom?.release();
+		planarRoom = null;
+		endPlanarDrawing();
+	};
+	let residentSession: ResidentPhotonSession | null = null;
+	const residentFields = new Map<string, ResidentSourceField>();
+	const residentCommitted: Record<string, number[]> = {};
+	/** What each light says of its physics and of how it was estimated, which its kept light goes on saying. */
+	const pathLabels = new Map<string, Set<string>>();
+	const labelPaths = (sourceId: string, named: Iterable<string>) => {
+		const own = pathLabels.get(sourceId) ?? new Set<string>();
+		pathLabels.set(sourceId, own);
+		for (const label of named) {
+			own.add(label);
+			labels.add(label);
+		}
+	};
+	/** Sources whose photons the GPU keeps; one that it loses is traced into the store from its first root. */
+	const residentSources = new Set<string>();
+	const residentSlices = new Map<string, number>();
+	/**
+	 * Whether the light stays on the GPU from the first root to the picture. `keptLights` has what each
+	 * prefix of a source left there. Nothing reads a cell here unless the GPU has to give up.
+	 */
+	let staying = false;
+	const keptLights = new Map<string, ResidentPhotonLight[]>();
+	/** Light that was traced ahead and that nobody has taken yet. */
+	const aheadLights = new Set<ResidentPhotonLight>();
+	let gatheredPlanes: GatheredPlanes | null = null;
+	const dropLights = () => {
+		for (const light of [...[...keptLights.values()].flat(), ...aheadLights]) light.kept.letGo();
+		keptLights.clear();
+		aheadLights.clear();
+		gatheredPlanes?.letGo();
+		gatheredPlanes = null;
+	};
+	/** Says in the report what the plan of this session allocates. */
+	let reportPlan: (() => void) | null = null;
 	let storeOwned: RawMeasureStore | null = null;
 	let ownership: ReturnType<typeof createOwnershipLedger> | null = null;
 	let capacity: OpticalCapacity | null = sharedCapacity;
 	let timelineLease: CapacityTimelineLease | null = null;
 	/** The receiver geometry, charged once for this session and the pictures it publishes. */
 	let receiverHolds: readonly SharedCharge[] = [];
+	/** Live I1/I2 capacity + ownership holdings for resident photon & planar CPU buffers. */
+	const numericHoldings = new Map<
+		string,
+		{
+			readonly lease: CapacityLease | null;
+			readonly handle: ResidentHoldingHandle | null;
+		}
+	>();
+	let numericHoldingCount = 0;
+	const releaseNumericHolding = (key: string) => {
+		const held = numericHoldings.get(key);
+		if (!held) return;
+		numericHoldings.delete(key);
+		if (held.handle && ownership?.isResidentLive(held.handle)) {
+			ownership.releaseResident(held.handle);
+		}
+		if (held.lease && !held.lease.released()) held.lease.release();
+	};
+	const releaseAllNumericHoldings = () => {
+		for (const key of [...numericHoldings.keys()]) releaseNumericHolding(key);
+	};
 	const openBlocks = (ranges: readonly Ws6MilestoneRange[]) =>
 		createForwardBlocks({
 			tracer: () => forwardTracer,
@@ -1260,6 +1796,14 @@ async function runProductionSession(
 					}
 				: {}),
 		});
+	/** From here on the store is given the roots of `ranges`, in this order. */
+	const openStoreBlocks = (ranges: readonly Ws6MilestoneRange[]) => {
+		forwardBlocks?.release();
+		forwardBlocks = openBlocks(ranges);
+		const tracer = forwardTracer;
+		const asked = new Set(ranges.map(({ sourceId }) => sourceId));
+		if (tracer && asked.size > 0) help?.trace(tracer, [...asked].map(tracer.transportOf));
+	};
 	const beginHelp = (trace: ForwardTracerSetup | null) =>
 		observers.helpers?.beginSolve(scene, trace, () => {
 			gatheredLight?.share();
@@ -1281,12 +1825,19 @@ async function runProductionSession(
 		continuationStopped = true;
 		gatheredLight?.release();
 		forwardBlocks?.release();
+		dropLights();
+		residentSession?.end();
+		residentSession = null;
+		releaseAllNumericHoldings();
+		keepTopologies(false);
+		releasePlanarRoom();
 		help?.end();
 		help = null;
 		const acquired = timelineLease !== null || ownership !== null || storeOwned !== null;
 		releaseStore();
 		releaseRelightPin();
-		geometryCache.pin(false);
+		if (pinsGeometry) geometryCache.pin(false);
+		pinsGeometry = false;
 		if (timelineLease && !timelineLease.released()) timelineLease.release();
 		timelineLease = null;
 		for (const hold of receiverHolds) hold.release();
@@ -1321,19 +1872,45 @@ async function runProductionSession(
 		// from the retained field may be answered by that field.
 		const tracesFreshPlan =
 			kind === 'continuation' &&
-			job.ws6Allocation !== undefined &&
-			job.ws6Allocation.reason !== 'relight-reused';
+			(settled !== undefined ||
+				(job.ws6Allocation !== undefined && job.ws6Allocation.reason !== 'relight-reused'));
 		if (tracesFreshPlan) relightMissReason = 'fresh-design';
 		if (relightStore && relightContext && !tracesFreshPlan) {
-			const lookup = relightStore.acquire(relightContext);
+			await relightStore.dropLost();
+			const found = relightStore.acquire(relightContext);
+			let broken = false;
+			keptTargets = null;
+			if (found.hit) {
+				relightEntry = found.entry;
+				relightPinned = true;
+				const design = found.entry.ws6Design;
+				// A plan brings targets of its own; without one, those beside the light are what it is held to.
+				if (design?.terminalTargets && !plan?.terminalTargets) {
+					const own = await verifyKeptTargets(
+						design.terminalTargets,
+						design.sources.map(({ sourceId }) => sourceId),
+					);
+					if (!own) return failOpen(cancelled());
+					if (own === 'broken') broken = true;
+					else keptTargets = own;
+				}
+				if (broken) {
+					releaseRelightPin();
+					relightEntry = null;
+				}
+			}
+			const lookup = broken ? { hit: false as const, reason: 'retained-targets-broken' } : found;
 			if (lookup.hit) {
 				relightEntry = lookup.entry;
 				relightGains = { ...lookup.gains };
-				relightPinned = true;
+				if (Object.values(relightGains).some((gain) => gain !== 1))
+					labels.add('relight-gains-changed');
 				if (!plannedPartition && relightEntry.partitionRefinement)
 					plannedPartition = relightEntry.partitionRefinement;
 				sourceIds = [...relightEntry.orderedSourceIds];
 				labels.add('relight-reused');
+				for (const [sourceId, named] of Object.entries(relightEntry.pathLabels))
+					if (relightGains[sourceId] !== 0) for (const label of named) labels.add(label);
 				if (relightEntry.residualSources.length > 0) labels.add('relight-residual-bucket');
 				if (Object.values(relightGains).some((gain) => gain === 0))
 					labels.add('relight-hidden-source');
@@ -1355,29 +1932,29 @@ async function runProductionSession(
 			const retainedRoots = admittedIds.map(
 				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
 			);
-			const retainedTargets = design?.terminalTargets
-				? await openTargets(design.terminalTargets)
-				: null;
-			if (design?.terminalTargets && !retainedTargets) return failOpen(cancelled());
-			// Missing diagnostics cannot show that the new gains still meet their
-			// targets. Without room for more roots a new design could not help.
-			const redesign =
-				!retainedTargets ||
-				!design?.terminalEvidence ||
-				(retainedRoots.some((count) => count < budgetCap) &&
-					ws6GainsBreakTargets(retainedTargets, design.terminalEvidence, relightGains!));
+			/** By its pilots, whose draws are not in the light that they judge. */
+			const shortfall = design?.fieldPilot
+				? ws6GainShortfall(
+						design.fieldPilot,
+						Object.fromEntries(admittedIds.map((id, i) => [id, retainedRoots[i]!])),
+						Math.min(budgetCap, WS6_TARGET_CAP_ROOTS),
+						relightGains!,
+					)
+				: [];
+			const retainedTargets = keptTargets && (await openTargets(keptTargets));
+			if (keptTargets && !retainedTargets) return failOpen(cancelled());
+			// Gains never trace: what they ask for beyond the kept roots is said, and no more.
 			const reusable =
-				!redesign &&
 				entry.replicates === WS6_REPLICATE_COUNT &&
+				design !== undefined &&
 				design.sources.length === admittedIds.length &&
 				retainedRoots.every(
 					(count) =>
-						count <= budgetCap &&
+						count <= ws6MostRoots(budget) &&
 						count <= WS6_TARGET_CAP_ROOTS &&
 						count >= WS6_BASE_ROOTS &&
 						Number.isInteger(Math.log2(count / WS6_BASE_ROOTS)),
 				);
-			if (redesign) labels.add('relight-redesign');
 			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
@@ -1396,9 +1973,14 @@ async function runProductionSession(
 					replicateCount: WS6_REPLICATE_COUNT,
 					// The light is finished already: an earlier milestone would show the same.
 					oneLook: true,
-					planReasons: design?.planReasons ?? [],
+					// A budget that fell short still does; the new gains can only add to that.
+					planReasons: [
+						...new Set([...(design?.planReasons ?? []), ...shortfall.map(ws6ShortfallReason)]),
+					],
 					...(retainedTargets
-						? { terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!) }
+						? {
+								terminalTargets: scaleWs6TerminalTargets(retainedTargets, relightGains!),
+							}
 						: {}),
 					...(entry.partitionRefinement ? { partitionRefinement: entry.partitionRefinement } : {}),
 				});
@@ -1406,29 +1988,19 @@ async function runProductionSession(
 				if (!sealed) return failOpen(cancelled());
 				const created = sealed.value;
 				if (created.ok) {
-					const allocation: CausticAllocationReport = {
-						status: 'allocated',
-						reason: 'relight-reused',
-						planKey: created.plan.planKey,
-						pilotReplicates: 0,
-						pilotRootsPerReplicate: 0,
-						sources: created.plan.sources.map((source) => ({
-							sourceId: source.sourceId,
-							allocatedRoots: source.targetRoots,
-							actualRootsPerReplicate: source.targetPerReplicate,
-							budgetCapped: false,
-							sparse: source.sparse,
-							unresolvedFlags: source.unresolvedFlags,
-						})),
-						unresolvedFlags: created.plan.unresolvedFlags,
-						budgetCapped: false,
-						receiver: {
+					const allocation = {
+						...ws6PlanAllocation(created.plan, 'relight-reused', {
 							leaves: entry.cellIds.length,
 							bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
-						},
+						}),
+						// For the light that is traced by this plan if the kept one is gone by then.
+						...(design.fieldPilot
+							? { fieldPilot: scaleWs6FieldPilot(design.fieldPilot, relightGains!) }
+							: {}),
 					};
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
+					if (allocation.budgetCapped) labels.add('ws6-allocation-capped');
 					if (design.key) designs?.scaled(design.key, causticDesignKey(scene, job), relightGains!);
 					release();
 					return {
@@ -1454,14 +2026,26 @@ async function runProductionSession(
 			labels.add('relight-replay');
 			labels.add('relight-replay-retained-entry-incompatible');
 		}
-		const cached = geometryCache.lookup(geometryDependencies, castersKey);
+		// Kept light has kept its receivers.
+		const keptReceivers = relightEntry?.receivers;
+		if (!keptReceivers) {
+			sliceClock.endUnit();
+			const there = await untilHalted(geometryCache.awaited(geometryDependencies));
+			sliceClock.beginUnit();
+			if (!there || halted()) return failOpen(cancelled());
+		}
+		const cached = keptReceivers ? null : geometryCache.lookup(geometryDependencies, castersKey);
+		if (cached?.slices) sliceClock.absorb(cached.slices);
 		if (sharedCapacity) {
-			const preflightLeaves = cached
-				? cached.built.mesh.leafCount
-				: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
-			const preflightReceiverBytes = cached
-				? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
-				: preflightLeaves * RECEIVER_LEAF_BYTES;
+			const preflightLeaves =
+				(keptReceivers ?? cached)
+					? (keptReceivers ?? cached)!.built.mesh.leafCount
+					: Math.min(budget.maxLeaves, Math.max(64, scene.occurrences.size * 128));
+			const preflightReceiverBytes = keptReceivers
+				? 0
+				: cached
+					? Math.max(0, cached.built.accountedBytes - geometryCache.chargedBytes())
+					: preflightLeaves * RECEIVER_LEAF_BYTES;
 			// Statistics grow with the cells that receive light, so only the first step is known.
 			// Allocation keeps no measure store; its first step is a pilot chunk.
 			const preflightStoreBytes = relightMode
@@ -1469,7 +2053,8 @@ async function runProductionSession(
 				: kind === 'allocate'
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount);
-			const preflightCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * preflightLeaves * 8;
+			const preflightCgScratch =
+				relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * preflightLeaves;
 			const preflightFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
@@ -1512,7 +2097,10 @@ async function runProductionSession(
 							},
 							{
 								name: 'forward',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightStoreBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 						]
@@ -1524,7 +2112,10 @@ async function runProductionSession(
 							},
 							{
 								name: 'forward',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightStoreBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightStoreBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
@@ -1541,17 +2132,26 @@ async function runProductionSession(
 							},
 							{
 								name: 'rhs',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightFieldBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
 								name: 'coupled-d1',
-								bytes: { gpu: 0, cpu: preflightReceiverBytes + preflightFieldBytes },
+								bytes: {
+									gpu: 0,
+									cpu: preflightReceiverBytes + preflightFieldBytes,
+								},
 								residencyClass: 'job-scratch',
 							},
 							{
 								name: 'atomic-swap',
-								bytes: { gpu: 0, cpu: (preflightReceiverBytes + preflightFieldBytes) * 2 },
+								bytes: {
+									gpu: 0,
+									cpu: (preflightReceiverBytes + preflightFieldBytes) * 2,
+								},
 								residencyClass: 'committed-optical',
 							},
 						];
@@ -1570,10 +2170,18 @@ async function runProductionSession(
 		}
 		if (input.kind === 'continuation' && !input.tracesOnly && !relightMode) {
 			// The plan says all that a photon needs, so helpers start before the receivers stand here.
-			forwardBlocks = openBlocks(plan!.milestones.flatMap((milestone) => milestone.ranges));
+			forwardBlocks = openBlocks(
+				plan!.milestones.flatMap(({ ranges }) => bySource(ranges).flatMap(([, own]) => own)),
+			);
 			help = beginHelp(tracerSetupOf(input));
 		}
-		if (cached) {
+		if (keptReceivers) {
+			built = keptReceivers.built;
+			geometryKey = requestedGeometryKey;
+			geometryReused = true;
+			baseCells = keptReceivers.cells;
+			if (keptReceivers.coarsened) labels.add('receiver-coarsened');
+		} else if (cached) {
 			built = cached.built;
 			geometryKey = cached.key;
 			geometryReused = true;
@@ -1585,7 +2193,7 @@ async function runProductionSession(
 			const base = await buildBaseReceivers(
 				{
 					scene,
-					generation: `g4-6a:${key}`,
+					generation: `g4-6a:${worldKey}`,
 					coverageRevision: snapshot.coverage.revision,
 					contactRevision: snapshot.coverage.contactRevision,
 					patchSizeM,
@@ -1604,6 +2212,7 @@ async function runProductionSession(
 				},
 				sliceClock,
 			);
+			chargeCuts(scene, capacity);
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!base.ok)
 				return failOpen(
@@ -1633,10 +2242,13 @@ async function runProductionSession(
 		let adaptiveRefinement: Ws6PartitionRefinement | undefined;
 		const known =
 			('plannedMesh' in input ? input.plannedMesh : null) ??
+			keptReceivers?.mesh ??
 			(plannedPartition && designs?.receivers(plannedPartition.partitionGeneration));
-		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration)
+		if (plannedPartition && known?.partitionGeneration === plannedPartition.partitionGeneration) {
 			activeMesh = known;
-		else if (plannedPartition) {
+			// The same cells, split in the same rounds, whoever did it.
+			if (plannedPartition.splitRounds.length > 0) labels.add('ws6-adaptive-replayed');
+		} else if (plannedPartition) {
 			sliceClock.beginUnit('ws6-partition-replay');
 			const replay = await runWs6MeshSteps(
 				ws6PartitionReplaySteps(activeMesh, plannedPartition.splitRounds, {
@@ -1697,6 +2309,7 @@ async function runProductionSession(
 		}
 		if (kind === 'continuation') designs?.used(activeMesh);
 		geometryCache.pin(true);
+		pinsGeometry = true;
 		const prepareSupport = async (
 			targetMesh: ReceiverMesh,
 			stop: () => boolean,
@@ -1708,11 +2321,16 @@ async function runProductionSession(
 		};
 		/** Receiver geometry with the support index kept beside its mesh. */
 		const supportBytes = (mesh: ReceiverMesh) => getRegisteredReceiverMeshSupport(mesh)?.bytes ?? 0;
-		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		if (input.kind === 'allocate' && input.receiversOnly) {
+			// A plan that refines them needs the support of the finer ones only.
+			if (plannedPartition && designs) {
+				if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
+				designs.fitted(activeMesh);
+			}
 			release();
 			return { ok: true, receivers: true };
 		}
+		if (!(await prepareSupport(activeMesh, halted))) return failOpen(cancelled());
 		const receiverMeshBytes = activeMesh.estimatedBytes;
 		const receiverWrapperBytes = built.wrapperAccountedBytes;
 		let receiverAccountedBytes = built.accountedBytes;
@@ -1727,8 +2345,14 @@ async function runProductionSession(
 			);
 		const leaves = activeMesh.cells.filter((cell) => cell.isLeaf);
 		if (!relightMode && spectralFirst && admitted.some(isGatheredSource)) {
-			const found = await runCooperativeSteps(gatherSheetsSteps(scene), sliceClock, halted);
+			const gatheredAdmitted = admitted.filter(isGatheredSource);
+			const found = await runCooperativeSteps(
+				gatherSheetsSteps(scene, gatheredAdmitted),
+				sliceClock,
+				halted,
+			);
 			if (!found) return failOpen(cancelled());
+			apertures = found.value.apertures;
 			if (found.value.byPath.size > 0) gatherSheets = found.value;
 		}
 		const broadSources: ReadonlySet<string> = new Set(
@@ -1741,7 +2365,7 @@ async function runProductionSession(
 		const gatheredSheetsOf = (source: ForwardTransportContext['source']) =>
 			gatherSheets && isGatheredSource(source)
 				? {
-						gatheredSheets: gatheredSheetPaths,
+						gatheredSheets: gatheredSheetPathsForSource(gatherSheets, source.sourceId),
 						...(reflectedSources.has(source.sourceId) ? { gathersReflected: true } : {}),
 					}
 				: {};
@@ -1752,7 +2376,8 @@ async function runProductionSession(
 					? PILOT_OBSERVATION_CHUNK * PILOT_OBSERVATION_BYTES
 					: STATISTICS_CHUNK * momentEntryBytes(laneCount) +
 						gatheredLightBytes(leaves.length, gatheredSources.length);
-			const exactCgScratch = relightMode || kind === 'allocate' ? 0 : 11 * leaves.length * 8;
+			const exactCgScratch =
+				relightMode || kind === 'allocate' ? 0 : WS6_SOLVE_CELL_BYTES * leaves.length;
 			const exactFieldBytes =
 				relightMode || kind === 'allocate'
 					? 0
@@ -1780,15 +2405,30 @@ async function runProductionSession(
 							{ name: 'relight', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary } },
 							{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary } },
-							{ name: 'atomic-swap', bytes: { gpu: 0, cpu: exactAuxiliary * 2 } },
+							{
+								name: 'atomic-swap',
+								bytes: { gpu: 0, cpu: exactAuxiliary * 2 },
+							},
 						]
 					: kind === 'allocate'
 						? [{ name: 'forward', bytes: { gpu: 0, cpu: exactForward } }]
 						: [
-								{ name: 'forward', bytes: { gpu: 0, cpu: exactForward + grown + u } },
-								{ name: 'reconstruction', bytes: { gpu: 0, cpu: exactPeak + grown + built } },
-								{ name: 'rhs', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
-								{ name: 'coupled-d1', bytes: { gpu: 0, cpu: exactAuxiliary + built + held } },
+								{
+									name: 'forward',
+									bytes: { gpu: 0, cpu: exactForward + grown + u },
+								},
+								{
+									name: 'reconstruction',
+									bytes: { gpu: 0, cpu: exactPeak + grown + built },
+								},
+								{
+									name: 'rhs',
+									bytes: { gpu: 0, cpu: exactAuxiliary + built + held },
+								},
+								{
+									name: 'coupled-d1',
+									bytes: { gpu: 0, cpu: exactAuxiliary + built + held },
+								},
 								{
 									name: 'atomic-swap',
 									bytes: { gpu: 0, cpu: exactAuxiliary * 2 + built + held },
@@ -1851,16 +2491,25 @@ async function runProductionSession(
 				!timelineLease ||
 				timelineLease.trueUp(
 					{ gpu: 0, cpu: exactPeak + grownStatistics + chargedU },
-					{ phaseTable: phaseTable(chargedU, grownStatistics, chargedU), bid: true },
+					{
+						phaseTable: phaseTable(chargedU, grownStatistics, chargedU),
+						bid: true,
+					},
 				);
 			chargeUBuild = (peak) =>
 				!timelineLease ||
 				timelineLease.trueUp(
 					{ gpu: 0, cpu: exactPeak + grownStatistics + peak },
-					{ phaseTable: phaseTable(chargedU, grownStatistics, peak), bid: true },
+					{
+						phaseTable: phaseTable(chargedU, grownStatistics, peak),
+						bid: true,
+					},
 				);
 			chargeUTable = (rows, table, storeHeld) => {
-				const beside = { gpu: 0, cpu: exactPeak + grownStatistics + rows + table };
+				const beside = {
+					gpu: 0,
+					cpu: exactPeak + grownStatistics + rows + table,
+				};
 				const fits = !timelineLease || timelineLease.trueUp(beside, { bid: true });
 				const kept = fits ? rows + table : 0;
 				timelineLease?.trueUp(
@@ -1899,20 +2548,7 @@ async function runProductionSession(
 					snapshotKey,
 					coverageRevision: snapshot.coverage.revision,
 					contactRevision: snapshot.coverage.contactRevision,
-					leaves: targetLeaves.map((cell) => ({
-						leafId: cell.cellId,
-						domainKey: cell.domainKey,
-						occurrencePath: cell.occurrencePath,
-						meshRevision: cell.meshRevision,
-						side: cell.side,
-						component: cell.component,
-						chart: cell.chart,
-						bounds: cell.bounds,
-						geometricAreaM2: cell.geometricAreaM2,
-						coveredAreaM2: cell.coveredAreaM2,
-						supportErrorM2: cell.supportErrorM2,
-						coverageStatus: cell.coverageStatus,
-					})),
+					leaves: targetLeaves.map(domainLeafOf),
 				},
 				supportRegistration && supportRegistration.indexes.length > 0
 					? { supportIndexes: supportRegistration.indexes }
@@ -1981,13 +2617,21 @@ async function runProductionSession(
 		const plannedPerReplicate: Record<string, number> = Object.fromEntries(
 			admitted.map((source) => [source.sourceId, budget.rootsPerReplicate]),
 		);
+		/** Every root of a source that is traced in one go. */
+		const whole = (sourceId: string) =>
+			Array.from({ length: budget.replicates }, (_, replicateIndex) => ({
+				sourceId,
+				replicateIndex,
+				firstOrdinal: 0,
+				count: plannedPerReplicate[sourceId]!,
+			}));
 		if (!relightMode) {
 			const aperture = computeOpticalSceneAperture(scene);
 			const limits = { maxBounces: budget.maxBounces, rouletteStartBounce: 4 };
 			const rectEmitters = job.sources.lights.flatMap((l) =>
 				l.kind === 'rect' ? [l.emitter] : [],
 			);
-			const designEpoch = `g4-6a:${key}:${sourcesKey.length}:${hashKey(sourcesKey)}${job.designEpochTag ? `:${job.designEpochTag}` : ''}`;
+			const designEpoch = productionDesignEpoch;
 			const pilotNamespaceBase = encodeCanonicalTuple([
 				'g4-ws6-pilot-run/v1',
 				snapshotKey,
@@ -2044,14 +2688,23 @@ async function runProductionSession(
 				readonly domain: typeof domain;
 				readonly resolveSurfaceAddress: typeof resolveSurfaceAddress;
 			};
-			const activeSupport = (): Support => ({ mesh: activeMesh, domain, resolveSurfaceAddress });
+			const activeSupport = (): Support => ({
+				mesh: activeMesh,
+				domain,
+				resolveSurfaceAddress,
+			});
 			// Launch proposals bind to the base partition: later splits move receiver
 			// leaves, never caster boxes, so one guide serves the whole design attempt.
 			const baseMesh = built.mesh;
-			const analyticGuide = createProducerLaunchGuide({
+			const guideInput = {
 				scene,
 				admission: casterAdmission,
 				supportKey: baseMesh.partitionGeneration,
+			};
+			const analyticGuide = createProducerLaunchGuide(guideInput);
+			const daylightGuide = createProducerLaunchGuide({
+				...guideInput,
+				openingsWithin: aperture.bounds,
 			});
 			const requiredCasters = [
 				...new Set((analyticGuide?.boxes ?? []).map((box) => box.occurrencePath)),
@@ -2091,30 +2744,65 @@ async function runProductionSession(
 				...(job.sources.fog?.length ? { fog: job.sources.fog } : {}),
 				...(weather ? { weather } : {}),
 			};
+			// Frozen planar-word discovery for production continuation/direct solves (leaving
+			// `allocate` blind pilot targets untouched for matched-objective accuracy).
+			const g4Mode = resolveG4ExecutionMode();
+			const discoverOwnWords = () =>
+				g4Mode === 'resident-integrated' && spectralFirst && !air.fog?.length && !air.weather
+					? discoverPlanarWords(scene, admitted, apertures ? { apertures } : {})
+					: null;
+			planarDispatch = kind === 'allocate' ? null : discoverOwnWords();
+			const ownedPlanarWordsOf = (source: ForwardTransportContext['source']) => {
+				const list = planarDispatch?.bySource.get(source.sourceId);
+				if (!list || list.length === 0) return {};
+				return {
+					ownedPlanarWords: list.map((w) => ({
+						sheetPath: w.sheet ? w.sheet.path : null,
+						solidPath: w.solid.occurrencePath,
+					})),
+				};
+			};
+			const trackedCastersOf = (source: ForwardTransportContext['source']) =>
+				gatherSheets && isGatheredSource(source)
+					? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
+					: requiredCasters;
 			makeTransport = (
 				source: ForwardTransportContext['source'],
 				planInput: SamplingPlan,
 				launchGuide: LaunchGuide | undefined,
 				pathBudget?: PathBudget,
 				support: Support = activeSupport(),
-			): ForwardTransportContext => ({
-				scene,
-				domain: support.domain,
-				plan: planInput,
-				source,
-				aperture,
-				shading,
-				...(requiredCasters.length > 0 ? { casterOccurrencePaths: requiredCasters } : {}),
-				...(launchGuide ? { launchGuide } : {}),
-				...(pathBudget ? { pathBudget } : {}),
-				...air,
-				...gatheredSheetsOf(source),
-				coverageRevision: snapshot.coverage.revision,
-				expectedPartitionGeneration: support.mesh.partitionGeneration,
-				resolveSurfaceAddress: support.resolveSurfaceAddress,
-				spectral: lanes.forward,
-				limits,
-			});
+			): ForwardTransportContext => {
+				const trackedCasters = trackedCastersOf(source);
+				return {
+					scene,
+					domain: support.domain,
+					plan: planInput,
+					source,
+					aperture,
+					shading,
+					...(trackedCasters.length > 0 ? { casterOccurrencePaths: trackedCasters } : {}),
+					...(launchGuide ? { launchGuide } : {}),
+					...(pathBudget ? { pathBudget } : {}),
+					...air,
+					...gatheredSheetsOf(source),
+					...ownedPlanarWordsOf(source),
+					coverageRevision: snapshot.coverage.revision,
+					expectedPartitionGeneration: support.mesh.partitionGeneration,
+					resolveSurfaceAddress: support.resolveSurfaceAddress,
+					spectral: lanes.forward,
+					limits,
+				};
+			};
+			const shadingOfMaterials = () => {
+				const byId = new Map<string, SurfaceShading>();
+				for (const occurrence of scene.occurrences.values())
+					for (const material of occurrence.materials) {
+						const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
+						if (surface) byId.set(material!.id, surface);
+					}
+				return byId;
+			};
 			const recipeFor = (
 				source: ForwardTransportContext['source'],
 				launchGuide: LaunchGuide | undefined,
@@ -2131,6 +2819,7 @@ async function runProductionSession(
 					...(pathBudget ? { pathBudget } : {}),
 					...air,
 					...gatheredSheetsOf(source),
+					...ownedPlanarWordsOf(source),
 					spectral: lanes.forward,
 					limits,
 				});
@@ -2146,7 +2835,10 @@ async function runProductionSession(
 				readonly rootsPerReplicate: number;
 				readonly phase: string;
 				readonly support?: Support;
-			}): { readonly transport: ForwardTransportContext; readonly plan: SamplingPlan } => {
+			}): {
+				readonly transport: ForwardTransportContext;
+				readonly plan: SamplingPlan;
+			} => {
 				const support = pilot.support ?? activeSupport();
 				const pathBudget =
 					budget.pathBudgets && pilot.launchGuide
@@ -2162,7 +2854,10 @@ async function runProductionSession(
 					snapshotKey,
 					pilot.source,
 					recipe,
-					{ replicates: pilot.replicates, rootsPerReplicate: pilot.rootsPerReplicate },
+					{
+						replicates: pilot.replicates,
+						rootsPerReplicate: pilot.rootsPerReplicate,
+					},
 					`${designEpoch}:a${pilot.attempt}:${pilot.phase}`,
 					pilot.role,
 					pilot.launchGuide,
@@ -2189,7 +2884,10 @@ async function runProductionSession(
 				};
 			};
 			const productionGuide = (source: ForwardTransportContext['source']) =>
-				guideForSource(source, analyticGuide);
+				guideForSource(
+					source,
+					source.kind === 'distant' || source.kind === 'sky' ? daylightGuide : analyticGuide,
+				);
 
 			// Blind design: one pilot block per source chooses the partition and the
 			// root targets, then is dropped. Only this preflight changes topology before
@@ -2201,6 +2899,43 @@ async function runProductionSession(
 			const pathBudgets = new Map<string, PathBudget>();
 			/** Pilots were traced by whoever traces paths in seconds. */
 			let recorded = false;
+			const planarSetup = (dispatch: PlanarWordDispatchTable): PlanarSetup => ({
+				dispatch,
+				sources: admitted,
+				replicates: budget.replicates,
+				seed: hashWords128(`g4-planar/v1:${pathStream('planar')}`)[0],
+				unitScaleBySource: new Map(
+					admitted.map(({ sourceId }) => [
+						sourceId,
+						lanes.units.kind === 'relative'
+							? 1
+							: lanes.units.spectrumScale * lanes.units.powerConversion,
+					]),
+				),
+				draws:
+					kind === 'direct'
+						? { distantSmooth: 1, distantRough: 4, sky: 4 }
+						: { distantSmooth: 4, distantRough: 16, sky: 16 },
+				directions: uTransport,
+			});
+			const beginPlanar = async (setup: PlanarSetup, clock: SliceClock, stop: () => boolean) => {
+				const receivers = await runCooperativeSteps(
+					packPlanarReceiversSteps(activeMesh, activePatchBindings, activeLeafPatchKeys),
+					clock,
+					stop,
+				);
+				return (
+					receivers &&
+					startPlanarBlocks({
+						scene,
+						setup,
+						receivers: receivers.value,
+						help: observers.planarHelp,
+						capacity: sharedCapacity ?? undefined,
+						clock,
+					})
+				);
+			};
 			if (kind === 'allocate') {
 				const baseSupport = activeSupport();
 				const baseReceiverAccountedBytes = built.accountedBytes;
@@ -2227,7 +2962,9 @@ async function runProductionSession(
 							guideReservationBytes +
 							chargedObservations * PILOT_OBSERVATION_BYTES,
 					};
-					return timelineLease.trueUp(bytes, { phaseTable: [{ name: 'forward', bytes }] });
+					return timelineLease.trueUp(bytes, {
+						phaseTable: [{ name: 'forward', bytes }],
+					});
 				};
 				let designRefused = false;
 				const observe = (added: number): void => {
@@ -2256,68 +2993,215 @@ async function runProductionSession(
 						(cell) => [cell.cellId, Math.max(1e-12, cell.coveredAreaM2)] as const,
 					),
 				);
-				const streams: Ws6PilotStream[] = [];
 				const allocationSources: Ws6ValidationAllocationSource[] = [];
 				let pilotPerReplicate = 0;
 				const previousAims = observers.aims ?? designs?.aims();
-				for (const source of admitted) {
-					const pilot = await runWs6DesignPilot({
+				let opaqueBlockerCache:
+					| readonly import('./caster-visibility').OpaqueBlockerTri[]
+					| undefined;
+				if (admitted.some((s) => s.kind === 'distant')) {
+					const builtCache = await runCooperativeSteps(
+						buildOpaqueBlockerCacheSteps(scene),
+						sliceClock,
+						designStopped,
+					);
+					if (!builtCache) return failOpen(stoppedOutcome());
+					opaqueBlockerCache = builtCache.value;
+				}
+				/** Opening a wave twice would count its pilots twice. */
+				const waves = new Map<string, ForwardTransportContext>();
+				const openWave = (
+					source: ForwardTransportContext['source'],
+					wave: number,
+					rootsPerReplicate: number,
+				) => {
+					const name = `${wave}:${source.sourceId}`;
+					const transport =
+						waves.get(name) ??
+						openPilot({
+							source,
+							launchGuide: productionGuide(source),
+							role: 'validation',
+							attempt: 0,
+							wave,
+							replicates: WS6_REPLICATE_COUNT,
+							rootsPerReplicate,
+							phase: `design-${wave}`,
+						}).transport;
+					waves.set(name, transport);
+					return transport;
+				};
+				const { paths } = observers;
+				const early = paths && createEarlyPilots({ scene, paths, openWave });
+				endEarlyPilots = early?.end;
+				/** The casters that the pilots of a light must show, and those that it does not reach straight. */
+				const occlusions = new Map<
+					string,
+					{
+						readonly directOccluded: ReadonlySet<string>;
+						readonly requiredCasters: readonly string[];
+					}
+				>();
+				const occlusionOf = async (source: ForwardTransportContext['source']) => {
+					const known = occlusions.get(source.sourceId);
+					if (known) return known;
+					const ungatheredCasters = trackedCastersOf(source);
+					const occlusionStep = await runCooperativeSteps(
+						certifiedDistantOcclusionSteps(scene, source, ungatheredCasters, {
+							...(opaqueBlockerCache ? { cachedOpaqueTris: opaqueBlockerCache } : {}),
+							shading,
+						}),
+						sliceClock,
+						designStopped,
+					);
+					if (!occlusionStep) return null;
+					const { directOccluded, unreachable } = occlusionStep.value;
+					// Only exclude casters proven unreachable across ALL transport histories (no lit
+					// reflective/transmissive/specular redirectors); direct occlusion alone only
+					// deprioritizes direct-aimed proposals while preserving >0 MIS and full screening.
+					const requiredCasters =
+						unreachable.size > 0
+							? ungatheredCasters.filter((path) => !unreachable.has(path))
+							: ungatheredCasters;
+					const found = { directOccluded, requiredCasters };
+					occlusions.set(source.sourceId, found);
+					return found;
+				};
+				const pilotOnCpu = async (place: number) => {
+					const source = admitted[place]!;
+					const occlusion = await occlusionOf(source);
+					if (!occlusion) return null;
+					const { requiredCasters } = occlusion;
+					return runWs6DesignPilot({
 						sourceId: source.sourceId,
-						// Photons leave the light of these sheets to the receivers: more pilots find none of it.
-						requiredCasters:
-							gatherSheets && isGatheredSource(source)
-								? requiredCasters.filter((path) => !gatheredSheetPaths.includes(path))
-								: requiredCasters,
+						// Photons leave gathered sheets to the receivers and omit certified-occluded distant casters.
+						requiredCasters,
 						guideBoxes: productionGuide(source)?.boxes.length ?? 0,
-						recorder: observers.paths
+						pilotRepair:
+							resolveG4ExecutionMode() === 'incumbent' ? null : (observers.pilotRepair ?? null),
+						validLeafIds: new Set(areaByLeaf.keys()),
+						recorder: early
 							? (transport, most) => {
-									const tracing = observers.paths!.record({ scene, transport, most });
+									const tracing = early.record(source, transport, most);
+									const next = admitted[place + 1];
 									return {
 										...tracing,
 										async records(range) {
 											const records = await tracing.records(range);
 											if (records) recorded = true;
+											// The GPU traces the next light while this one is read.
+											if (records && next) early.start(next);
 											return records;
 										},
 									};
 								}
 							: null,
 						openWave: (wave, rootsPerReplicate) =>
-							openPilot({
-								source,
-								launchGuide: productionGuide(source),
-								role: 'validation',
-								attempt: 0,
-								wave,
-								replicates: WS6_REPLICATE_COUNT,
-								rootsPerReplicate,
-								phase: `design-${wave}`,
-							}).transport,
+							early?.opened(source, wave) ?? openWave(source, wave, rootsPerReplicate),
 						onObservations: observe,
 						cellAreaM2: (cellId) => areaByLeaf.get(cellId)!,
 						clock: sliceClock,
 						shouldStop: designStopped,
 					});
+				};
+				// The GPU traces the pilots and adds them up. What it cannot do here is done from scratch by
+				// the CPU, from the same roots: what was decided until then stays.
+				let sums: PilotSession | null = null;
+				if (
+					paths?.pilots &&
+					resolveG4ExecutionMode() !== 'incumbent' &&
+					spectralFirst &&
+					admitted.length > 0
+				) {
+					const contexts = admitted.map((source) =>
+						openWave(source, 0, WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT),
+					);
+					if (contexts.every((context) => context.pathBudget && context.launchGuide)) {
+						sums = paths.pilots(
+							{
+								scene,
+								contexts,
+								mesh: activeMesh,
+								bindings: activePatchBindings,
+								leafPatchKeys: activeLeafPatchKeys,
+								shadingByMaterialId: shadingOfMaterials(),
+							},
+							WS6_REPLICATE_COUNT,
+						);
+						endPilotSums = sums.end;
+					}
+				}
+				const giveUpSums = () => {
+					sums?.end();
+					sums = null;
+					labels.add('ws6-pilots-on-cpu');
+				};
+				let verdicts: ReadonlyMap<string, PilotVerdict> | null = null;
+				if (sums) {
+					const asked = [];
+					for (const source of admitted) {
+						const occlusion = await occlusionOf(source);
+						if (!occlusion) return failOpen(stoppedOutcome());
+						asked.push({
+							requiredCasters: occlusion.requiredCasters,
+							openWave: (wave: number) =>
+								openWave(source, wave, WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT),
+						});
+					}
+					sliceClock.endUnit();
+					verdicts = await runResidentPilots({
+						session: sums,
+						sources: asked,
+						clock: sliceClock,
+						shouldStop: designStopped,
+					});
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (verdicts) recorded = true;
+					else giveUpSums();
+				}
+				/** What the CPU's pilots left, where the GPU did not add them up. */
+				let streams: Ws6PilotStream[] | null = null;
+				const streamsOnCpu = async (): Promise<Ws6PilotStream[] | null> => {
+					if (streams) return streams;
+					const own: Ws6PilotStream[] = [];
+					for (const place of admitted.keys()) {
+						const pilot = await pilotOnCpu(place);
+						if (!pilot) return null;
+						own.push(pilot.stream);
+					}
+					streams = own;
+					return own;
+				};
+				const ownStreams: Ws6PilotStream[] = [];
+				for (const [place, source] of admitted.entries()) {
+					let pilot: PilotVerdict | null = verdicts?.get(source.sourceId) ?? null;
+					if (!pilot) {
+						const traced = await pilotOnCpu(place);
+						if (traced) ownStreams.push(traced.stream);
+						pilot = traced;
+					}
 					if (!pilot) return failOpen(stoppedOutcome());
 					if (!pilot.evidenceSatisfied) labels.add('ws6-discovery-low-evidence');
 					pilotPerReplicate = Math.max(pilotPerReplicate, pilot.rootsPerReplicate);
-					for (const observation of [...pilot.stream.a, ...pilot.stream.b]) {
-						const chartKey = chartByLeaf.get(observation.cellId);
-						if (chartKey !== undefined) litChartKeys.add(chartKey);
-					}
-					streams.push(pilot.stream);
+					const { directOccluded } = occlusions.get(source.sourceId)!;
 					const before = previousAims?.[source.sourceId];
+					const guidePaths = productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [];
+					const sparseSet = new Set(pilot.sparseCasters);
 					const chosen =
 						pilot.aims &&
 						choosePathBudget({
 							stream: pathStream('production'),
 							...pilot.aims,
-							before:
-								before &&
-								budgetOfAims(
-									before,
-									productionGuide(source)?.boxes.map((box) => box.occurrencePath) ?? [],
-								),
+							...(directOccluded.size > 0
+								? {
+										deprioritized: guidePaths.map((path) => directOccluded.has(path)),
+									}
+								: {}),
+							...(sparseSet.size > 0
+								? { sparse: guidePaths.map((path) => sparseSet.has(path)) }
+								: {}),
+							before: before && budgetOfAims(before, guidePaths),
 						});
 					if (chosen) pathBudgets.set(source.sourceId, chosen.budget);
 					allocationSources.push({
@@ -2326,14 +3210,112 @@ async function runProductionSession(
 						...(chosen ? { noiseRatio: chosen.noiseRatio } : {}),
 					});
 				}
+				if (!verdicts) streams = ownStreams;
+				let pilotCells: Awaited<ReturnType<PilotSession['cells']>> = null;
+				if (sums) {
+					sliceClock.endUnit();
+					pilotCells = await sums.cells(WS6_ADAPTIVE_FLOOR_M);
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (!pilotCells) giveUpSums();
+				}
+				if (!pilotCells && !(await streamsOnCpu())) return failOpen(stoppedOutcome());
+				if (pilotCells) {
+					const { leafIds, light } = pilotCells;
+					for (const [i, value] of light.entries())
+						if (value > 0) litChartKeys.add(chartByLeaf.get(leafIds[i % leafIds.length]!)!);
+				} else
+					for (const { a, b } of streams!)
+						for (const { cellId } of [...a, ...b]) {
+							const chartKey = chartByLeaf.get(cellId);
+							if (chartKey !== undefined) litChartKeys.add(chartKey);
+						}
 				sliceClock.beginUnit('ws6-partition-select');
+				let pageSplitCellIds: string[] | undefined;
+				if (resolveG4ExecutionMode() !== 'incumbent') {
+					const basePageDir = buildResidentPageDirectory(activeMesh);
+					const pilotRepLeafSums = new Float64Array(WS6_REPLICATE_COUNT * basePageDir.leafCount);
+					if (pilotCells) {
+						const { leafIds, light } = pilotCells;
+						const at = leafIds.map((id) => basePageDir.leafIndexById.get(id));
+						for (const [i, value] of light.entries()) {
+							const li = at[i % leafIds.length];
+							if (li !== undefined)
+								pilotRepLeafSums[Math.floor(i / leafIds.length) * basePageDir.leafCount + li] =
+									value;
+						}
+					}
+					for (const stream of pilotCells ? [] : streams!) {
+						for (const obs of [...stream.a, ...stream.b]) {
+							const li = basePageDir.leafIndexById.get(obs.cellId);
+							if (li === undefined) continue;
+							const firstColon = obs.rootId.indexOf(':');
+							const secondColon = obs.rootId.indexOf(':', firstColon + 1);
+							const rep =
+								firstColon >= 0 && secondColon > firstColon
+									? Number(obs.rootId.slice(firstColon + 1, secondColon))
+									: 0;
+							if (rep >= 0 && rep < WS6_REPLICATE_COUNT) {
+								pilotRepLeafSums[rep * basePageDir.leafCount + li]! += obs.weight;
+							}
+						}
+					}
+					const pageDecisions = evaluateAdaptivePageSplits({
+						directory: basePageDir,
+						pilotReplicateLeafSums: pilotRepLeafSums,
+						replicates: WS6_REPLICATE_COUNT,
+						minDepth: 3,
+						maxDepth: 5,
+						contrastFloor: 1e-3,
+					});
+					// Rank pages with statistically significant positive pilot contrast above noise
+					// and cap targeted boundary splits so total leaves stay compact and well-conditioned.
+					const rankedPages = pageDecisions
+						.filter((d) => {
+							const page = basePageDir.pages[d.pageId]!;
+							const noiseFloor = (4 * d.pooledSe * d.pooledSe) / Math.max(1e-6, page.coveredAreaM2);
+							return d.contrast > Math.max(1e-3, noiseFloor);
+						})
+						.sort((a, b) => b.contrast - a.contrast);
+					const seeds: string[] = [];
+					const maxExtraSplits = Math.max(
+						0,
+						Math.min(128, Math.floor((budget.maxLeaves - activeMesh.leafCount) / 8)),
+					);
+					for (const d of rankedPages) {
+						if (seeds.length >= maxExtraSplits) break;
+						const page = basePageDir.pages[d.pageId]!;
+						// Pick the highest-energy pilot leaves in this high-contrast page.
+						const pageCandidates: { readonly leafId: string; readonly sum: number }[] = [];
+						for (let k = page.leafStart; k < page.leafEnd; k++) {
+							const li = basePageDir.pageLeaves[k]!;
+							if (basePageDir.leafDepth[li]! >= d.targetDepth) continue;
+							let leafSum = 0;
+							for (let r = 0; r < WS6_REPLICATE_COUNT; r++) {
+								leafSum += pilotRepLeafSums[r * basePageDir.leafCount + li]!;
+							}
+							if (leafSum > 0)
+								pageCandidates.push({ leafId: basePageDir.leafIds[li]!, sum: leafSum });
+						}
+						pageCandidates.sort((a, b) => b.sum - a.sum);
+						for (const cand of pageCandidates.slice(0, 8)) {
+							if (seeds.length >= maxExtraSplits) break;
+							seeds.push(cand.leafId);
+						}
+					}
+					if (seeds.length > 0) {
+						pageSplitCellIds = seeds;
+						labels.add(`resident-page-splits:${seeds.length}`);
+					}
+				}
 				const selectionRun = await runWs6MeshSteps(
 					ws6AdaptivePartitionSteps({
 						mesh: activeMesh,
-						streams,
+						...(pilotCells ? { moments: pilotCells.moments } : { streams: streams! }),
 						productionRoots: budget.replicates * budget.rootsPerReplicate,
 						maxLiveCells: budget.maxLeaves,
 						...(adaptiveFreeBytes !== null ? { maxBytes: adaptiveFreeBytes } : {}),
+						...(pageSplitCellIds ? { extraSplitCellIds: pageSplitCellIds } : {}),
 					}),
 					sliceClock,
 					designStopped,
@@ -2346,6 +3328,14 @@ async function runProductionSession(
 				await pause();
 				if (selection.refined) {
 					activeMesh = selection.mesh;
+					observers.onPartition?.(
+						partitionOf(
+							baseCells,
+							selection.splitRounds,
+							activeMesh.partitionGeneration,
+							budget.cellSizeM,
+						),
+					);
 					if (!(await prepareSupport(activeMesh, designStopped))) return failOpen(stoppedOutcome());
 					const refinedDomain = await buildDomainResolverFor(activeMesh, designStopped);
 					if (!refinedDomain) return failOpen(stoppedOutcome());
@@ -2359,39 +3349,163 @@ async function runProductionSession(
 						return failOpen(stoppedOutcome());
 					}
 				}
+				// The cells are settled, and with them the beams that fall on them.
+				const words = observers.planarAhead && observers.planarHelp ? discoverOwnWords() : null;
+				if (words?.entries.length) {
+					const setup = planarSetup(words);
+					const drawing = await beginPlanar(setup, sliceClock, designStopped);
+					if (!drawing) return failOpen(stoppedOutcome());
+					observers.planarAhead!.begin(
+						planarRunKey(epoch, activeMesh.partitionGeneration, setup),
+						drawing,
+					);
+				}
+				// So is the first look: every plan begins with the same roots of each light, whatever it
+				// allocates after them. The GPU has nothing else to do while the plan is counted out.
+				if (
+					observers.beginLook &&
+					observers.paths &&
+					resolveG4ExecutionMode() !== 'incumbent' &&
+					admitted.length > 0
+				) {
+					const look = createWs6ProductionPlan({
+						sources: admitted.map((source) => {
+							const chosen = pathBudgets.get(source.sourceId);
+							const boxes = productionGuide(source)?.boxes;
+							return {
+								sourceId: source.sourceId,
+								targetRoots: WS6_BASE_ROOTS,
+								exponent: 0,
+								...(chosen && boxes
+									? {
+											aims: plannedAims(
+												chosen,
+												boxes.map((box) => box.occurrencePath),
+											),
+										}
+									: {}),
+							};
+						}),
+						replicateCount: WS6_REPLICATE_COUNT,
+						oneLook: true,
+						...(selection.refined
+							? {
+									partitionRefinement: partitionOf(
+										baseCells,
+										selection.splitRounds,
+										activeMesh.partitionGeneration,
+										budget.cellSizeM,
+									),
+								}
+							: {}),
+					});
+					if (look.ok) {
+						if (selection.refined) designs?.fitted(activeMesh);
+						observers.beginLook(look.plan);
+					}
+				}
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
-				const pilotStreams: Ws6PilotStream[] = [];
-				for (const stream of streams) {
-					const moved = selection.refined
-						? await runCooperativeSteps(
-								relocateWs6PilotStreamSteps(stream, activeMesh),
-								sliceClock,
-								designStopped,
-							)
-						: { value: stream };
-					if (!moved) return failOpen(stoppedOutcome());
-					pilotStreams.push(moved.value);
-				}
-				await pause();
-				const footprintRun = await runCooperativeSteps(
-					fixedWs6DisplayFootprintSteps(activeMesh, WS6_DISPLAY_FOOTPRINT_M),
-					sliceClock,
-					designStopped,
+				const activePlanningDir = buildResidentPageDirectory(activeMesh);
+				const prevPlanning = designs?.planning() ?? null;
+				const fpInc = incrementalDisplayFootprints(
+					activePlanningDir,
+					WS6_DISPLAY_FOOTPRINT_M,
+					prevPlanning,
 				);
-				if (!footprintRun) return failOpen(stoppedOutcome());
-				const displayFootprints = footprintRun.value;
+				const displayFootprints = fpInc.footprints;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
-				const varianceRun = await runWs6MeshSteps(
-					ws6ValidationRegionVarianceSteps({
+				const votesKeyNow = JSON.stringify(selection.splitRegions ?? []);
+				const regionRun = await runWs6MeshSteps(
+					ws6ValidationRegionsSteps({
 						mesh: activeMesh,
-						streams: pilotStreams,
 						votes: selection.splitRegions,
 						leafPatchKeys: activeLeafPatchKeys,
 						displayFootprints,
+						directory: activePlanningDir,
+						previous:
+							prevPlanning?.validationRegions && prevPlanning.votesKey !== undefined
+								? {
+										directory: prevPlanning.directory,
+										votesKey: prevPlanning.votesKey,
+										leafPatchKeys: prevPlanning.leafPatchKeys,
+										regions: prevPlanning.validationRegions,
+									}
+								: null,
 					}),
+					sliceClock,
+					designStopped,
+				);
+				if (!regionRun) return failOpen(stoppedOutcome());
+				const regions = regionRun.value;
+				let dirtyObjectives: ReadonlySet<string> | null = null;
+				if (designs) {
+					const incidence = incrementalObjectiveIncidence(regions, activePlanningDir, prevPlanning);
+					dirtyObjectives = incidence.dirtyObjectives;
+					designs.keepPlanning({
+						directory: activePlanningDir,
+						edgeM: WS6_DISPLAY_FOOTPRINT_M,
+						footprintsByChart: fpInc.footprintsByChart,
+						chartRevision: fpInc.chartRevision,
+						leafToRegions: incidence.leafToRegions,
+						regionToLeaves: incidence.regionToLeaves,
+						validationRegions: regions,
+						votesKey: votesKeyNow,
+						leafPatchKeys: activeLeafPatchKeys,
+						regionSummariesById: null,
+						regionSummarySignature: null,
+						topologies: prevPlanning?.topologies ?? null,
+						sealedKey: prevPlanning?.sealedKey ?? null,
+						sealedPlan: prevPlanning?.sealedPlan ?? null,
+						bytes: 0,
+					});
+				}
+				let spread: Awaited<ReturnType<PilotSession['spread']>> = null;
+				if (sums) {
+					sliceClock.endUnit();
+					spread = await sums.spread(regions, activeMesh);
+					sliceClock.beginUnit('ws6-validation-variance');
+					if (designStopped()) return failOpen(stoppedOutcome());
+					if (!spread) giveUpSums();
+				}
+				if (!spread) {
+					if (!(await streamsOnCpu())) return failOpen(stoppedOutcome());
+					const moved: Ws6PilotStream[] = [];
+					for (const stream of streams!) {
+						const own = selection.refined
+							? await runCooperativeSteps(
+									relocateWs6PilotStreamSteps(stream, activeMesh),
+									sliceClock,
+									designStopped,
+								)
+							: { value: stream };
+						if (!own) return failOpen(stoppedOutcome());
+						moved.push(own.value);
+					}
+					const spreadRun = await runWs6MeshSteps(
+						ws6PilotSpreadSteps(regions, moved),
+						sliceClock,
+						designStopped,
+					);
+					if (!spreadRun) return failOpen(stoppedOutcome());
+					spread = spreadRun.value;
+				}
+				const varianceRun = await runWs6MeshSteps(
+					ws6RegionSummariesSteps(
+						regions,
+						spread,
+						dirtyObjectives &&
+							prevPlanning?.regionSummariesById &&
+							prevPlanning.regionSummarySignature
+							? {
+									summariesByRegionId: prevPlanning.regionSummariesById,
+									dirtyObjectives,
+									signature: prevPlanning.regionSummarySignature,
+								}
+							: null,
+					),
 					sliceClock,
 					designStopped,
 				);
@@ -2400,6 +3514,16 @@ async function runProductionSession(
 				const variance = varianceRun.value;
 				if (!variance.ok)
 					return failOpen(refuse('withheld', 'ws6-allocation-refused', variance.message));
+				if (designs) {
+					const curPlanning = designs.planning();
+					if (curPlanning && curPlanning.directory === activePlanningDir) {
+						designs.keepPlanning({
+							...curPlanning,
+							regionSummariesById: new Map(variance.regions.map((r) => [r.regionId, r] as const)),
+							regionSummarySignature: ws6RegionSummarySignature(spread.channelCount, spread.spread),
+						});
+					}
+				}
 				await pause();
 				sliceClock.beginUnit('ws6-allocation');
 				const allocationRun = await runCooperativeSteps(
@@ -2419,14 +3543,15 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!allocationRun) return failOpen(stoppedOutcome());
 				const allocation = allocationRun.value;
+				sums?.end();
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
-					adaptiveRefinement = {
-						baseCellSizeM: baseCells?.sizeM ?? budget.cellSizeM,
-						...(baseCells?.coarser.length ? { coarserAreas: baseCells.coarser } : {}),
-						splitRounds: selection.splitRounds,
-						partitionGeneration: activeMesh.partitionGeneration,
-					};
+					adaptiveRefinement = partitionOf(
+						baseCells,
+						selection.splitRounds,
+						activeMesh.partitionGeneration,
+						budget.cellSizeM,
+					);
 					geometryKey = encodeCanonicalTuple([
 						'g4-ws6-adaptive-geometry/v1',
 						baseGeometryKey,
@@ -2441,6 +3566,11 @@ async function runProductionSession(
 			for (const source of admitted) {
 				if (!(await sliceClock.checkpoint(halted))) return failOpen(cancelled());
 				const launchGuide = productionGuide(source);
+				if (kind === 'direct' && budget.pathBudgets && launchGuide) {
+					const cycle = budget.rootsPerReplicate;
+					const even = evenPathBudget(pathStream('direct'), cycle, launchGuide.boxes.length);
+					if (even && validPathBudget(even)) pathBudgets.set(source.sourceId, even);
+				}
 				const aims = plan?.sources.find((entry) => entry.sourceId === source.sourceId)?.aims;
 				if (aims) {
 					const planned = budgetOfAims(
@@ -2530,7 +3660,7 @@ async function runProductionSession(
 							`budget admits ${budgetCap} roots per source; canonical base requires ${WS6_BASE_ROOTS}`,
 						),
 					);
-				const budgetExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
+				const baseExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
 				const planned = allocated.sources.map((source) => {
 					const desiredRoots = Math.max(
 						source.targetRoots,
@@ -2538,7 +3668,7 @@ async function runProductionSession(
 					);
 					const exponent = Math.min(
 						Math.round(Math.log2(desiredRoots / WS6_BASE_ROOTS)),
-						budgetExponent,
+						baseExponent,
 					);
 					return {
 						source,
@@ -2569,27 +3699,30 @@ async function runProductionSession(
 				].sort();
 				await pause();
 				if (halted()) return failOpen(cancelled());
-				const sealing = ws6ProductionPlanSteps({
-					sources: planned.map((entry) => ({
-						...aimsOf(entry.source.sourceId),
-						sourceId: entry.source.sourceId,
-						targetRoots: entry.targetRoots,
-						exponent: entry.exponent,
-						sparse: entry.sparse,
-						unresolvedFlags: entry.source.unresolvedFlags,
-						planReasons: [
-							...entry.source.planReasons,
-							...(entry.targetRoots < entry.desiredRoots
-								? [`predicted-target-shortfall:${entry.source.sourceId}`]
-								: []),
-						],
-					})),
-					replicateCount: WS6_REPLICATE_COUNT,
-					// Its paths then take less time than the light they would show on the way.
-					oneLook: recorded,
+				const planSources = planned.map((entry) => ({
+					...aimsOf(entry.source.sourceId),
+					sourceId: entry.source.sourceId,
+					targetRoots: entry.targetRoots,
+					capRoots: budgetCap,
+					exponent: entry.exponent,
+					sparse: entry.sparse,
+					unresolvedFlags: entry.source.unresolvedFlags,
+					planReasons: [
+						...entry.source.planReasons,
+						...(entry.targetRoots < entry.desiredRoots
+							? [ws6ShortfallReason(entry.source.sourceId)]
+							: []),
+					],
+				}));
+				const planFlags = {
+					...(resolveG4ExecutionMode() === 'incumbent'
+						? recorded
+							? { oneLook: true }
+							: {}
+						: recorded || observers.paths
+							? { twoLooks: true }
+							: {}),
 					unresolvedFlags,
-					// The continuation runs in its own session, so design deficits travel
-					// with the plan rather than with this session's labels.
 					planReasons: DESIGN_DEFICITS.flatMap(([label, reason]) =>
 						labels.has(label) ? [reason] : [],
 					),
@@ -2597,13 +3730,64 @@ async function runProductionSession(
 						? { terminalTargets: design!.allocation.terminalTargets }
 						: {}),
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
+				};
+				const sealedKey = JSON.stringify({
+					replicateCount: WS6_REPLICATE_COUNT,
+					sources: planSources,
+					flags: planFlags,
 				});
-				const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
-				if (!sealed) return failOpen(cancelled());
-				const created = sealed.value;
-				if (!created.ok)
-					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
-				const allocatedPlan = created.plan;
+				const prevPlanningSeal = designs?.planning() ?? null;
+				let allocatedPlan =
+					prevPlanningSeal?.sealedKey === sealedKey ? prevPlanningSeal.sealedPlan : null;
+				if (allocatedPlan) {
+					const intact = await verifyPlan(allocatedPlan);
+					if (!intact) return failOpen(cancelled());
+					// The solve would refuse it, now and each time that it was found here again.
+					allocatedPlan = intact.ok ? intact.plan : null;
+				}
+				if (!allocatedPlan) {
+					const sealing = ws6ProductionPlanSteps({
+						sources: planSources,
+						replicateCount: WS6_REPLICATE_COUNT,
+						...planFlags,
+					});
+					const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
+					if (!sealed) return failOpen(cancelled());
+					const created = sealed.value;
+					if (!created.ok)
+						return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
+					allocatedPlan = created.plan;
+				}
+				if (designs) {
+					const dirNow = buildResidentPageDirectory(activeMesh);
+					if (prevPlanningSeal && prevPlanningSeal.directory === dirNow) {
+						designs.keepPlanning({
+							...prevPlanningSeal,
+							sealedKey,
+							sealedPlan: withOwnTargets(allocatedPlan),
+						});
+					} else {
+						const fpNow = incrementalDisplayFootprints(
+							dirNow,
+							WS6_DISPLAY_FOOTPRINT_M,
+							prevPlanningSeal,
+						);
+						const emptyIncidence = buildObjectiveIncidence([]);
+						designs.keepPlanning({
+							directory: dirNow,
+							edgeM: WS6_DISPLAY_FOOTPRINT_M,
+							footprintsByChart: fpNow.footprintsByChart,
+							chartRevision: fpNow.chartRevision,
+							leafToRegions: emptyIncidence.leafToRegions,
+							regionToLeaves: emptyIncidence.regionToLeaves,
+							validationRegions: null,
+							topologies: prevPlanningSeal?.topologies ?? null,
+							sealedKey,
+							sealedPlan: withOwnTargets(allocatedPlan),
+							bytes: 0,
+						});
+					}
+				}
 				// Sending the plan to the page is work of its own.
 				await pause();
 				if (halted()) return failOpen(cancelled());
@@ -2627,7 +3811,11 @@ async function runProductionSession(
 					sources: sourceReports,
 					unresolvedFlags,
 					budgetCapped: cappedAny,
-					receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
+					receiver: {
+						leaves: activeMesh.leafCount,
+						bytes: receiverAccountedBytes,
+					},
+					...(design!.allocation.fieldPilot ? { fieldPilot: design!.allocation.fieldPilot } : {}),
 				};
 				const estimationBySource = new Map(
 					admitted.map((source) => [
@@ -2640,7 +3828,12 @@ async function runProductionSession(
 					return failOpen(refuse('withheld', 'ws6-pilot-independence', pilotBoundaryFailure));
 				labels.add('ws6-allocation');
 				if (cappedAny) labels.add('ws6-allocation-capped');
-				allocationReport = { ...allocationReport, sliceTelemetry: sliceTelemetry() };
+				allocationReport = {
+					...allocationReport,
+					sliceTelemetry: sliceTelemetry(),
+				};
+				// The solve that follows here goes on with these cells and their support.
+				if (adaptiveRefinement) designs?.fitted(activeMesh);
 				release();
 				return {
 					ok: true,
@@ -2651,53 +3844,52 @@ async function runProductionSession(
 					labels: Object.freeze([...labels].sort()),
 				};
 			} else {
-				const frozenPlan = plan!;
-				const supplied = job.ws6Allocation;
-				const trusted = trustedWs6AllocationReport(supplied, frozenPlan);
-				if (trusted) {
-					allocationReport = trusted;
-					labels.add('ws6-allocation');
-					if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
-				} else {
-					if (supplied) labels.add('ws6-allocation-untrusted');
-					const allocationSources: CausticAllocationSourceReport[] = frozenPlan.sources.map(
-						(ps) => ({
-							sourceId: ps.sourceId,
-							allocatedRoots: ps.targetRoots,
-							actualRootsPerReplicate: ps.targetPerReplicate,
-							budgetCapped: false,
-							sparse: ps.sparse,
-							unresolvedFlags: ps.unresolvedFlags,
-						}),
-					);
-					allocationReport = {
-						status: 'allocated',
-						reason: 'frozen-production-plan',
-						planKey: frozenPlan.planKey,
-						pilotReplicates: 0,
-						pilotRootsPerReplicate: 0,
-						sources: allocationSources.sort((a, b) =>
-							a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0,
-						),
-						unresolvedFlags: [...frozenPlan.unresolvedFlags],
-						budgetCapped: false,
-						receiver: { leaves: activeMesh.leafCount, bytes: receiverAccountedBytes },
-					};
-					labels.add('ws6-allocation-frozen');
-				}
-				if (trusted && designs) {
-					const designed = causticDesignKey(scene, job);
-					if (!designs.find(designed))
-						designs.keep({
-							key: designed,
-							plan: frozenPlan,
-							allocation: trusted,
-							cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
-						});
-				}
-				labels.add('ws6-milestone-continuation');
-				for (const planSource of frozenPlan.sources)
-					plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
+				reportPlan = () => {
+					const frozenPlan = plan!;
+					const supplied = job.ws6Allocation;
+					const trusted = trustedWs6AllocationReport(supplied, frozenPlan);
+					if (trusted) {
+						allocationReport = trusted;
+						labels.add('ws6-allocation');
+						if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
+					} else {
+						if (supplied) labels.add('ws6-allocation-untrusted');
+						// Kept light that is gone is traced again: the pilots of its design still speak for it.
+						const pilot =
+							supplied?.reason === 'relight-reused' && supplied.planKey === frozenPlan.planKey
+								? supplied.fieldPilot
+								: undefined;
+						allocationReport = {
+							...ws6PlanAllocation(frozenPlan, 'frozen-production-plan', {
+								leaves: activeMesh.leafCount,
+								bytes: receiverAccountedBytes,
+							}),
+							...(validWs6FieldPilot(
+								pilot,
+								frozenPlan.sources.map(({ sourceId }) => sourceId),
+							)
+								? { fieldPilot: pilot }
+								: {}),
+						};
+						labels.add('ws6-allocation-frozen');
+						if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
+					}
+					if (trusted && designs) {
+						const designed = causticDesignKey(scene, job);
+						if (!designs.find(designed))
+							designs.keep({
+								key: designed,
+								// What is kept for others is not what the steps of this session read.
+								plan: withOwnTargets(frozenPlan),
+								allocation: trusted,
+								cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
+							});
+					}
+					labels.add('ws6-milestone-continuation');
+					for (const planSource of frozenPlan.sources)
+						plannedPerReplicate[planSource.sourceId] = planSource.targetPerReplicate;
+				};
+				if (!settled) reportPlan();
 			}
 			const replicateCount = kind === 'continuation' ? plan!.replicateCount : budget.replicates;
 			contexts = [];
@@ -2708,7 +3900,10 @@ async function runProductionSession(
 					snapshotKey,
 					source,
 					recipe,
-					{ replicates: replicateCount, rootsPerReplicate: plannedPerReplicate[source.sourceId]! },
+					{
+						replicates: replicateCount,
+						rootsPerReplicate: plannedPerReplicate[source.sourceId]!,
+					},
 					designEpoch,
 					launchGuide,
 				);
@@ -2751,22 +3946,53 @@ async function runProductionSession(
 				plannedOf: (sourceId) => plannedPerReplicate[sourceId]!,
 			});
 			if ('tracesOnly' in input && input.tracesOnly) return { ok: true, tracer };
-			const whole = (sourceId: string) =>
-				Array.from({ length: budget.replicates }, (_, replicateIndex) => ({
-					sourceId,
-					replicateIndex,
-					firstOrdinal: 0,
-					count: plannedPerReplicate[sourceId]!,
-				}));
-			forwardBlocks ??= openBlocks(contexts.flatMap((context) => whole(context.source.sourceId)));
-			forwardTracer = tracer;
-			help?.trace(tracer, [...transports.values()]);
-			const shadingByMaterialId = new Map<string, SurfaceShading>();
-			for (const occurrence of scene.occurrences.values())
-				for (const material of occurrence.materials) {
-					const surface = material?.drawableId ? shading.get(material.drawableId) : undefined;
-					if (surface) shadingByMaterialId.set(material!.id, surface);
+			const shadingByMaterialId = shadingOfMaterials();
+			const g4ModeForResident = resolveG4ExecutionMode();
+			if (g4ModeForResident !== 'incumbent' && !relightMode && spectralFirst) {
+				help ??= beginHelp(null);
+				const candidateSession =
+					help?.residentPhotons?.({
+						contexts: [...transports.values()],
+						mesh: activeMesh,
+						bindings: activePatchBindings,
+						leafPatchKeys: activeLeafPatchKeys,
+						shadingByMaterialId,
+						replicates: budget.replicates,
+					}) ?? null;
+				if (candidateSession) {
+					const tResReady0 = performance.now();
+					sliceClock.endUnit();
+					const ready = await candidateSession.ready;
+					sliceClock.beginUnit(SESSION_PHASE);
+					timings['resident-ready'] =
+						(timings['resident-ready'] ?? 0) + (performance.now() - tResReady0);
+					if (halted()) {
+						candidateSession.end();
+						return failOpen(cancelled());
+					}
+					if (ready) {
+						residentSession = candidateSession;
+						for (const sourceId of transports.keys())
+							if (candidateSession.accepts(sourceId)) residentSources.add(sourceId);
+						staying =
+							kind === 'continuation' &&
+							residentSources.size === contexts.length &&
+							!!candidateSession.traceLight &&
+							!!help?.lightSolver;
+					} else candidateSession.end();
 				}
+			}
+			forwardTracer = tracer;
+			if (residentSources.size < contexts.length && pathBudgets.size > 0) help ??= beginHelp(null);
+			// Blocks opened before the receivers stood hold every source; the store is given only its own.
+			if (!forwardBlocks || residentSources.size > 0)
+				openStoreBlocks(
+					(plan && kind === 'continuation'
+						? plan.milestones.flatMap(({ ranges }) => bySource(ranges).flatMap(([, own]) => own))
+						: contexts.flatMap((context) => whole(context.source.sourceId))
+					).filter(({ sourceId }) => !residentSources.has(sourceId)),
+				);
+			else help?.trace(tracer, [...transports.values()]);
 			if (uTransport) {
 				const collecting = createProductionUCollectorSteps({
 					mesh: activeMesh,
@@ -2788,10 +4014,12 @@ async function runProductionSession(
 				if (uCollector.active)
 					for (const entry of receiverFamilies)
 						if (entry.class === 'U' && entry.qualified)
-							labels.add(`u-receiver-transport:${entry.transport}`);
+							for (const sourceId of sourceIds)
+								labelPaths(sourceId, [`u-receiver-transport:${entry.transport}`]);
 			}
 			if (gatherSheets) {
 				const collector = uCollector?.active ? uCollector : null;
+				help ??= beginHelp(null);
 				const gathering = createGatheredLightSteps({
 					ctx: { scene, ...air },
 					mesh: activeMesh,
@@ -2802,7 +4030,24 @@ async function runProductionSession(
 					seed: hashWords128(`g4-gather/v3:${pathStream('gather')}`)[0],
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
-					...(collector ? { onSample: (deposit) => collector.collectGathered(deposit) } : {}),
+					deviceGather: residentSession !== null || help?.gathersOnDevice?.() === true,
+					...(collector
+						? {
+								onSample: (deposit) => collector.collectGathered(deposit),
+								onMoments: (deposit) => collector.collectGatheredMoments(deposit),
+							}
+						: {}),
+					onBlock: (ev) => {
+						if (ev.again) {
+							timings['gather-again-sum'] = (timings['gather-again-sum'] ?? 0) + ev.elapsedMs;
+							timings['gather-again-cnt'] = (timings['gather-again-cnt'] ?? 0) + 1;
+							return;
+						}
+						const k = ev.reflected ? 'gather-reflected-sum' : 'gather-direct-sum';
+						timings[k] = (timings[k] ?? 0) + ev.elapsedMs;
+						const c = ev.reflected ? 'gather-reflected-cnt' : 'gather-direct-cnt';
+						timings[c] = (timings[c] ?? 0) + 1;
+					},
 					helpers: () => help?.gatherers() ?? [],
 				});
 				const gathered = await runCooperativeSteps(gathering, sliceClock, halted);
@@ -2810,11 +4055,102 @@ async function runProductionSession(
 				gatheredLight = gathered.value;
 				// Every sample is asked for at once: helpers gather while this worker traces photons.
 				if (kind === 'direct') gatheredLight.ask(GATHER_FIRST_LIGHT_BATCHES, 1);
-				else gatheredLight.ask(GATHER_BATCHES, GATHER_SAMPLES_PER_BATCH);
-				labels.add('receiver-gathered-daylight');
-				// First light has too few photons to be worth setting up a helper for them.
-				help ??= beginHelp(null);
-				help?.gather(gatheredLight.setup);
+				else {
+					const scale = Math.max(1, Math.floor(budget.gatherScale ?? 1));
+					gatheredLight.ask(GATHER_BATCHES, scale * GATHER_SAMPLES_PER_BATCH, {
+						distantSamples: scale * GATHER_DISTANT_SAMPLES_PER_BATCH,
+						reflectedSamples: scale * GATHER_REFLECTED_SAMPLES_PER_BATCH,
+					});
+				}
+				for (const { sourceId } of gatheredSources)
+					labelPaths(sourceId, ['receiver-gathered-daylight']);
+				const light = gatheredLight;
+				help?.gather(light.setup, {
+					keep: staying,
+					samples: light.setup.sources.map(({ sourceId }) => light.samplesOf(sourceId)!.direct),
+				});
+			}
+			if (planarDispatch && planarDispatch.entries.length > 0) {
+				const dispatchForPlanar = planarDispatch;
+				const collector = uCollector?.active ? uCollector : null;
+				const setup = planarSetup(dispatchForPlanar);
+				const over = () => halted() || released;
+				planarWaiting = false;
+				const runPlanar = async (): Promise<'done' | 'stopped' | 'refused'> => {
+					const tPlanar0 = performance.now();
+					// This thread also feeds the GPU, and every trip there takes several turns of it. Until
+					// somebody waits for these beams they get only the time that is left over, in short turns.
+					const planarClock = createSliceClock({
+						softBudgetMs: 2,
+						yieldTask: () => (planarWaiting ? yieldCooperative() : yieldToAll()),
+					});
+					planarClock.beginUnit('planar-cohort');
+					const lit = admitted.filter(({ sourceId }) => dispatchForPlanar.bySource.has(sourceId));
+					const leafIds = planarLeavesOf(activeMesh).map((cell) => cell.cellId);
+					const cpu = lit.length * planarFieldBytes(leafIds.length, budget.replicates);
+					planarRoom =
+						sharedCapacity?.reserve('g4-planar-field', { cpu, gpu: 0 }, 'job-scratch') ?? null;
+					if (sharedCapacity && !planarRoom) return 'refused';
+					const drawing =
+						observers.planarAhead?.take(
+							planarRunKey(epoch, activeMesh.partitionGeneration, setup),
+						) ?? (await beginPlanar(setup, planarClock, over));
+					if (!drawing) return 'stopped';
+					planarDrawing = drawing;
+					if (planarWaiting) drawing.hurry();
+					if (drawing.receivers.unbound > 0) labels.add('planar-receivers-unbound');
+					planarClock.endUnit();
+					const blocks = await drawing.blocks;
+					planarClock.beginUnit('planar-cohort');
+					if (blocks === 'refused') return 'refused';
+					if (!blocks || over()) return 'stopped';
+					const integrated = await runCooperativeSteps(
+						foldPlanarBlocksSteps(
+							setup,
+							leafIds,
+							blocks,
+							collector ? (deposit) => collector.collectPlanar(deposit) : undefined,
+						),
+						planarClock,
+						over,
+					);
+					endPlanarDrawing();
+					const planarSpent = planarClock.finish();
+					sliceClock.absorb(planarSpent);
+					if (!integrated) return 'stopped';
+					planarFields = integrated.value;
+					timings['planar-cohort'] = performance.now() - tPlanar0;
+					timings['planar-work'] = planarSpent.totalWorkMs;
+					for (const sourceId of planarFields.keys())
+						labelPaths(sourceId, ['planar-cohort-active']);
+					planarReport = [...planarFields.values()].map((res) => ({
+						sourceId: res.sourceId,
+						words: dispatchForPlanar.bySource.get(res.sourceId)?.length ?? 0,
+						drawsPerReplicate: res.drawsPerReplicate,
+						beamsEvaluated: res.beamsEvaluated,
+						cellOverlaps: res.cellOverlaps,
+						fallbackOverlaps: res.fallbackOverlaps,
+						elapsedMs: res.elapsedMs,
+						flux: res.flux,
+					}));
+					observers.onPlanarSummary?.({
+						words: dispatchForPlanar.entries.length,
+						sources: [...planarFields.values()].map((res) => ({
+							sourceId: res.sourceId,
+							drawsPerReplicate: res.drawsPerReplicate,
+							beamsEvaluated: res.beamsEvaluated,
+							cellOverlaps: res.cellOverlaps,
+							fallbackOverlaps: res.fallbackOverlaps,
+							elapsedMs: res.elapsedMs,
+							flux: res.flux,
+						})),
+					});
+					return 'done';
+				};
+				// Launch CPU planar cohort concurrently with GPU gather + GPU resident photons!
+				planarPromise = runPlanar();
+				// Whoever still waits is told of a fault; a session that has ended is not.
+				planarPromise.catch(() => {});
 			}
 			storeOwned = store;
 			await pause();
@@ -2846,55 +4182,673 @@ async function runProductionSession(
 			]),
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
+		/** What the report says of its goals; the tables by objective only when somebody asked. */
+		const accountForAccuracy = (
+			targets: Ws6TerminalTargets,
+			evidence: Ws6TerminalEvidence,
+			gate: Ws6TerminalReport,
+			measured: {
+				readonly gains: Readonly<Record<string, number>>;
+				readonly designEpoch: string | null;
+				readonly replicates: number;
+				readonly techniques: readonly (Ws6SourceTechniques | null)[];
+			},
+		) => {
+			const from = performance.now();
+			const { gains, designEpoch, replicates } = measured;
+			const strata = buildWs6ProductionStrata({
+				targets,
+				evidence,
+				allocation: allocationReport,
+			});
+			accuracySummary = summarizeWs6Accuracy(
+				targets,
+				evidence,
+				gate,
+				strata,
+				wantsTables ? 'complete' : 'not-requested',
+				gains,
+			);
+			if (wantsTables) {
+				terminalStrata = strata;
+				terminalReconciliation = reconcileWs6TerminalChecks({ targets, evidence, gains });
+				terminalInventory = buildWs6BaselineInventory({
+					targets,
+					evidence,
+					gains,
+					techniques: measured.techniques,
+					replicates,
+					...(designEpoch
+						? {
+								randomizationIdsBySource: Object.fromEntries(
+									targets.sourceIds.map((sourceId) => [
+										sourceId,
+										productionEstimationIdentity(designEpoch, sourceId, replicates)
+											.randomizationIds,
+									]),
+								),
+							}
+						: {}),
+					designEpoch,
+					planKey: plan?.planKey ?? null,
+				});
+				observers.onTerminalInventory?.(terminalInventory);
+			}
+			timings['accuracy-tables'] = performance.now() - from;
+		};
+
 		/** Project the sealed production replicates onto the frozen pilot objectives. */
 		const measureTerminalSteps = function* (
 			targets: Ws6TerminalTargets,
+			stayed: StayedLight | null,
 		): Generator<undefined, Ws6TerminalEvidence | null, undefined> {
 			if (!store) return null;
-			const leafIds = activeMesh.cells
-				.filter((cell) => cell.isLeaf)
-				.map((cell) => cell.cellId)
-				.sort();
+			const replicates = plan!.replicateCount;
+			const gatheredOf = (sourceId: string) =>
+				stayed ? stayed.evidence.get(sourceId) : gatheredLight?.read(sourceId);
+			const leafIds = sortedLeafIds;
 			if (leafIds.length !== targets.leafCount) return null;
 			const varianceBySource: (readonly number[])[] = [];
+			const rootsBySource: (readonly number[])[] = [];
 			const gatheredBySource: (readonly number[])[] = [];
 			const sheets = targets.sourceIds.flatMap((sourceId) =>
 				gatheredLight?.sourceIds.includes(sourceId)
 					? screenGatheredSheets(
 							sourceId,
 							gatheredSheetPaths,
-							gatheredLight.read(sourceId)?.evidence,
+							gatheredOf(sourceId)?.sheetEvidence,
+							gatheredOf(sourceId)?.unwatchedSheets,
 						)
 					: [],
 			);
+			const gatherScaleBySource: (readonly number[] | null)[] = [];
+			const planarScaleBySource: (readonly number[] | null)[] = [];
+			const techniques: (Ws6SourceTechniques | null)[] = [];
+			const replicateTechniques: Ws6TechniqueReplicates[] = [];
+			const unprovenBySource = new Map<string, ReadonlySet<string>>();
+			/** Roots by slot and replicate, however a source was traced. */
+			const slotRootsOf = (
+				sourceId: string,
+				drawn: readonly number[] | undefined,
+			): Ws6SlotRoots | null => {
+				if (!scoring) return null;
+				const { table, roots } = scoring;
+				const own = residentScored.get(sourceId);
+				if (own !== undefined) return own && ((slot, r) => own.get(table.names[slot]!)?.[r] ?? 0);
+				const counted = drawn && roots?.read(sourceId, drawn);
+				return counted ? (slot, r) => counted[slot]![r]! : null;
+			};
+			const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
+				unprovenBySource.set(
+					sourceId,
+					ws6UnprovenObjectives(
+						targets,
+						targets.sourceIds.indexOf(sourceId),
+						slotRootsOf(sourceId, drawn),
+						replicates,
+						planarFields?.has(sourceId),
+					),
+				);
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
-				const sums = store.readReplicateLeafSums(sourceId, leafIds);
+				const tallies = stayed?.late.light.tallies.get(sourceId);
+				if (tallies && !wantsTables) {
+					// The GPU has found the spread of every slot, of all kinds of light together.
+					techniques.push(null);
+					const variance = Array.from(tallies.variance.subarray(3));
+					if (!variance.every(Number.isFinite)) return null;
+					judgeSupport(sourceId, residentCommitted[sourceId]);
+					rootsBySource.push(residentCommitted[sourceId]!);
+					varianceBySource.push(variance);
+					gatheredBySource.push(tallies.gathered ? Array.from(tallies.gatheredScale) : []);
+					continue;
+				}
+				const ofTally = (tally: Float64Array | null) =>
+					tally && terminalMomentsOf(stayed!.slots, tally, replicates);
+				const residentRes = residentFields.get(sourceId);
+				const sums = tallies
+					? null
+					: residentRes
+						? residentRes.replicateSums
+						: store.readReplicateLeafSums(sourceId, leafIds);
 				yield undefined;
-				const variance = sums ? yield* ws6TerminalVarianceSteps(targets, sums) : null;
+				const variance = tallies
+					? ofTally(tallies.photons)?.variance
+					: sums
+						? yield* ws6TerminalVarianceSteps(targets, sums)
+						: null;
 				if (!variance) return null;
+				rootsBySource.push(sums ? sums.roots : residentCommitted[sourceId]!);
+				judgeSupport(sourceId, sums ? sums.roots : residentCommitted[sourceId]);
 				yield undefined;
-				const light = gatheredLight?.read(sourceId);
-				const gathered = light && (yield* ws6TerminalMomentsSteps(targets, light.batches));
-				if (light && !gathered) return null;
-				// Photons and gathered samples are independent, so their variances add.
+				const light = stayed ? null : gatheredLight?.read(sourceId);
+				const gathered = tallies
+					? ofTally(tallies.gathered)
+					: light && (yield* ws6TerminalMomentsSteps(targets, light.batches));
+				if ((light || tallies?.gathered) && !gathered) return null;
+				yield undefined;
+				const planarRes = planarFields?.get(sourceId);
+				const planarMoments = tallies
+					? ofTally(tallies.planar)
+					: planarRes && (yield* ws6TerminalMomentsSteps(targets, planarRes.replicateSums));
+				if (planarRes && !planarMoments) return null;
+				gatherScaleBySource.push(gathered ? gathered.scale : null);
+				planarScaleBySource.push(planarMoments ? planarMoments.scale : null);
+				if (wantsTables) {
+					const drawn = residentCommitted[sourceId] ?? null;
+					const planned = planarReport.find((own) => own.sourceId === sourceId);
+					const slotsOf = (
+						tally: Float64Array | null | undefined,
+						leaves: Ws6ReplicateLeafSums | null | undefined,
+					) =>
+						tally
+							? tallySlotValues(targets, stayed!.slots, tally, replicates)
+							: leaves
+								? replicateSlotValues(targets, leaves)
+								: null;
+					const own: { -readonly [K in keyof Ws6SourceTechniques]: Ws6TechniqueEvidence } = {};
+					const keep = (
+						technique: keyof Ws6SourceTechniques,
+						spread: readonly number[],
+						values: Ws6ObjectiveSlotValues[] | null,
+						drawnPerReplicate: readonly number[] | null,
+					) => {
+						const roots =
+							technique === 'forward' && slotRootsOf(sourceId, drawnPerReplicate ?? undefined);
+						const counted = roots
+							? Array.from({ length: scoring!.table.goals }, (_, slot) =>
+									Array.from({ length: replicates }, (_, r) => roots(slot, r)),
+								)
+							: null;
+						own[technique] = {
+							variance: spread,
+							drawnPerReplicate,
+							scoringReplicates:
+								values?.map((slot) => slot.values.filter((value) => value !== 0).length) ?? null,
+							scoredRoots:
+								counted?.map((own) => own.reduce((sum, count) => sum + count, 0)) ?? null,
+						};
+						if (values)
+							replicateTechniques.push({
+								sourceId,
+								technique,
+								roots: drawnPerReplicate,
+								slots: counted
+									? values.map((slot, at) => ({ ...slot, scoredRootsPerReplicate: counted[at]! }))
+									: values,
+							});
+					};
+					keep('forward', variance, slotsOf(tallies?.photons, sums), sums?.roots ?? drawn);
+					if (gathered) {
+						yield undefined;
+						const samples = gatheredLight?.samplesOf(sourceId)?.direct;
+						keep(
+							'gather',
+							gathered.variance,
+							slotsOf(tallies?.gathered, light?.batches),
+							light?.batches.roots ??
+								(samples ? new Array<number>(replicates).fill(samples) : null),
+						);
+					}
+					if (planarMoments) {
+						yield undefined;
+						keep(
+							'planar',
+							planarMoments.variance,
+							slotsOf(tallies?.planar, planarRes?.replicateSums),
+							planned ? new Array<number>(replicates).fill(planned.drawsPerReplicate) : null,
+						);
+					}
+					techniques.push(own);
+				}
+				// Photons, gathered samples, and planar-word draws are independent, so variances add.
+				// Note: the blind `allocate` pilot already includes planar words in `scaleBySource`
+				// (whereas `gathered` sheets are excluded from the pilot), so ONLY `gathered.scale`
+				// adds to `gatheredBySource` — keeping terminal targets 100% unchanged!
 				varianceBySource.push(
-					gathered ? variance.map((value, slot) => value + gathered.variance[slot]!) : variance,
+					variance.map(
+						(value, slot) =>
+							value +
+							(gathered ? gathered.variance[slot]! : 0) +
+							(planarMoments ? planarMoments.variance[slot]! : 0),
+					),
 				);
 				gatheredBySource.push(gathered ? gathered.scale : []);
 			}
+			if (observers.onTerminalBreakdown) {
+				const missedEntries: {
+					objectiveId: string;
+					group: string;
+					se: number;
+					target: number;
+					bySource: {
+						sourceId: string;
+						forwardSe: number;
+						gatherSe: number;
+						planarSe: number;
+						pilotScale: number;
+						gatherScale: number;
+						planarScale: number;
+					}[];
+				}[] = [];
+				let slotBase = 0;
+				for (const [objIdx, objective] of targets.objectives.entries()) {
+					const slots = objective.kind === 'peak' ? objective.leaves.length : 1;
+					let worstSlot = 0;
+					let maxVar = -1;
+					for (let s = 0; s < slots; s++) {
+						let comb = 0;
+						for (let si = 0; si < targets.sourceIds.length; si++) {
+							comb += varianceBySource[si]![slotBase + s]!;
+						}
+						if (comb > maxVar) {
+							maxVar = comb;
+							worstSlot = s;
+						}
+					}
+					const se = Math.sqrt(Math.max(0, maxVar));
+					const pilotTotal = objective.scaleBySource.reduce((a, b) => a + b, 0);
+					const floorTotal = objective.floorBySource.reduce((a, b) => a + b, 0);
+					const extraTotal = gatheredBySource.reduce((a, arr) => a + (arr[objIdx] ?? 0), 0);
+					const target = Math.max(
+						objective.fraction * (pilotTotal + extraTotal),
+						objective.floorFraction * floorTotal,
+					);
+					if (objective.kind === 'peak' && se > target) {
+						const slot = slotBase + worstSlot;
+						missedEntries.push({
+							objectiveId: objective.objectiveId,
+							group: `${objective.kind}:${objective.regionKind}`,
+							se,
+							target,
+							bySource: targets.sourceIds.map((sid, si) => ({
+								sourceId: sid,
+								forwardSe: Math.sqrt(Math.max(0, techniques[si]?.forward?.variance[slot] ?? 0)),
+								gatherSe: Math.sqrt(Math.max(0, techniques[si]?.gather?.variance[slot] ?? 0)),
+								planarSe: Math.sqrt(Math.max(0, techniques[si]?.planar?.variance[slot] ?? 0)),
+								pilotScale: objective.scaleBySource[si] ?? 0,
+								gatherScale: gatherScaleBySource[si]?.[objIdx] ?? 0,
+								planarScale: planarScaleBySource[si]?.[objIdx] ?? 0,
+							})),
+						});
+					}
+					slotBase += slots;
+				}
+				observers.onTerminalBreakdown(missedEntries);
+			}
 			yield undefined;
-			return {
+			measuredTechniques = techniques;
+			if (observers.onTerminalReplicates)
+				observers.onTerminalReplicates({
+					targets,
+					physicalKey: physicalKeyOf(scene, shading, [
+						sourcesKey,
+						route,
+						lanes.spectrumKey,
+						budget.maxBounces,
+					]),
+					leafIds,
+					designEpoch: productionDesignEpoch,
+					planKey: plan?.planKey ?? null,
+					techniques: replicateTechniques,
+					// Every technique that ran has values here, or its source speaks for nothing.
+					missingSources: targets.sourceIds.filter(
+						(sourceId, s) =>
+							Object.keys(techniques[s] ?? {}).length !==
+								replicateTechniques.filter((own) => own.sourceId === sourceId).length ||
+							techniques[s] === null,
+					),
+					...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+				});
+			const casters = yield* proveBlockedSteps([
+				...targets.sourceIds.flatMap(
+					(sourceId, index) =>
+						casterScreens
+							.get(sourceId)
+							?.screen(
+								sourceId,
+								targets.requiredCasters[index]!,
+								planarFields?.get(sourceId)?.casters,
+								rootsBySource[index],
+							) ?? [],
+				),
+				...sheets,
+			]);
+			const evidence: Ws6TerminalEvidence = {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
-				casters: [
-					...targets.sourceIds.flatMap(
-						(sourceId, index) =>
-							casterScreens.get(sourceId)?.screen(sourceId, targets.requiredCasters[index]!) ?? [],
-					),
-					...sheets,
-				],
+				unprovenBySource,
+				casters,
 			};
+			return evidence;
+		};
+
+		/**
+		 * Through which unseen sheets receivers are proven to gather nothing: they gather only light that
+		 * reaches a sheet in a straight line, and opaque surfaces cover it from the whole source. Photons
+		 * carry what mirrors send there. The verdicts stay as they are.
+		 */
+		const proveBlockedSteps = function* (
+			screens: readonly Ws6CasterScreen[],
+		): Generator<undefined, readonly Ws6CasterScreen[], undefined> {
+			const unseen = screens.filter(
+				({ gathered, reasons }) => gathered && reasons.includes('unobserved-caster'),
+			);
+			const from = performance.now();
+			const blocked = new Map<Ws6CasterScreen, Pick<Ws6CasterScreen, 'blocked' | 'unreachable'>>();
+			for (const source of admitted) {
+				if (source.kind !== 'distant') continue;
+				const own = unseen.filter(({ sourceId }) => sourceId === source.sourceId);
+				if (!own.length) continue;
+				const sheets = own.map(({ casterId }) => casterId);
+				const proving = certifiedDistantOcclusionSteps(scene, source, sheets, { shading });
+				let proof = proving.next();
+				for (; !proof.done; proof = proving.next()) yield undefined;
+				for (const screen of own)
+					if (proof.value.directOccluded.has(screen.casterId))
+						blocked.set(screen, {
+							blocked: true,
+							...(proof.value.unreachable.has(screen.casterId) ? { unreachable: true } : {}),
+						});
+			}
+			if (unseen.length) timings['unseen-sheets'] = performance.now() - from;
+			return screens.map((screen) => ({ ...screen, ...blocked.get(screen) }));
+		};
+
+		const sortedLeafIds = activeMesh.cells
+			.filter((cell) => cell.isLeaf)
+			.map((cell) => cell.cellId)
+			.sort();
+		/** Forward roots by the objectives they lit: whether each has enough to be believed. */
+		const openScoringOfPlan = async () => {
+			// Kept light brings the verdict on its goals along, and nothing is traced to count anew.
+			if (kind !== 'continuation' || relightMode || !plan?.terminalTargets) return null;
+			const from = performance.now();
+			const targets = await openTargets(plan.terminalTargets);
+			const opened = targets && {
+				targets,
+				/** Of the sources that the CPU traces; made with the first of their roots. */
+				roots: null as Ws6ScoredRoots | null,
+				table: scoredTable(
+					terminalSlots(sortedLeafIds.length, targets),
+					sortedLeafIds,
+					ws6GoalNames(targets, sortedLeafIds),
+				),
+			};
+			// A time of its own: the phase that is under way traces, and this does not.
+			const spent = performance.now() - from;
+			timings['scoring-tables'] = (timings['scoring-tables'] ?? 0) + spent;
+			phaseStart += spent;
+			return opened;
+		};
+		let scoring = await openScoringOfPlan();
+		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
+		const residentScored = new Map<string, ScoredRoots | null>();
+		const sortedLeafDomains = (() => {
+			const byId = new Map(
+				activeMesh.cells
+					.filter((cell) => cell.isLeaf)
+					.map((cell) => [cell.cellId, cell.domainKey] as const),
+			);
+			return sortedLeafIds.map((id) => byId.get(id)!);
+		})();
+		/** Charge the arrays of `key` before they are made; what it held is let go once they are admitted. */
+		const admitNumericBuffer = (key: string, bytes: number, provenance: string): boolean => {
+			if (bytes <= 0) {
+				releaseNumericHolding(key);
+				return true;
+			}
+			const holding = `${key}#${numericHoldingCount++}`;
+			const lease = capacity?.reserve(provenance, { cpu: bytes, gpu: 0 }, 'job-scratch') ?? null;
+			if (capacity && !lease) return false;
+			let handle: ResidentHoldingHandle | null = null;
+			if (ownership && snapshot) {
+				const entryId = `${holding}-cpu`;
+				const allocPlan = freezeContract({
+					planVersion: 2 as const,
+					planId: `plan-${holding}`,
+					phases: [{ name: 'resident', active: true, entryIds: [entryId] }],
+					entries: [
+						freezeContract({
+							id: entryId,
+							domain: 'cpu' as const,
+							category: 'committed-measure' as const,
+							kind: 'independent' as const,
+							bytes,
+							generationKey: `${snapshotKey}:${holding}`,
+							generationState: 'incoming' as const,
+							provenance,
+							live: true,
+						}),
+					],
+					ceilings,
+					headroomBytes: 0,
+					sharedHeadroomOwner: 'g4-ledger',
+					streaming: true,
+				});
+				const admittedHold = admitResidentHoldingInternal(
+					ownership,
+					snapshot,
+					'committed-measure',
+					allocPlan,
+					{
+						token: { owner: provenance, tokenId: holding },
+						releaseOnSnapshotAdvance: true,
+						onRelease: () => {
+							if (lease && !lease.released()) lease.release();
+						},
+					},
+				);
+				if (!admittedHold.ok) {
+					if (lease && !lease.released()) lease.release();
+					return false;
+				}
+				handle = admittedHold.handle;
+			}
+			releaseNumericHolding(key);
+			numericHoldings.set(key, { lease, handle });
+			return true;
+		};
+		/** Roots of the next milestone, traced while this one is reconstructed. Nothing reads them before. */
+		type Traced = ResidentPhotonSourceResult | ResidentPhotonLight;
+		const traceOf = (
+			session: ResidentPhotonSession,
+		): ResidentPhotonSession['traceSource'] | NonNullable<ResidentPhotonSession['traceLight']> =>
+			staying ? session.traceLight! : session.traceSource;
+		const tracedAhead = new Map<string, Promise<Traced | null>>();
+		let aheadDone: Promise<unknown> = Promise.resolve();
+		const aheadKey = (sourceId: string, firstOrdinal: number, count: number) =>
+			`${sourceId}:${firstOrdinal}:${count}`;
+		const aheadHolding = (sourceId: string) => `resident-ahead:${sourceId}`;
+		const traceAhead = (ranges: readonly Ws6MilestoneRange[], replicates: number): void => {
+			const session = residentSession;
+			if (!session) return;
+			const over = () =>
+				released || continuationStopped || input.stopped() || !scene.current(epoch);
+			for (const [sourceId, own] of bySource(ranges)) {
+				if (!residentSources.has(sourceId) || !isUniformPrefix(own, replicates)) continue;
+				const { firstOrdinal, count } = own[0]!;
+				const traced = aheadDone.then(async () => {
+					if (over() || !residentSources.has(sourceId)) return null;
+					const clock = createSliceClock({ yieldTask: yieldBehind });
+					const from = performance.now();
+					const res: Traced | null = await traceOf(session)({
+						sourceId,
+						replicates,
+						rootsPerReplicate: count,
+						firstOrdinal,
+						...(scoring ? { scored: scoring.table } : {}),
+						stopped: over,
+						clock,
+					});
+					if (over()) {
+						if (res && 'kept' in res) res.kept.letGo();
+						return null;
+					}
+					sliceClock.absorb(clock.finish());
+					timings['resident-ahead'] = (timings['resident-ahead'] ?? 0) + (performance.now() - from);
+					if (res && 'kept' in res) {
+						aheadLights.add(res);
+						return res;
+					}
+					// Without room for them these are traced when their turn comes.
+					return res &&
+						admitNumericBuffer(
+							aheadHolding(sourceId),
+							residentFieldBytes(residentFieldOf(res)),
+							'g4-resident-ahead',
+						)
+						? res
+						: null;
+				});
+				// Whoever waits is told of a fault; a session that has ended is not.
+				aheadDone = traced.catch(() => {});
+				tracedAhead.set(aheadKey(sourceId, firstOrdinal, count), traced);
+				traced.catch(() => {});
+			}
+		};
+		/** Adds light of a source that the GPU traced to what is here of it. */
+		const takeHere = (sourceId: string, res: ResidentPhotonSourceResult): boolean => {
+			const prev = residentFields.get(sourceId);
+			const field = residentFieldOf(res);
+			if (
+				!admitNumericBuffer(`resident:${sourceId}`, residentFieldBytes(field), 'g4-resident-field')
+			) {
+				labels.add('resident-field-capacity-refused');
+				return false;
+			}
+			residentFields.set(
+				sourceId,
+				prev ? mergeResidentFields(prev, field, sortedLeafDomains) : field,
+			);
+			if (!uCollector?.active || !res.uMoments) return true;
+			const { cells, moments, bands } = res.uMoments;
+			const bandStride = cells.length > 0 ? Math.floor(bands.length / cells.length) : 0;
+			for (let i = 0; i < cells.length; i++) {
+				const at = i * 4;
+				uCollector.collectTracedMoments({
+					leafId: sortedLeafIds[cells[i]!]!,
+					sourceId,
+					moments: [moments[at]!, moments[at + 1]!, moments[at + 2]!, moments[at + 3]!],
+					...(bandStride > 0
+						? { bands: bands.subarray(i * bandStride, (i + 1) * bandStride) }
+						: {}),
+				});
+			}
+			return true;
+		};
+		const traceResidentSource = async (
+			sourceId: string,
+			replicates: number,
+			rootsPerReplicate: number,
+			firstOrdinal: number,
+		): Promise<boolean> => {
+			if (!residentSession || !residentSources.has(sourceId)) return false;
+			sliceClock.endUnit();
+			const tRes0 = performance.now();
+			const found = tracedAhead.get(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
+			let traced: Traced | null = found ? ((await untilHalted(found))?.value ?? null) : null;
+			if (!traced && !halted()) {
+				// The session has one set of buffers, so what is traced ahead ends first.
+				await untilHalted(aheadDone);
+				if (!halted())
+					traced = await traceOf(residentSession)({
+						sourceId,
+						replicates,
+						rootsPerReplicate,
+						firstOrdinal,
+						...(scoring ? { scored: scoring.table } : {}),
+						stopped: halted,
+						clock: sliceClock,
+					});
+			}
+			tracedAhead.delete(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
+			timings['resident-trace'] = (timings['resident-trace'] ?? 0) + (performance.now() - tRes0);
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (traced && 'kept' in traced) {
+				aheadLights.delete(traced);
+				if (staying) {
+					const own = keptLights.get(sourceId) ?? [];
+					keptLights.set(sourceId, own);
+					own.push(traced);
+				} else {
+					// It was traced before the light had to come here.
+					const { kept } = traced;
+					traced = await traced.mirror(halted);
+					kept.letGo();
+				}
+			}
+			const taken = traced && ('kept' in traced || takeHere(sourceId, traced));
+			releaseNumericHolding(aheadHolding(sourceId));
+			if (!traced || !taken) return false;
+			const res = traced;
+			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
+			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
+			const before = residentScored.get(sourceId);
+			if (scoring && before !== null) {
+				const counted: ScoredRoots = before ?? new Map();
+				const said = !!res.scored && addScoredRoots(counted, res.scored, scoring.table, replicates);
+				residentScored.set(sourceId, said ? counted : null);
+			}
+			if (uCollector?.active && res.undecidedDeposits.length > 0) {
+				uCollector.collect({ closedRoot: { deposits: res.undecidedDeposits } });
+			}
+			if (kind === 'continuation') {
+				const tally = casterScreens.get(sourceId)!;
+				for (const [cPath, stats] of res.casterStats) {
+					for (let r = 0; r < replicates; r++) {
+						const entry = stats[r];
+						if (entry && entry.positiveRoots > 0) tally.mergeCaster(cPath, r, entry);
+					}
+				}
+				for (const [aPath, stats] of res.aimedStats) {
+					for (let r = 0; r < replicates; r++) {
+						const entry = stats[r];
+						if (entry && entry.positiveRoots > 0) tally.mergeAim(aPath, r, entry);
+					}
+				}
+			}
+			labelPaths(sourceId, res.ledger.labels);
+			labels.add('gpu-resident-photons');
+			roots += res.totalRoots;
+			slices += replicates;
+			residentSlices.set(sourceId, (residentSlices.get(sourceId) ?? 0) + replicates);
+			for (let r = 0; r < replicates; r++) observers.onSlice?.(sourceId, r, rootsPerReplicate);
+			return true;
+		};
+
+		/**
+		 * The GPU could not go on with a source. One source has one ledger, so what it left is taken
+		 * back, and the store is given the roots so far again, then those of `later`.
+		 */
+		const giveToStore = (
+			sourceId: string,
+			later: readonly Ws6MilestoneRange[],
+		): readonly Ws6MilestoneRange[] => {
+			const again = (residentCommitted[sourceId] ?? []).flatMap((count, replicateIndex) =>
+				count > 0 ? [{ sourceId, replicateIndex, firstOrdinal: 0, count }] : [],
+			);
+			if (again.length > 0) {
+				roots -= again.reduce((sum, { count }) => sum + count, 0);
+				slices -= residentSlices.get(sourceId) ?? 0;
+				uCollector?.forgetTraced(sourceId);
+				casterScreens.set(
+					sourceId,
+					new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
+				);
+				scoring?.roots?.forget(sourceId);
+				labels.add('resident-source-replayed');
+			}
+			residentFields.delete(sourceId);
+			residentScored.delete(sourceId);
+			for (const { kept } of keptLights.get(sourceId) ?? []) kept.letGo();
+			keptLights.delete(sourceId);
+			delete residentCommitted[sourceId];
+			residentSlices.delete(sourceId);
+			releaseNumericHolding(`resident:${sourceId}`);
+			residentSources.delete(sourceId);
+			openStoreBlocks([...again, ...later.filter((range) => !residentSources.has(range.sourceId))]);
+			return again;
 		};
 
 		const traceRange = async (
@@ -2968,6 +4922,12 @@ async function runProductionSession(
 					};
 				}
 				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
+				if (block.prepared.ok && scoring)
+					(scoring.roots ??= new Ws6ScoredRoots(scoring.targets, sortedLeafIds)).add(
+						context.source.sourceId,
+						Number(replicateId.slice(1)),
+						block.prepared.value,
+					);
 				if (kind === 'continuation') {
 					const tally = casterScreens.get(context.source.sourceId)!;
 					const replicate = Number(replicateId.slice(1));
@@ -2979,7 +4939,7 @@ async function runProductionSession(
 						tally.add(paths[path[i]!]!, replicate, score[i]!, aimedAt || undefined);
 					}
 				}
-				for (const label of exec.labels) labels.add(label);
+				labelPaths(context.source.sourceId, exec.labels);
 				offset += sliceCount;
 				roots += sliceCount;
 				slices += 1;
@@ -2991,17 +4951,277 @@ async function runProductionSession(
 			return { status: 'ok' };
 		};
 
-		/** Finish the light that receivers gather; false when stopped. */
-		const finishGathering = async (): Promise<boolean> => {
-			if (!gatheredLight) return true;
+		/**
+		 * The GPU gives up: all light comes here, where the CPU goes on with it. A source that cannot come
+		 * is traced again from its first root; the store then takes `later` too.
+		 */
+		const bringLight = async (
+			reason: string,
+			later: readonly Ws6MilestoneRange[],
+		): Promise<CausticOutcome | null> => {
+			if (!staying) return null;
+			staying = false;
+			labels.add(`resident-light-brought:${reason}`);
+			const from = performance.now();
+			const lost: string[] = [];
+			for (const [sourceId, lights] of [...keptLights]) {
+				for (const light of lights) {
+					const res = await light.mirror(halted);
+					if (halted()) return cancelled();
+					if (res && takeHere(sourceId, res)) continue;
+					lost.push(sourceId);
+					break;
+				}
+			}
+			gatheredPlanes ??= help?.gathered?.() ?? null;
+			// Whoever held it may be gone, with cells that nobody gathered here.
+			const brought = await gatheredLight?.bringHere(gatheredPlanes, halted);
+			timings['light-brought'] = performance.now() - from;
+			if (halted()) return cancelled();
+			if (gatheredLight && !brought) return refuse('withheld', 'gathered-light-lost');
+			for (const sourceId of lost) {
+				const contextIndex = contexts.findIndex((c) => c.source.sourceId === sourceId);
+				for (const range of giveToStore(sourceId, later)) {
+					const { replicateIndex, firstOrdinal, count } = range;
+					const traced = await traceRange(contextIndex, `r${replicateIndex}`, firstOrdinal, count);
+					if (traced.status === 'outcome') return traced.outcome;
+				}
+			}
+			dropLights();
+			return null;
+		};
+
+		/** Solves the light where it is; says why when that cannot be. */
+		const solveStaying = async (
+			operators: Ws6FieldOperators,
+			targets: Ws6TerminalTargets | null,
+			last: boolean,
+		): Promise<StayedLight | string> => {
+			const replicates = plan!.replicateCount;
+			const { base } = operators;
+			const cells = sortedLeafIds.length;
+			if (base.cellIds.length !== cells || base.cellIds.some((id, i) => id !== sortedLeafIds[i]))
+				return 'cell-order';
+			gatheredPlanes ??= help?.gathered?.() ?? null;
+			if (gatheredLight && !(gatheredLight.kept && gatheredPlanes)) return 'gathered-elsewhere';
+			const solver = await help?.lightSolver?.();
+			if (!solver) return 'no-solver';
+			const notes = gatheredPlanes && (await gatheredPlanes.notes());
+			if (gatheredPlanes && !notes) return 'gathered-notes';
+			let momentOperatorOf = (sourceId: string) => ws6OperatorOf(operators, broadSources, sourceId);
+			if (uCollector?.active) {
+				const smoothing = await runCooperativeSteps(
+					createUFieldSmootherSteps({
+						mesh: activeMesh,
+						operators,
+						broadSources,
+						responseOf: uCollector.responseOf,
+						topologies: operatorTopologies,
+					}),
+					sliceClock,
+					halted,
+				);
+				if (!smoothing) return 'stopped';
+				if (!smoothing.value.ok) return `moments-${smoothing.value.reason}`;
+				momentOperatorOf = smoothing.value.operatorOf;
+			}
+			const packed = new Map<Ws6NeumannOperator, PackedGpuNeumannOperator>();
+			const packedOf = (operator: Ws6NeumannOperator) => {
+				const own = packed.get(operator) ?? packWs6OperatorForGpu(operator);
+				packed.set(operator, own);
+				return own;
+			};
+			const cellOf = rowLookup(sortedLeafIds);
+			const sources: ResidentSourceLight[] = [];
+			for (const { sourceId } of admitted) {
+				const photons = keptLights.get(sourceId);
+				if (!photons?.length) return 'no-photons';
+				const planar = planarFields?.get(sourceId);
+				const roots = residentCommitted[sourceId]!.reduce((sum, count) => sum + count, 0);
+				const extraMoments = uCollector?.active
+					? uCollector.collectedOf({
+							sourceId,
+							roots,
+							planarDraws: planar?.totalDraws ?? 0,
+							cellOf,
+						})
+					: null;
+				if (uCollector?.active && !extraMoments) return 'sheen-deposits';
+				const index = gatheredLight?.sourceIds.indexOf(sourceId) ?? -1;
+				sources.push({
+					sourceId,
+					photons,
+					gathered:
+						index >= 0
+							? gatheredPartsOf(
+									gatheredPlanes!,
+									index,
+									gatheredLight!.samplesOf(sourceId)!,
+									isSampledWhereSeen(gatheredSources[index]!),
+								)
+							: null,
+					planar: planar
+						? {
+								words: planar.accumulator.words,
+								quanta: planar.accumulator.quantums,
+								draws: planar.drawsPerReplicate,
+							}
+						: null,
+					extraMoments,
+					fieldOperator: packedOf(ws6OperatorOf(operators, broadSources, sourceId)),
+					momentOperator: packedOf(momentOperatorOf(sourceId)),
+				});
+			}
+			const slots = terminalSlots(cells, targets);
+			const areasM2 = Float64Array.from(base.areasM2);
+			const signed = lanes.basis.channels.map((channel) => channel.signed);
+			sliceClock.endUnit();
+			const light = await solver.solve({
+				names: sortedLeafIds,
+				areasM2,
+				directory: buildResidentPageDirectory(activeMesh),
+				replicates,
+				signed,
+				sources,
+				slots,
+				whole: Boolean(targets && wantsTables),
+				noise: last,
+				stopped: halted,
+				...(gatheredPlanes ? { failed: gatheredPlanes.failed } : {}),
+			});
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (!light) return 'stopped';
+			if ('refused' in light) return light.refused;
+			const late = lateSolveOf(light, sharedCapacity, (bytes) => {
+				observers.onLightBrought?.(bytes);
+			});
+			// It may be told only now. The solver keeps lights to go on from, and must not keep this one.
+			if (gatheredPlanes?.failed()) {
+				late.letGo();
+				solver.dropFailed();
+				return 'gathered-failed';
+			}
+			const evidence = new Map<string, ReturnType<GatheredLight['evidenceOf']>>();
+			for (const sourceId of gatheredLight?.sourceIds ?? [])
+				evidence.set(
+					sourceId,
+					gatheredLight!.evidenceOf(
+						sourceId,
+						gatheredPlanes!,
+						notes!,
+						totalsOf(
+							light.tallies.get(sourceId)!.gathered ?? new Float64Array(3 * replicates),
+							replicates,
+						),
+					),
+				);
+			const terms = new Map(sources.map((own) => [own.sourceId, own.fieldOperator.maxTerms]));
+			const omitted = new Map(
+				[...keptLights].map(([sourceId, lights]) => [
+					sourceId,
+					lights.reduce((sum, { ledger }) => sum + ledger.omittedMassBound, 0),
+				]),
+			);
+			return { late, slots, evidence, areasM2, operators, terms, omitted };
+		};
+
+		/** Finish the light that receivers gather and the planar cohort; says why there is none. */
+		const finishGathering = async (): Promise<CausticContinuationRefusal | null> => {
+			if (planarPromise) {
+				const tPw0 = performance.now();
+				planarWaiting = true;
+				planarDrawing?.hurry();
+				sliceClock.endUnit();
+				const planar = (await untilHalted(planarPromise))?.value ?? 'stopped';
+				planarPromise = null;
+				sliceClock.beginUnit(SESSION_PHASE);
+				timings['planar-wait'] = (timings['planar-wait'] ?? 0) + (performance.now() - tPw0);
+				const refused = () =>
+					refuse('withheld', 'planar-field-capacity-refused', 'phase=planar-field');
+				if (planar !== 'done') return planar === 'refused' ? refused() : cancelled();
+				// The fields hold their bytes one by one from here.
+				releasePlanarRoom();
+				if (planarFields) {
+					for (const [sourceId, pRes] of planarFields) {
+						const pBytes =
+							pRes.accumulator.words.byteLength +
+							pRes.replicateExtensive.byteLength +
+							pRes.meanExtensive.byteLength +
+							pRes.replicateSums.sums.byteLength;
+						if (!admitNumericBuffer(`planar:${sourceId}`, pBytes, 'g4-planar-field'))
+							return refused();
+					}
+				}
+			}
+			if (!gatheredLight) return null;
+			const tGf0 = performance.now();
 			sliceClock.beginUnit('receiver-gather');
 			if (!(await runCooperativeSteps(gatheredLight.finishSteps(), sliceClock, halted)))
-				return false;
+				return cancelled();
 			sliceClock.beginUnit(SESSION_PHASE);
-			return true;
+			timings['gather-finish'] = (timings['gather-finish'] ?? 0) + (performance.now() - tGf0);
+			return null;
+		};
+
+		/** The noise of the whole field, from the replicates that made it; null when it cannot be told. */
+		const measureNoise = async (
+			operators: Ws6FieldOperators,
+			field: ReconstructedReceiverField,
+		): Promise<Ws6FieldNoise | 'cancelled' | null> => {
+			const from = performance.now();
+			const { cellIds } = operators.base;
+			const areas = new Map(activeMesh.cells.map((cell) => [cell.cellId, cell.coveredAreaM2]));
+			const replicates = plan?.replicateCount ?? budget.replicates;
+			const bytes = 2 * replicates * cellIds.length * 3 * 8;
+			if (!admitNumericBuffer('field-noise', bytes, 'g4-field-noise')) return null;
+			const sources: { sourceId: string; parts: Ws6ReplicateLeafSums[] }[] = [];
+			for (const { sourceId } of admitted) {
+				const photons =
+					residentFields.get(sourceId)?.replicateSums ??
+					store?.readReplicateLeafSums(sourceId, sortedLeafIds);
+				// The noise of the others is not that of the field.
+				if (!photons) {
+					releaseNumericHolding('field-noise');
+					return null;
+				}
+				const gathered = gatheredLight?.read(sourceId)?.batches;
+				const planar = planarFields?.get(sourceId)?.replicateSums;
+				sources.push({ sourceId, parts: [photons, gathered, planar].filter((part) => !!part) });
+			}
+			const measured = await runCooperativeSteps(
+				measureWs6FieldNoiseSteps({
+					operators,
+					broadSources,
+					areasM2: Float64Array.from(cellIds, (id) => areas.get(id)!),
+					sources,
+					combined: (cell, channel) => field.cells[cellIds[cell]!]!.combinedValues[channel]!,
+					helpers: () => help?.smoothers() ?? [],
+				}),
+				sliceClock,
+				halted,
+			);
+			releaseNumericHolding('field-noise');
+			timings['field-noise'] = performance.now() - from;
+			return measured ? measured.value : 'cancelled';
 		};
 
 		const executeStep = async (holdScratch: boolean): Promise<CausticOutcome> => {
+			const own: { late: LateSolve | null } = { late: null };
+			let handed = false;
+			try {
+				const outcome = await solveStep(holdScratch, own);
+				// Whoever is given the field lets go of its light.
+				handed = outcome.status === 'published';
+				return outcome;
+			} finally {
+				if (!handed) own.late?.letGo();
+			}
+		};
+		const solveStep = async (
+			holdScratch: boolean,
+			own: { late: LateSolve | null },
+		): Promise<CausticOutcome> => {
+			let stayed: StayedLight | null = null;
 			let field!: ReconstructedReceiverField;
 			let reconstruction!: CausticReconstructionReport;
 			let variability: CausticVariabilityReport;
@@ -3020,21 +5240,54 @@ async function runProductionSession(
 				if (!recombined.ok && recombined.reason === 'cancelled') return cancelled();
 				if (!recombined.ok) return refuse('withheld', `relight-${recombined.reason}`);
 				field = recombined.field;
+				if (recombined.late) {
+					own.late = recombined.late;
+					labels.add('gpu-resident-light');
+				}
 				reconstruction = retained.reconstruction;
 				stagedReconstruction = reconstruction;
 				const recomputed = variabilityFromRetainedStatistics(
 					retained.statistics,
-					{ replicates: retained.replicates, rootsPerReplicate: retained.rootsPerReplicate },
+					{
+						replicates: retained.replicates,
+						rootsPerReplicate: retained.rootsPerReplicate,
+					},
 					gainsForRelight,
 				);
 				if (!recomputed) return refuse('withheld', 'relight-invalid-gains');
 				variability = recomputed;
 				stagedVariability = variability;
+				if (plan) {
+					// Kept light has the limits of the budget that it was traced under.
+					const pilot = retained.ws6Design?.fieldPilot;
+					allocationReport = {
+						...ws6PlanAllocation(plan, 'relight-reused', {
+							leaves: retained.cellIds.length,
+							bytes: retained.cellIds.length * RECEIVER_LEAF_BYTES,
+						}),
+						...(pilot ? { fieldPilot: scaleWs6FieldPilot(pilot, gainsForRelight) } : {}),
+					};
+					if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
+				}
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
-				if (!holdScratch && plan?.terminalTargets && retainedEvidence) {
-					const targets = await openTargets(plan.terminalTargets);
-					if (!targets) return cancelled();
+				const sealedTargets = plan?.terminalTargets ?? keptTargets;
+				if (!holdScratch && sealedTargets && retainedEvidence) {
+					const openedTargets = await openTargets(sealedTargets);
+					if (!openedTargets) return cancelled();
+					// A continuation relight plan already carries targets scaled by its
+					// gains; a direct relight reuses the retained sealed targets and
+					// scales them here.
+					const targets = plan?.terminalTargets
+						? openedTargets
+						: scaleWs6TerminalTargets(openedTargets, gainsForRelight);
 					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
+					accountForAccuracy(targets, retainedEvidence, terminalReport, {
+						gains: gainsForRelight,
+						// Its streams keep the names they were drawn under, whatever lights it now.
+						designEpoch: retained.ws6Design?.designEpoch ?? null,
+						replicates: retained.replicates,
+						techniques: [],
+					});
 				}
 				retainedStatistics = retained.statistics;
 				uStoreOutcome = retained.uStoreOutcome;
@@ -3059,27 +5312,33 @@ async function runProductionSession(
 				const committed = store!.getCommittedCounts();
 				const committedBySource: Record<string, number[]> = {};
 				for (const source of admitted) {
-					committedBySource[source.sourceId] = committed.bySourceReplicate
-						.filter((entry) => entry.sourceId === source.sourceId)
-						.sort((a, b) =>
-							a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0,
-						)
-						.map((entry) => entry.roots);
-				}
-				const gathered = new Map<string, GatheredField>();
-				for (const sourceId of gatheredLight?.sourceIds ?? []) {
-					const light = gatheredLight!.read(sourceId);
-					if (light) gathered.set(sourceId, light);
+					committedBySource[source.sourceId] =
+						residentCommitted[source.sourceId] ??
+						committed.bySourceReplicate
+							.filter((entry) => entry.sourceId === source.sourceId)
+							.sort((a, b) =>
+								a.replicateId < b.replicateId ? -1 : a.replicateId > b.replicateId ? 1 : 0,
+							)
+							.map((entry) => entry.roots);
 				}
 				rootRanges = sealedRangesMutable.map((range) => ({ ...range }));
-				gatheredReport = [...gathered].map(([sourceId, { samplesPerCell, flux }]) => ({
-					sourceId,
-					samplesPerCell,
-					flux,
-				}));
 				sliceClock.beginUnit('ws6-reconstruction');
+				const reconDir = buildResidentPageDirectory(activeMesh);
+				const prevForTop = designs?.planning() ?? null;
+				if (prevForTop?.topologies) {
+					if (!operatorTopologies.open && prevForTop.topologies.open)
+						operatorTopologies.open = prevForTop.topologies.open;
+					if (!operatorTopologies.closed && prevForTop.topologies.closed)
+						operatorTopologies.closed = prevForTop.topologies.closed;
+				}
 				const operatorRun = await runCooperativeSteps(
-					ws6FieldOperatorSteps({ mesh: activeMesh, committedBySource, sourceIds, broadSources }),
+					ws6FieldOperatorSteps({
+						mesh: activeMesh,
+						committedBySource,
+						sourceIds,
+						broadSources,
+						topologies: operatorTopologies,
+					}),
 					sliceClock,
 					halted,
 				);
@@ -3090,6 +5349,67 @@ async function runProductionSession(
 					labels.add('ws6-reconstruction-failed');
 					return refuse('withheld', `ws6-reconstruction-${pooled.reason}`, pooled.message);
 				}
+				if (designs && (operatorTopologies.open || operatorTopologies.closed)) {
+					const cur = designs.planning();
+					if (cur && cur.directory === reconDir) {
+						designs.keepPlanning({
+							...cur,
+							topologies: {
+								open: operatorTopologies.open,
+								closed: operatorTopologies.closed,
+							},
+						});
+					}
+				}
+				const terminalTargets =
+					kind === 'continuation' && !holdScratch && plan?.terminalTargets
+						? await openTargets(plan.terminalTargets)
+						: null;
+				if (halted()) return cancelled();
+				if (staying) {
+					// Everything is traced: what it was traced with makes room.
+					if (!holdScratch) residentSession?.end();
+					const found = await solveStaying(pooled.operators, terminalTargets, !holdScratch);
+					if (halted()) {
+						if (typeof found !== 'string') found.late.letGo();
+						return cancelled();
+					}
+					if (typeof found === 'string') {
+						const later = plan!.milestones
+							.slice(stepDone)
+							.flatMap(({ ranges }) => bySource(ranges).flatMap(([, own]) => own));
+						const over = await bringLight(found, later);
+						if (over) return over;
+					} else {
+						stayed = found;
+						own.late = found.late;
+						labels.add('gpu-resident-light');
+						// Nothing traces more of it, and the pages are all that is read from here on.
+						if (!holdScratch) dropLights();
+					}
+				}
+				/** A source that cannot be read is not one without light: nothing may be made of the others alone. */
+				const gatheredLost = () => !stayed && gatheredLight !== null && !gatheredLight.sound;
+				if (gatheredLost()) return refuse('withheld', 'gathered-light-lost');
+				const gathered = new Map<string, GatheredField>();
+				for (const sourceId of stayed ? [] : (gatheredLight?.sourceIds ?? [])) {
+					const light = gatheredLight!.read(sourceId);
+					if (light) gathered.set(sourceId, light);
+				}
+				gatheredReport = stayed
+					? (gatheredLight?.sourceIds ?? []).map((sourceId) => ({
+							sourceId,
+							samplesPerCell: GATHER_BATCHES * gatheredLight!.samplesOf(sourceId)!.direct,
+							flux: fluxOf(
+								stayed!.late.light.tallies.get(sourceId)!.gathered ??
+									new Float64Array(3 * plan!.replicateCount),
+							).flux,
+						}))
+					: [...gathered].map(([sourceId, { samplesPerCell, flux }]) => ({
+							sourceId,
+							samplesPerCell,
+							flux,
+						}));
 				/** How the session ends when one of the two below cannot finish; the other then stops. */
 				let ended: (() => CausticOutcome) | null = null;
 				const end = (how: () => CausticOutcome) => {
@@ -3107,10 +5427,31 @@ async function runProductionSession(
 					labels.add('u-store-withheld');
 					labels.add(`u-store-withheld:${reason}`);
 				};
-				/** Tables of the light that glossy receivers got. */
+				/** Fits the table that was built into the budget, or withholds it. */
+				const keepTable = (last: boolean) => {
+					if (last && !uStoreOutcome!.store) uCollector!.abandon();
+					const keepU = () =>
+						chargeUTable?.(uCollector!.bytes, uStoreOutcome!.bytes, holdScratch) !== false;
+					if (!keepU()) {
+						// First the table: the rows alone can still make the next one.
+						uStoreOutcome = refusedU();
+						if (last || !keepU()) uCollector!.abandon();
+						keepU();
+					}
+					if (uStoreOutcome!.store) labels.add('u-store-built');
+					else if (uStoreOutcome!.withheldReason) withheldU(uStoreOutcome!.withheldReason);
+				};
 				const buildMoments = async (): Promise<void> => {
 					if (!uCollector?.active) return;
 					const last = !holdScratch;
+					if (stayed) {
+						uStoreOutcome = uCollector.lateStore({
+							late: stayed.late,
+							cellOf: rowLookup(sortedLeafIds),
+							last,
+						});
+						return keepTable(last);
+					}
 					const totalRootsBySource = Object.fromEntries(
 						Object.entries(committedBySource).map(([id, counts]) => [
 							id,
@@ -3123,6 +5464,7 @@ async function runProductionSession(
 							operators: pooled.operators,
 							broadSources,
 							responseOf: uCollector.responseOf,
+							topologies: operatorTopologies,
 							helpers: () => help?.smoothers() ?? [],
 							kept: holdScratch ? undefined : keptLanes,
 						}),
@@ -3141,6 +5483,13 @@ async function runProductionSession(
 							gatheredSamples: Object.fromEntries(
 								[...gathered].map(([id, light]) => [id, light.samplesPerCell]),
 							),
+							...(planarFields
+								? {
+										planarDraws: Object.fromEntries(
+											[...planarFields].map(([id, res]) => [id, res.totalDraws]),
+										),
+									}
+								: {}),
 							smoother: smoothing.value.smoother,
 							smoothBands: last && kind === 'continuation',
 							...(chargeUBuild ? { charge: chargeUBuild } : {}),
@@ -3150,17 +5499,7 @@ async function runProductionSession(
 					);
 					if (!builtU) return end(cancelled);
 					uStoreOutcome = builtU.value;
-					if (last && !uStoreOutcome.store) uCollector.abandon();
-					const keepU = () =>
-						chargeUTable?.(uCollector!.bytes, uStoreOutcome!.bytes, holdScratch) !== false;
-					if (!keepU()) {
-						// First the table: the rows alone can still make the next one.
-						uStoreOutcome = refusedU();
-						if (last || !keepU()) uCollector.abandon();
-						keepU();
-					}
-					if (uStoreOutcome.store) labels.add('u-store-built');
-					else if (uStoreOutcome.withheldReason) withheldU(uStoreOutcome.withheldReason);
+					keepTable(last);
 				};
 				if (uCollector?.active && chargeURows?.() === false) {
 					uStoreOutcome = refusedU();
@@ -3185,42 +5524,113 @@ async function runProductionSession(
 				};
 				/** The light that the photons and the gathering left on every cell. */
 				const buildField = async (): Promise<void> => {
-					const rawReadMesh = adaptiveRefinement
-						? ({
-								...activeMesh,
-								cells: activeMesh.cells.map((cell) =>
-									cell.isLeaf &&
-									(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
-										? { ...cell, measureLeafId: cell.cellId, baseCellId: cell.cellId }
-										: cell,
-								),
-							} as ReceiverMesh)
-						: activeMesh;
-					const raw = await resolveRawReceiverFieldFromReaderCooperative(
-						{
-							reader,
-							mesh: rawReadMesh,
-							functional: { kind: 'basis-channels' },
-							channelSignedness: lanes.basis.channels.map((channel) => channel.signed),
-							...(lanes.spectralDualMap ? { spectralDualMap: lanes.spectralDualMap } : {}),
-							sourceFilter: null,
-							gains,
-							expectedPartitionGeneration: activeMesh.partitionGeneration,
-						},
-						sliceClock,
-						stopped,
-					);
-					if (!raw.ok && raw.reason === 'cancelled') return end(cancelled);
-					if (!raw.ok) return end(() => refuse('withheld', `raw-${raw.reason}`));
+					const channelSignedness = lanes.basis.channels.map((channel) => channel.signed);
+					if (stayed) {
+						const { late, areasM2, operators } = stayed;
+						const made = lateFieldOf({
+							late,
+							cellIds: Object.freeze([...sortedLeafIds]),
+							areasM2,
+							replicates: plan!.replicateCount,
+							basisKey: basisLayoutKey(lanes.basis),
+							channelSignedness,
+							channelUnits: lanes.basis.channels.map((channel) => channel.unit),
+							air,
+							sources: admitted.map(({ sourceId }) => {
+								const seen = gatheredSources.find(
+									(source) => source.sourceId === sourceId && isSampledWhereSeen(source),
+								);
+								return {
+									sourceId,
+									roots: residentCommitted[sourceId]!.reduce((sum, count) => sum + count, 0),
+									operator: ws6OperatorOf(operators, broadSources, sourceId),
+									seen: (seen as Extract<GatheredSource, { kind: 'distant' }>) ?? null,
+									omittedMassBound: stayed!.omitted.get(sourceId)!,
+									terms: stayed!.terms.get(sourceId)!,
+								};
+							}),
+						});
+						const report = await runCooperativeSteps(
+							ws6OperatorReportSteps(operators),
+							sliceClock,
+							stopped,
+						);
+						if (!report) return end(cancelled);
+						field = made.field;
+						reconstruction = {
+							...report.value,
+							laneCount: 3 * admitted.length,
+							iterations: made.iterations,
+							maxRelativeResidualInf: made.maxResidual,
+							massDrift: made.massDrift,
+						};
+						stagedReconstruction = reconstruction;
+						return;
+					}
+					const stored = admitted.filter(({ sourceId }) => !residentFields.has(sourceId));
+					let storedField: RawReceiverField;
+					if (stored.length > 0) {
+						const rawReadMesh = adaptiveRefinement
+							? ({
+									...activeMesh,
+									cells: activeMesh.cells.map((cell) =>
+										cell.isLeaf &&
+										(cell.measureLeafId !== cell.cellId || cell.baseCellId !== cell.cellId)
+											? {
+													...cell,
+													measureLeafId: cell.cellId,
+													baseCellId: cell.cellId,
+												}
+											: cell,
+									),
+								} as ReceiverMesh)
+							: activeMesh;
+						const read = await resolveRawReceiverFieldFromReaderCooperative(
+							{
+								reader,
+								mesh: rawReadMesh,
+								functional: { kind: 'basis-channels' },
+								channelSignedness,
+								...(lanes.spectralDualMap ? { spectralDualMap: lanes.spectralDualMap } : {}),
+								// The GPU keeps the others, and the store would wait for them.
+								sourceFilter: residentFields.size > 0 ? stored.map((s) => s.sourceId) : null,
+								gains,
+								expectedPartitionGeneration: activeMesh.partitionGeneration,
+							},
+							sliceClock,
+							stopped,
+						);
+						if (!read.ok && read.reason === 'cancelled') return end(cancelled);
+						if (!read.ok) return end(() => refuse('withheld', `raw-${read.reason}`));
+						storedField = read.field;
+					} else
+						storedField = {
+							contract: 'g4-raw-receiver-field/v1',
+							generation: reader.generation,
+							status: 'measured',
+							basisKey: basisLayoutKey(lanes.basis),
+							dimension: laneCount,
+							channelSignedness,
+							channelUnits: lanes.basis.channels.map((channel) => channel.unit),
+							sources: {},
+							cells: {},
+							omittedMassBound: 0,
+						};
+					const rawField = withResidentSources(storedField, residentFields, gains);
+					const planarMeanBySource = planarFields
+						? new Map([...planarFields].map(([id, res]) => [id, res.meanExtensive]))
+						: undefined;
 					const solved = await runCooperativeSteps(
 						ws6ReconstructedFieldSteps({
 							mesh: activeMesh,
-							raw: raw.field,
+							raw: rawField,
 							committedBySource,
 							sourceIds,
 							operators: pooled.operators,
 							broadSources,
 							gathered,
+							...(planarMeanBySource ? { planar: planarMeanBySource } : {}),
+							...(residentFields.size > 0 ? { resident: residentFields } : {}),
 							gatheredAir: air,
 							helpers: () => help?.smoothers() ?? [],
 							kept: holdScratch ? undefined : keptLanes,
@@ -3272,30 +5682,67 @@ async function runProductionSession(
 					let samplingLaw: string | null = null;
 					let rootsStat = 0;
 					let baseGain = 1;
-					for (const domainKey of domain.listDomainKeys()) {
-						if (!(await sliceClock.checkpoint(halted))) return cancelled();
-						const integral = live.readDomainIntegral({
-							domainKey,
-							expectedPartitionGeneration: activeMesh.partitionGeneration,
-							functional: { kind: 'basis-channels' },
-							sourceFilter: [source.sourceId],
-							gains: { [source.sourceId]: 1 },
-						});
-						if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
-						const contribution = integral.sourceContributions[0];
-						if (!contribution) continue;
-						rootsStat = Math.max(rootsStat, contribution.roots);
-						baseGain = contribution.baseGain;
-						for (let c = 0; c < 3; c++)
-							fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
-						const covariance = contribution.integratedCovarianceBase;
-						if (covariance.ok) {
+					const tallies = stayed?.late.light.tallies.get(source.sourceId);
+					const residentRes = residentFields.get(source.sourceId);
+					if (tallies) {
+						rootsStat = residentCommitted[source.sourceId]!.reduce((sum, n) => sum + n, 0);
+						covarianceOkAny = true;
+						estimator = 'replicate-sample-covariance';
+						samplingLaw = 'iid';
+						// The three draw apart from one another, so their whole covariances add.
+						for (const tally of [tallies.photons, tallies.gathered, tallies.planar]) {
+							if (!tally) continue;
+							const { flux, covariance } = fluxOf(tally);
+							for (let i = 0; i < 3; i++) {
+								fluxVec[i]! += flux[i]!;
+								for (let j = 0; j < 3; j++) covarianceSum[i]![j]! += covariance![i]![j]!;
+							}
+						}
+					} else if (residentRes) {
+						rootsStat = residentRes.totalRoots;
+						const { flux, covariance } = residentRes.jointMoment;
+						for (let c = 0; c < 3; c++) fluxVec[c]! += flux[c]!;
+						if (covariance) {
 							covarianceOkAny = true;
-							estimator = covariance.estimator;
-							samplingLaw = covariance.samplingLawKind;
+							estimator = 'replicate-sample-covariance';
+							samplingLaw = 'iid';
 							for (let i = 0; i < 3; i++)
-								for (let j = 0; j < 3; j++)
-									covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+								for (let j = 0; j < 3; j++) covarianceSum[i]![j]! += covariance[i]![j]!;
+						}
+					} else {
+						for (const domainKey of domain.listDomainKeys()) {
+							if (!(await sliceClock.checkpoint(halted))) return cancelled();
+							const integral = live.readDomainIntegral({
+								domainKey,
+								expectedPartitionGeneration: activeMesh.partitionGeneration,
+								functional: { kind: 'basis-channels' },
+								sourceFilter: [source.sourceId],
+								gains: { [source.sourceId]: 1 },
+							});
+							if (integral.status !== 'measured' && integral.status !== 'provisional') continue;
+							const contribution = integral.sourceContributions[0];
+							if (!contribution) continue;
+							rootsStat = Math.max(rootsStat, contribution.roots);
+							baseGain = contribution.baseGain;
+							for (let c = 0; c < 3; c++)
+								fluxVec[c] = fluxVec[c]! + (contribution.integratedFluxBase[c] ?? 0);
+							const covariance = contribution.integratedCovarianceBase;
+							if (covariance.ok) {
+								covarianceOkAny = true;
+								estimator = covariance.estimator;
+								samplingLaw = covariance.samplingLawKind;
+								for (let i = 0; i < 3; i++)
+									for (let j = 0; j < 3; j++)
+										covarianceSum[i]![j] = covarianceSum[i]![j]! + covariance.fullMatrix[i]![j]!;
+							}
+						}
+						if (covarianceOkAny && estimator !== 'within-replicate-iid') {
+							// Domains of one replicate share its roots: they are added before they are compared.
+							const sums = live.readReplicateLeafSums(source.sourceId, sortedLeafIds);
+							const joint = sums && jointMomentOfLeaves(sums)?.covariance;
+							covarianceOkAny = !!joint;
+							for (let i = 0; joint && i < 3; i++)
+								for (let j = 0; j < 3; j++) covarianceSum[i]![j] = joint[i]![j]!;
 						}
 					}
 					const light = gathered.get(source.sourceId);
@@ -3303,6 +5750,12 @@ async function runProductionSession(
 						for (let c = 0; c < 3; c++) fluxVec[c]! += light.flux[c]!;
 						for (let i = 0; light.covariance && i < 3; i++)
 							for (let j = 0; j < 3; j++) covarianceSum[i]![j]! += light.covariance[i]![j]!;
+					}
+					const planarRes = tallies ? null : planarFields?.get(source.sourceId);
+					if (planarRes) {
+						for (let c = 0; c < 3; c++) fluxVec[c]! += planarRes.flux[c]!;
+						for (let i = 0; planarRes.covariance && i < 3; i++)
+							for (let j = 0; j < 3; j++) covarianceSum[i]![j]! += planarRes.covariance[i]![j]!;
 					}
 					retainedMoments.push({
 						sourceId: source.sourceId,
@@ -3341,15 +5794,34 @@ async function runProductionSession(
 					momentEntryBytes(laneCount);
 				if (kind === 'continuation' && !holdScratch && plan?.terminalTargets) {
 					sliceClock.beginUnit('ws6-terminal-checks');
-					const targets = await openTargets(plan.terminalTargets);
+					const targets = terminalTargets;
 					if (!targets) return cancelled();
-					const measured = await runWs6MeshSteps(measureTerminalSteps(targets), sliceClock, halted);
+					const measured = await runWs6MeshSteps(
+						measureTerminalSteps(targets, stayed),
+						sliceClock,
+						halted,
+					);
 					if (!measured) return cancelled();
 					terminalEvidence = measured.value;
-					if (terminalEvidence)
+					const noise = stayed
+						? noiseOf(stayed.late.light.noise, plan.replicateCount)
+						: await measureNoise(pooled.operators, field);
+					if (noise === 'cancelled') return cancelled();
+					if (terminalEvidence && noise)
+						terminalEvidence = { ...terminalEvidence, fieldNoise: noise };
+					if (terminalEvidence) {
 						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
+						accountForAccuracy(targets, terminalEvidence, terminalReport, {
+							gains: {},
+							designEpoch: productionDesignEpoch,
+							replicates: plan.replicateCount,
+							techniques: measuredTechniques,
+						});
+					}
 					sliceClock.beginUnit(SESSION_PHASE);
 				}
+				// The checks read it again, and a fault may have been told since the field was made.
+				if (gatheredLost()) return refuse('withheld', 'gathered-light-lost');
 				// Nothing reads the statistics after the last milestone.
 				if (!holdScratch) releaseStore();
 				timelineLease?.advancePhase('rhs');
@@ -3414,28 +5886,50 @@ async function runProductionSession(
 				const set = d1.patches(epoch, sourcesKey);
 				if (!set) return { status: 'superseded', epoch, reason: 'd1-superseded' };
 				sliceClock.beginUnit('rhs');
-				const rhs = await buildCausticQOnlyRhsCooperative(
-					{
-						mesh: activeMesh,
-						field,
-						set,
-						bindings: activePatchBindings,
-						reflectance: reflectance as ReflectanceTable,
-						identity,
-						expected: identity,
-						expectedChannelUnits: lanes.basis.channels.map((channel) => channel.unit),
-						...(spectralFirst ? { spectralFirst: true } : {}),
-						kept: observers.overlaps,
-						sourceUnits: snapshot.units.source,
-						expectedSourceUnits: snapshot.units.source,
-						isLive: () => ({ live: !halted(), reason: 'superseded' }),
+				const rhsOf = (resident: ResidentIrradiance | null) =>
+					buildCausticQOnlyRhsCooperative(
+						{
+							...(resident ? { resident } : {}),
+							mesh: activeMesh,
+							field,
+							set,
+							bindings: activePatchBindings,
+							reflectance: reflectance as ReflectanceTable,
+							identity,
+							expected: identity,
+							expectedChannelUnits: lanes.basis.channels.map((channel) => channel.unit),
+							...(spectralFirst ? { spectralFirst: true } : {}),
+							kept: observers.overlaps,
+							...(observers.projectQToPatches
+								? { gpuProjectQToPatches: observers.projectQToPatches }
+								: {}),
+							sourceUnits: snapshot.units.source,
+							expectedSourceUnits: snapshot.units.source,
+							isLive: () => ({ live: !halted(), reason: 'superseded' }),
+						},
+						sliceClock,
+						halted,
+					);
+				let rhs = await rhsOf(
+					own.late && {
+						irradiance: own.late.light.irradiance,
+						read: () => own.late!.light.readIrradiance(),
+						flux: [0, 1, 2].map((c) =>
+							retainedStatistics.reduce(
+								(sum, of) => sum + (relightGains?.[of.sourceId] ?? 1) * of.integratedFluxBase[c]!,
+								0,
+							),
+						),
 					},
-					sliceClock,
-					halted,
 				);
+				if (!rhs.ok && rhs.reason === 'light-on-gpu' && (await own.late!.fill())) {
+					labels.add('rhs-light-brought');
+					rhs = await rhsOf(null);
+				}
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!rhs.ok && rhs.reason === 'cancelled') return cancelled();
 				if (!rhs.ok) return refuse('withheld', `rhs-${rhs.reason}`, rhs.message);
+				for (const rhsLabel of rhs.provenance.labels) labels.add(rhsLabel);
 				await pause();
 				if (halted()) return cancelled();
 				sliceClock.beginUnit('rhs-resident');
@@ -3446,6 +5940,7 @@ async function runProductionSession(
 					snapshot,
 					result: rhs,
 					capacityOwner: 'g4-caustic-rhs',
+					ceilings,
 				});
 				if (!resident.ok) return refuse('withheld', `rhs-${resident.reason}`, resident.message);
 				rhsResidentBytes = resident.resident.reservedBytes;
@@ -3484,7 +5979,11 @@ async function runProductionSession(
 						return refuse('absent', combinedResult.caustic.reason ?? 'zero-caustic-rhs');
 					if (combinedResult.caustic?.status === 'withheld')
 						return refuse('withheld', combinedResult.caustic.reason ?? 'caustic-withheld');
-					return { status: 'superseded', epoch, reason: 'ordinary-baseline-unavailable' };
+					return {
+						status: 'superseded',
+						epoch,
+						reason: 'ordinary-baseline-unavailable',
+					};
 				}
 				const coupled = buildCausticWorldReadback({
 					ordinary,
@@ -3499,6 +5998,7 @@ async function runProductionSession(
 				phase('coupled-d1');
 				if (halted()) return cancelled();
 			}
+			keepTopologies(holdScratch);
 			if (timelineLease) {
 				if (holdScratch) {
 					timelineLease.advancePhase('forward');
@@ -3573,6 +6073,9 @@ async function runProductionSession(
 						field,
 						sourcesInOrder: sourceIds,
 						statistics: retainedStatistics,
+						pathLabels: Object.fromEntries(
+							[...pathLabels].map(([sourceId, named]) => [sourceId, [...named].sort()]),
+						),
 						reconstruction,
 						uStoreOutcome,
 						recomputeCostMs: measuredRecomputeCostMs,
@@ -3590,10 +6093,25 @@ async function runProductionSession(
 										})),
 										terminalTargets: plan.terminalTargets ?? null,
 										terminalEvidence,
+										...(allocationReport?.fieldPilot
+											? { fieldPilot: allocationReport.fieldPilot }
+											: {}),
+										designEpoch: productionDesignEpoch,
 									},
 								}
 							: {}),
 						preserveHigherRetained: job.designEpochTag === 'first-light',
+						...(built && baseCells
+							? {
+									receivers: {
+										built,
+										cells: baseCells,
+										coarsened: labels.has('receiver-coarsened'),
+										mesh: activeMesh,
+										drop: geometryCache.dropper(built),
+									},
+								}
+							: {}),
 					});
 					const retained = await runCooperativeSteps(retaining, sliceClock, halted);
 					if (!retained) return cancelled();
@@ -3706,7 +6224,7 @@ async function runProductionSession(
 				receiverSupportBytes: supportBytes(activeMesh),
 				receiverAccountedBytes,
 				graphAdjacencyBytes: 48 * receiverFaces(activeMesh).count,
-				cgTemporaryBytes: 11 * leaves.length * 8,
+				cgTemporaryBytes: WS6_SOLVE_CELL_BYTES * leaves.length,
 				fieldBytes: fieldValueBytes(field) * 2,
 				rhsResidentBytes,
 				d1RetainedBytes: combined?.work.memory?.retained ?? 0,
@@ -3728,6 +6246,9 @@ async function runProductionSession(
 				labels.add(`d1-${combined.quality}`);
 				for (const label of combined.labels) labels.add(`d1-${label}`);
 			}
+			coverageState.published = true;
+			coverageState.readbackQualified = readback.qualified;
+			coverageState.d1Labels = combined ? [...combined.labels] : [];
 			return {
 				status: 'published',
 				epoch,
@@ -3738,20 +6259,47 @@ async function runProductionSession(
 				reflectance: [...reflectance],
 				casterKey: casters.join('|'),
 				maxCasterRoughness: scan.maxRoughness,
-				report: report({ memory, variability, reconstruction }),
+				report: report({ memory, variability, reconstruction, outcome: 'published' }),
 			};
 		};
 
+		let identity = input as OpenCausticContinuationInput;
+		if (settled) {
+			const look = plan!;
+			// Only light that stays on the GPU is worth starting here: the CPU has the plan to make.
+			if (!staying) return failOpen(refuse('withheld', 'ws6-look-not-resident'));
+			traceAhead(look.milestones[0]!.ranges, look.replicateCount);
+			sliceClock.endUnit();
+			const whole = await untilHalted(settled);
+			sliceClock.beginUnit(SESSION_PHASE);
+			if (!whole?.value) return failOpen(cancelled());
+			identity = whole.value;
+			const refused = await admitPlan(identity);
+			if (refused) return failOpen(refused);
+			// A look has no goals; what it traced is counted from the notes of its roots.
+			scoring = await openScoringOfPlan();
+			if (
+				!startsWithLook(plan!, look) ||
+				causticDesignKey(scene, identity.job) !== causticDesignKey(scene, job)
+			)
+				return failOpen(refuse('withheld', 'ws6-look-of-another-plan'));
+			job = identity.job;
+			if (job.ws6Allocation?.sliceTelemetry) sliceClock.absorb(job.ws6Allocation.sliceTelemetry);
+			// The mesh was handed over with the plan, and this session holds it already.
+			if (plannedPartition) designs?.receivers(plannedPartition.partitionGeneration);
+			reportPlan?.();
+			labels.add('ws6-look-begun-early');
+		}
 		const sessionPlan = plan;
 		if (kind === 'continuation') {
 			const plan = sessionPlan!;
 			const continuation: CausticContinuation = {
-				continuationId: input.continuationId,
+				continuationId: identity.continuationId,
 				planKey: plan.planKey,
-				physicalKey: input.physicalKey,
-				realizationKey: input.realizationKey,
-				epochKey: input.epochKey,
-				captureKey: input.captureKey,
+				physicalKey: identity.physicalKey,
+				realizationKey: identity.realizationKey,
+				epochKey: identity.epochKey,
+				captureKey: identity.captureKey,
 				get sealedRanges() {
 					return Object.freeze(sealedRangesMutable.map((r) => ({ ...r })));
 				},
@@ -3776,6 +6324,8 @@ async function runProductionSession(
 							'A milestone step is already in progress.',
 						);
 					stepInFlight = true;
+					// Kept light traces nothing: what went before this step is no forward work of it.
+					if (relightMode) phaseStart = performance.now();
 					try {
 						const protocolFail = (reason: string, message: string): CausticOutcome => {
 							const outcome = refuse('withheld', `ws6-continuation-${reason}`, message);
@@ -3859,19 +6409,44 @@ async function runProductionSession(
 							continuationStopped || input.stopped() || stepInput.stopped?.() === true;
 						currentD1Id = stepInput.d1Id ?? input.id;
 						if (!relightMode) {
-							for (const range of milestone.ranges) {
-								const contextIndex = contexts.findIndex(
-									(c) => c.source.sourceId === range.sourceId,
-								);
-								const traced = await traceRange(
-									contextIndex,
-									`r${range.replicateIndex}`,
-									range.firstOrdinal,
-									range.count,
-								);
-								if (traced.status === 'outcome') {
-									release();
-									return traced.outcome;
+							const sources = bySource(milestone.ranges);
+							for (const [at, [sourceId, ranges]] of sources.entries()) {
+								let again: readonly Ws6MilestoneRange[] = [];
+								if (residentSources.has(sourceId)) {
+									const first = ranges[0]!;
+									if (
+										isUniformPrefix(ranges, plan.replicateCount) &&
+										(await traceResidentSource(
+											sourceId,
+											plan.replicateCount,
+											first.count,
+											first.firstOrdinal,
+										))
+									)
+										continue;
+									if (halted()) {
+										release();
+										return cancelled();
+									}
+									again = giveToStore(sourceId, [
+										...sources.slice(at).flatMap(([, own]) => own),
+										...plan.milestones
+											.slice(stepInput.step + 1)
+											.flatMap((later) => bySource(later.ranges).flatMap(([, own]) => own)),
+									]);
+								}
+								const contextIndex = contexts.findIndex((c) => c.source.sourceId === sourceId);
+								for (const range of [...again, ...ranges]) {
+									const traced = await traceRange(
+										contextIndex,
+										`r${range.replicateIndex}`,
+										range.firstOrdinal,
+										range.count,
+									);
+									if (traced.status === 'outcome') {
+										release();
+										return traced.outcome;
+									}
 								}
 							}
 						}
@@ -3883,10 +6458,14 @@ async function runProductionSession(
 								range.firstOrdinal + range.count;
 						}
 						stepDone += 1;
-						if (!(await finishGathering())) {
+						const ungathered = await finishGathering();
+						if (ungathered) {
 							release();
-							return cancelled();
+							return ungathered;
 						}
+						// The GPU is free from here to the next milestone.
+						const next = plan.milestones[stepInput.step + 1];
+						if (next && !relightMode) traceAhead(next.ranges, plan.replicateCount);
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
 						if (outcome.status !== 'published' || stepInput.finalSeal) {
@@ -3916,14 +6495,25 @@ async function runProductionSession(
 		if (!relightMode) {
 			for (let contextIndex = 0; contextIndex < contexts.length; contextIndex++) {
 				const context = contexts[contextIndex]!;
-				const rootsPerReplicate = plannedPerReplicate[context.source.sourceId]!;
+				const sourceId = context.source.sourceId;
+				const rootsPerReplicate = plannedPerReplicate[sourceId]!;
+				if (residentSources.has(sourceId)) {
+					if (await traceResidentSource(sourceId, budget.replicates, rootsPerReplicate, 0))
+						continue;
+					if (halted()) return failOpen(cancelled());
+					giveToStore(
+						sourceId,
+						contexts.slice(contextIndex).flatMap((later) => whole(later.source.sourceId)),
+					);
+				}
 				for (let r = 0; r < budget.replicates; r++) {
 					const traced = await traceRange(contextIndex, `r${r}`, 0, rootsPerReplicate);
 					if (traced.status === 'outcome')
 						return failOpen(traced.outcome as CausticContinuationRefusal);
 				}
 			}
-			if (!(await finishGathering())) return failOpen(cancelled());
+			const ungathered = await finishGathering();
+			if (ungathered) return failOpen(ungathered);
 			phase('forward');
 			if (halted()) return failOpen(cancelled());
 			await pause();
@@ -3936,11 +6526,45 @@ async function runProductionSession(
 		release();
 		throw error;
 	} finally {
+		endEarlyPilots?.();
+		endPilotSums?.();
 		sliceClock.endUnit();
 	}
 }
 
-type ChartRects = ForwardPlanarChart & { rects: [number, number, number, number][] };
+/** A solve whose light is on the GPU, and what came back of it. */
+type StayedLight = {
+	readonly late: LateSolve;
+	readonly slots: readonly LightSlot[];
+	readonly evidence: ReadonlyMap<string, ReturnType<GatheredLight['evidenceOf']>>;
+	readonly areasM2: Float64Array;
+	readonly operators: Ws6FieldOperators;
+	/** Of each source: terms of the series that solved it, and power that photons may have left out. */
+	readonly terms: ReadonlyMap<string, number>;
+	readonly omitted: ReadonlyMap<string, number>;
+};
+const fluxOf = (tally: Float64Array) =>
+	jointMomentOf(totalsOf(tally, WS6_REPLICATE_COUNT), WS6_REPLICATE_COUNT);
+const noiseOf = (relativeRms: number | null, replicates: number): Ws6FieldNoise | null =>
+	relativeRms !== null && Number.isFinite(relativeRms)
+		? {
+				relativeRms,
+				target: WS6_FIELD_NOISE_TARGET,
+				met: relativeRms <= WS6_FIELD_NOISE_TARGET,
+				contrasts: replicates - 1,
+			}
+		: null;
+
+/** Whether the ranges give every replicate of a source the same roots. */
+const isUniformPrefix = (ranges: readonly Ws6MilestoneRange[], replicates: number): boolean =>
+	ranges.length === replicates &&
+	ranges.every(
+		(range) => range.firstOrdinal === ranges[0]!.firstOrdinal && range.count === ranges[0]!.count,
+	);
+
+type ChartRects = ForwardPlanarChart & {
+	rects: [number, number, number, number][];
+};
 
 /** Group leaves by chart and declare one planar-chart rule per occurrence. */
 function* planarResolverRulesSteps(
@@ -3949,8 +6573,16 @@ function* planarResolverRulesSteps(
 ): Generator<void, ForwardSurfaceResolverRule[], void> {
 	const frameByChart = new Map<string, V1PatchChartBinding>();
 	const outlines = new Map<string, number[]>();
+	const surfaces = new Map<string, { triangles: number[]; bulgeM: number }>();
 	for (const binding of bindings) {
 		if (!frameByChart.has(binding.chartKey)) frameByChart.set(binding.chartKey, binding);
+		const surface = surfaces.get(binding.chartKey) ?? {
+			triangles: [],
+			bulgeM: 0,
+		};
+		surfaces.set(binding.chartKey, surface);
+		for (const value of binding.triangles) surface.triangles.push(value);
+		surface.bulgeM = Math.max(surface.bulgeM, bulgeOf(binding.frame, binding.triangles));
 		if (!binding.underDielectric) continue;
 		const outline = outlines.get(binding.chartKey) ?? [];
 		outlines.set(binding.chartKey, outline);
@@ -3972,6 +6604,7 @@ function* planarResolverRulesSteps(
 		let chart = entry.charts.get(key);
 		if (!chart) {
 			const f = binding.frame;
+			const surface = surfaces.get(key)!;
 			chart = {
 				chartId: cell.chart.chartId,
 				side: cell.side,
@@ -3980,9 +6613,10 @@ function* planarResolverRulesSteps(
 				uAxis: [f.uAxis[0]!, f.uAxis[1]!, f.uAxis[2]!],
 				vAxis: [f.vAxis[0]!, f.vAxis[1]!, f.vAxis[2]!],
 				normal: [f.normal[0]!, f.normal[1]!, f.normal[2]!],
-				planeToleranceM: 1e-4,
+				planeToleranceM: FLAT_WITHIN_M,
 				rects: [],
 				...(outlines.has(key) ? { outline: outlines.get(key)! } : {}),
+				...(surface.bulgeM > FLAT_WITHIN_M ? { curved: surface } : {}),
 			};
 			entry.charts.set(key, chart);
 		}

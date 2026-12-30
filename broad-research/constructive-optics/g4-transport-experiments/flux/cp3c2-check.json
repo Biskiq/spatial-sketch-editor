@@ -1,0 +1,106 @@
+{
+  "contract": "g4-cp3c2-b-evidence/v1",
+  "commit": "059efb2d29d65d7851d5d24cb465a4cff142ba20",
+  "timestamp": "2026-12-29T14:29:18Z",
+  "scope": "Fresh CPU isolated-path Python/NumPy benchmark (bench.py, flux.py, reference.py, check.py). Timings are medians on the local Apple M2 CPU with the README's single-thread limits (OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1). These are isolated-path measurements at matched peak error with fully charged patch work, not GPU whole-job adoption. No GPU flux harness exists in this folder, so no GPU B run is claimed.",
+  "commands": [
+    "uv run --with numpy python check.py  # run in flux/ against tracked runs.csv.gz; exit 0",
+    "OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 uv run --with numpy python -B bench.py  # run in an isolated temp copy of flux/ so tracked runs.csv.gz and results.txt stay untouched; exit 0; full output in results-cp3c2.txt",
+    "uv run --with numpy python -B check.py  # run in that temp copy after the fresh benchmark; exit 0"
+  ],
+  "fresh": {
+    "selectionRule": "Point arm at 131,072 roots; flux arm at the first tested flux budget whose upper peak-RMSE bootstrap 95% bound is below 1% (sphere 32,768; block and mirror 3,200). 48 independent solves per arm/budget.",
+    "sphere": {
+      "sequence": "sun disc -> sphere, transmit twice",
+      "point": {
+        "roots": 131072,
+        "peakRmsePct": 1.212,
+        "peakCi95": [0.968, 1.435],
+        "medianMs": 66.427
+      },
+      "flux": {
+        "roots": 32768,
+        "peakRmsePct": 0.708,
+        "peakCi95": [0.575, 0.837],
+        "medianMs": 19.21
+      },
+      "medianSpeedRatio": 3.458,
+      "speedRatioCi95": [3.423, 3.468],
+      "largestCellRmseRatio": 0.5836,
+      "clears10xLower95Bound": false
+    },
+    "block": {
+      "sequence": "rectangle -> block, opposite faces",
+      "point": {
+        "roots": 131072,
+        "peakRmsePct": 10.077,
+        "peakCi95": [8.179, 11.893],
+        "medianMs": 54.66
+      },
+      "flux": {
+        "roots": 3200,
+        "peakRmsePct": 0.735,
+        "peakCi95": [0.612, 0.855],
+        "medianMs": 2.967
+      },
+      "medianSpeedRatio": 18.421,
+      "speedRatioCi95": [17.922, 19.201],
+      "largestCellRmseRatio": 0.1253,
+      "clears10xLower95Bound": true
+    },
+    "mirror": {
+      "sequence": "rectangle -> mirror -> pane",
+      "point": {
+        "roots": 131072,
+        "peakRmsePct": 17.658,
+        "peakCi95": [14.518, 20.676],
+        "medianMs": 29.179
+      },
+      "flux": {
+        "roots": 3200,
+        "peakRmsePct": 0.627,
+        "peakCi95": [0.522, 0.726],
+        "medianMs": 2.811
+      },
+      "medianSpeedRatio": 10.379,
+      "speedRatioCi95": [10.336, 10.49],
+      "largestCellRmseRatio": 0.0439,
+      "clears10xLower95Bound": true
+    }
+  },
+  "checks": {
+    "freshAfterBenchmark": {
+      "exitCode": 0,
+      "maxAbsMeanErrorOverSe": {
+        "sphere": { "point": 2.26, "flux": 1.58, "aim": 2.31 },
+        "block": { "point": 2.88, "flux": 3.23, "aim": 3.12 },
+        "mirror": { "point": 3.21, "flux": 2.89, "aim": 2.63 }
+      }
+    },
+    "trackedRuns": {
+      "exitCode": 0,
+      "maxAbsMeanErrorOverSe": {
+        "sphere": { "point": 2.26, "flux": 1.58, "aim": 2.31 },
+        "block": { "point": 2.88, "flux": 3.23, "aim": 3.12 },
+        "mirror": { "point": 3.21, "flux": 2.89, "aim": 2.63 }
+      }
+    }
+  },
+  "verdict": {
+    "twoOfThreeClear10xLower95Bound": true,
+    "clearing": ["block", "mirror"],
+    "notClearing": ["sphere"],
+    "adopted": "none",
+    "detail": "With the README's single-thread command, the paired lower 95% speed-ratio bound clears 10x for block (17.922x) and mirror (10.336x) and misses for sphere (3.423x). This preserves the accepted B decision: block and mirror show a measured CPU isolated-path gain above 10x; the sphere stays on the general route; no production estimator is adopted from this evidence alone."
+  },
+  "discrepanciesVsReadme": [
+    "Fresh ratios are somewhat lower than the archived README values: block 18.421x [17.922, 19.201] vs 20.16x [19.65, 20.87]; mirror 10.379x [10.336, 10.49] vs 10.69x [10.32, 11.03]; sphere 3.458x [3.423, 3.468] vs 3.54x [3.49, 3.57]. Peak RMSE and cell-error values match the README exactly (deterministic seeds); the difference is CPU timing noise between runs.",
+    "Timing is sensitive to thread limits: an additional fresh run without OPENBLAS_NUM_THREADS=1/VECLIB_MAXIMUM_THREADS=1 gave mirror 9.576x [9.459, 9.849] (below the 10x lower bound), while block was 20.591x and sphere 3.473x. The README's accepted command sets the single-thread limits, and that run is the one recorded above.",
+    "The benchmark is Python/NumPy CPU isolated-path only. It does not measure GPU work, discovery in a building, fan-out, repair, residual transport or whole-job adoption."
+  ],
+  "artifacts": {
+    "freshBenchmarkOutput": "broad-research/constructive-optics/g4-transport-experiments/flux/results-cp3c2.txt",
+    "trackedBenchmarkOutput": "broad-research/constructive-optics/g4-transport-experiments/flux/results.txt",
+    "trackedRunsCsv": "broad-research/constructive-optics/g4-transport-experiments/flux/runs.csv.gz"
+  }
+}

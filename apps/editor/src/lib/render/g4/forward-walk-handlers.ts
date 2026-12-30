@@ -2,6 +2,7 @@
  * G4 Stage 2a · Per-vertex surface, receiver, sheet and dielectric handlers
  * for the forward photon walk (A4, A9, A10, C11).
  */
+import { ROULETTE_POWER } from './photon-records';
 import { ggxLobeAlbedo, ggxSchlickAlbedo } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -46,6 +47,7 @@ import {
 import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './path';
 import { reflectsBroadly } from './reflected-gather';
 import type { SpectralLanes } from './wavelength-lanes';
+import { isPlanarSheetEligible } from './planar-sheet';
 
 export const curWalkPower = (ws: ForwardWalkState): number => {
 	const base = ws.scalarPower !== null ? ws.scalarPower : fallbackRelativePower(ws.throughput);
@@ -327,7 +329,10 @@ function applyContinuationRoulette(
 ): boolean {
 	if (physicalDepth + 1 < ws.limits.rouletteStartBounce) return true;
 	const pNow = curWalkPower(ws);
-	const q = Math.min(0.95, Math.max(0.05, pNow / Math.max(1e-12, ws.launchPower * ws.branchShare)));
+	const q = Math.min(
+		0.95,
+		Math.max(0.05, pNow / Math.max(1e-12, ROULETTE_POWER * ws.launchPower * ws.branchShare)),
+	);
 	if (ws.rng.bounce(step, 'roulette', { lane }) >= q) {
 		ws.rouletteKills += 1;
 		ws.rouletteResidual += pNow;
@@ -392,8 +397,11 @@ export function handleOpaqueWalkHit(
 
 	const crossedSheet = ws.gathering === 'gathered';
 	const gathered = crossedSheet || ws.gathering === 'reflected';
-	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && !gathered;
+	const ownedByPlanarWord =
+		ws.planarWordStage === 2 || ws.planarWordStage === 3 || ws.planarWordStage === 5;
+	const canDeposit = prefixAllowsIncidentDeposit(ws.flags) && !gathered && !ownedByPlanarWord;
 	ws.gathering = 'off';
+	ws.planarWordStage = 4;
 	let depositedHere = false;
 
 	if (canDeposit) {
@@ -401,6 +409,12 @@ export function handleOpaqueWalkHit(
 		if (depState === 'unresolved') return false;
 		depositedHere = depState === 'deposited';
 	}
+	ws.onPhysicalEvent?.({
+		kind: 'opaque',
+		path: hit.instancePath,
+		insidePaths: ws.stack.map((entry) => entry.occurrencePath),
+		deposited: depositedHere,
+	});
 
 	const specRes = hasSpecularLobe(shading)
 		? scatterForwardOpaqueSpecular(
@@ -412,7 +426,7 @@ export function handleOpaqueWalkHit(
 				ws.rng.bounce(step, 'direction-u', { lane }),
 				ws.rng.bounce(step, 'direction-v', { lane }),
 				ws.rng.bounce(step, 'label', { lane }),
-				ws.ctx.opaqueProposalMode ?? 'label-after-direction',
+				ws.ctx.opaqueProposalMode ?? 's-only-proposal',
 			)
 		: ({ outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' } as const);
 
@@ -448,9 +462,11 @@ export function handleOpaqueWalkHit(
 			'absorbed',
 			canDeposit
 				? 'intentionally-excluded-receiver'
-				: gathered
-					? 'gathered-at-receiver'
-					: 'ordinary-direct-diffuse',
+				: ownedByPlanarWord
+					? 'owned-by-planar-word'
+					: gathered
+						? 'gathered-at-receiver'
+						: 'ordinary-direct-diffuse',
 		);
 	}
 	return false;
@@ -489,6 +505,12 @@ export function handleNonOpaqueWalkHit(
 					lane: lane === 0 ? sheetLane++ : 1_000_000 + lane * 1024 + sheetLane++,
 				}),
 		);
+		ws.onPhysicalEvent?.({
+			kind: 'sheet',
+			path: hit.instancePath,
+			outcome: res.outcome,
+			eligible: isPlanarSheetEligible(face),
+		});
 		if (res.outcome === 'absorbed') {
 			ws.absorbedPower += pBefore * sheetAlb.absorbed;
 			ws.rouletteResidual += pBefore * (sheetAlb.reflected + sheetAlb.transmitted);
@@ -511,6 +533,20 @@ export function handleNonOpaqueWalkHit(
 					? 'gathered'
 					: 'off';
 		else if (ws.gathering !== 'clear') ws.gathering = 'off';
+		if (ws.planarWordStage === 0) {
+			const owned =
+				res.outcome === 'transmit' &&
+				isPlanarSheetEligible(face) &&
+				(ws.ctx.ownedPlanarWords?.some((w) => w.sheetPath === hit.instancePath) ?? false);
+			if (owned) {
+				ws.planarWordStage = 1;
+				ws.planarWordSheet = hit.instancePath;
+			} else {
+				ws.planarWordStage = 4;
+			}
+		} else {
+			ws.planarWordStage = 4;
+		}
 		if (res.fallbackConstant) ws.labels.add('sheet-constant-fallback');
 		scaleThroughputAndPower(ws, res.weight, luminance(res.weight));
 		ws.absorbedPower += pBefore * sheetAlb.absorbed;
@@ -591,6 +627,15 @@ export function handleNonOpaqueWalkHit(
 			terminateNoDepositWalk(ws, 'absorbed', res.reason);
 			return false;
 		}
+		ws.onPhysicalEvent?.({
+			kind: 'dielectric',
+			path: hit.instancePath,
+			side: hit.side,
+			event: res.event,
+			delta: res.delta,
+			insideAfter: res.nextStack.some((entry) => entry.occurrencePath === hit.instancePath),
+			normal: [hit.normal[0], hit.normal[1], hit.normal[2]],
+		});
 		scaleThroughputAndPower(ws, [res.weight, res.weight, res.weight], res.weight);
 		const pAfter = curWalkPower(ws);
 		if (res.bsdfWeight > 1 + 1e-6) {
@@ -609,6 +654,69 @@ export function handleNonOpaqueWalkHit(
 		ws.direction = res.outgoingDirection;
 		ws.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 		ws.lastPath = hit.instancePath;
+		if (ws.planarWordStage === 0) {
+			const ownedDirect =
+				hit.side === 'front' &&
+				(ws.ctx.ownedPlanarWords?.some(
+					(w) => w.sheetPath === null && w.solidPath === hit.instancePath,
+				) ??
+					false);
+			if (ownedDirect && res.event === 'transmission') {
+				ws.planarWordStage = 2;
+				ws.planarWordSolid = hit.instancePath;
+			} else if (ownedDirect && res.event === 'reflection' && res.delta) {
+				ws.planarWordStage = 3;
+				ws.planarWordSolid = hit.instancePath;
+			} else {
+				ws.planarWordStage = 4;
+			}
+		} else if (ws.planarWordStage === 1) {
+			const ownedPair =
+				hit.side === 'front' &&
+				ws.planarWordSheet !== null &&
+				(ws.ctx.ownedPlanarWords?.some(
+					(w) => w.sheetPath === ws.planarWordSheet && w.solidPath === hit.instancePath,
+				) ??
+					false);
+			if (ownedPair && res.event === 'transmission') {
+				ws.planarWordStage = 2;
+				ws.planarWordSolid = hit.instancePath;
+			} else if (ownedPair && res.event === 'reflection' && res.delta) {
+				ws.planarWordStage = 3;
+				ws.planarWordSolid = hit.instancePath;
+			} else {
+				ws.planarWordStage = 4;
+			}
+		} else if (ws.planarWordStage === 2) {
+			if (
+				res.event === 'transmission' &&
+				hit.side === 'back' &&
+				ws.planarWordSolid === hit.instancePath
+			) {
+				ws.planarWordStage = 3;
+			} else if (
+				res.event === 'reflection' &&
+				res.delta &&
+				ws.planarWordSolid === hit.instancePath &&
+				res.nextStack.some((entry) => entry.occurrencePath === hit.instancePath)
+			) {
+				ws.planarWordStage = 5;
+			} else {
+				ws.planarWordStage = 4;
+			}
+		} else if (ws.planarWordStage === 5) {
+			if (
+				res.event === 'transmission' &&
+				hit.side === 'back' &&
+				ws.planarWordSolid === hit.instancePath
+			) {
+				ws.planarWordStage = 3;
+			} else {
+				ws.planarWordStage = 4;
+			}
+		} else {
+			ws.planarWordStage = 4;
+		}
 		// A reflection that remains inside the same dielectric occurrence (Fresnel
 		// or total internal reflection) is internal propagation across the solid,
 		// not an external bounce. Fold it into the enclosing history event on a
@@ -654,9 +762,33 @@ function partWavelengths(
 	physicalDepth: number,
 ): void {
 	const parts = lanes.part();
-	const { currentNode, stack, flags, origin, direction, from, lastPath } = ws;
+	ws.onPhysicalEvent?.({ kind: 'part' });
+	const {
+		currentNode,
+		stack,
+		flags,
+		origin,
+		direction,
+		from,
+		lastPath,
+		planarWordStage,
+		planarWordSheet,
+		planarWordSolid,
+	} = ws;
 	const branchShare = ws.branchShare / parts.length;
-	const at = { currentNode, stack, flags, origin, direction, from, lastPath, branchShare };
+	const at = {
+		currentNode,
+		stack,
+		flags,
+		origin,
+		direction,
+		from,
+		lastPath,
+		branchShare,
+		planarWordStage,
+		planarWordSheet,
+		planarWordSolid,
+	};
 	for (let index = parts.length - 1; index >= 0; index--)
 		ws.waiting.push({
 			lanes: parts[index]!,
@@ -676,6 +808,7 @@ function startBranch(ws: ForwardWalkState, branch: WaitingBranch): void {
 	ws.lanes = branch.lanes;
 	ws.gathering = 'off';
 	ws.branch = { index: branch.index, count: branch.count };
+	ws.onPhysicalEvent?.({ kind: 'resume', branch: branch.index });
 	syncLanePower(ws, branch.lanes);
 }
 

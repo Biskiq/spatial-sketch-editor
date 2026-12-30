@@ -1,8 +1,8 @@
 # G4 · Caustic transport programme
 
-**Final planning acceptance requested.** Draft PR #586 continues from
-`9923874d56da773e22edaec974eae69b83b1a63f`. This plan and its executable mathematics are the
-deliverable. No implementation, approval, merge or queue action is implied.
+**Programme register and qualification contract.** The sequence and records below preserve the
+original programme from #586. Use the [synthesis](./g4-synthesis.md) and [replacement roadmap](./g4-roadmap.md)
+for the proposed work after #647. No implementation, approval, merge or queue action is implied.
 
 A creator moves or roughens a real lens. Reflected and transmitted light moves, broadens, changes
 colour and lights the surfaces it reaches, including remote receivers and indirect views. Obsolete
@@ -2465,8 +2465,10 @@ WebGL2 obligations explicitly (not failed, deferred or passed).
   incident Q irradiance (`E_c⁺` on charts; site-lattice integrated irradiance) is packed to a
   site texture and chart bank and applied once through the material direct BRDF
   (`(physical ? diffuseContribution : diffuseColor.rgb) × 1/π`) into
-  `reflectedLight.directDiffuse`; already-reflected return radiance `(B_c − b_c)/π` on charts is
-  added directly to `reflectedLight.indirectDiffuse` without a second material multiply.
+  `reflectedLight.directDiffuse`. What comes back from the surfaces it lit was at first the
+  patch's own `(B_c − b_c)/π`, added as radiance; since WS7 it is `B_c/π` gathered at every chart
+  texel along the retained display rays, and shaded as ordinary bounced light is, because one
+  number for each patch drew that patch's own sampling noise on the walls.
 - **Controller and lifecycle:** `createCausticNavigationStage` mirrors the verified request
   observed by the G3 stage frame hook (`onCaustic`) and the installed display layout key, clears
   the receiver synchronously on generation, invalidation, withholding, release or layout change,

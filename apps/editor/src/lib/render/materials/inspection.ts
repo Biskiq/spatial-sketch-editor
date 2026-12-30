@@ -188,8 +188,6 @@ export function createInspectionCamera(
 		throw new Error(`The inspection camera is unavailable: ${result.reason}`);
 	const camera = new PerspectiveCamera(fovYDegrees, aspect);
 	realizeEvaluatedCamera(camera, result.evaluation, backend);
-	// The realized matrices draw; position and rotation only mirror them for readers.
-	camera.matrix.decompose(camera.position, camera.quaternion, camera.scale);
 	return camera;
 }
 

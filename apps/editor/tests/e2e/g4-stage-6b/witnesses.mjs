@@ -335,9 +335,9 @@ const fullSceneReadback = {
 };
 
 /** What the full scene asks for: six sources, each traced this often in independent parts. */
-const FULL_SOURCES = 6;
+const FULL_SOURCES = 7;
 const FULL_REPLICATES = 8;
-const FULL_ROOTS_PER_REPLICATE = 16_384;
+const FULL_ROOTS_PER_REPLICATE = 32_768;
 
 /** Source and replicate whose committed ranges leave a root out, repeat one or go past the last. */
 function brokenRootRanges(ranges, sources) {
@@ -512,8 +512,8 @@ const fullSceneG4Publication = {
 			];
 		});
 		gate('stage.sources.six', () => [
-			sources().length === 6,
-			`full-scene G4 report covers all six D1 sources (${sources().length})`,
+			sources().length === FULL_SOURCES,
+			`full-scene G4 report covers all ${FULL_SOURCES} D1 sources (${sources().length})`,
 		]);
 		gate('stage.sources.sky', () => [
 			sources().includes('sky'),
@@ -1736,7 +1736,10 @@ const ws8ExplicitUPublication = {
 	},
 };
 
-/** WS8 · A sky-gain edit that arrives as a new revision retraces and rebuilds explicit U. */
+/** Equal but for the rounding of a gain that is found from the light itself. */
+const sameBut = (value, expected) => Math.abs(value - expected) <= 1e-6 * Math.abs(expected);
+
+/** WS8 · A sky-gain edit that arrives as a new revision relights the kept light and its explicit U. */
 const ws8UGainReplay = {
 	id: 'ws8.u-gain-replay',
 	owner: 'WS8',
@@ -1787,26 +1790,31 @@ const ws8UGainReplay = {
 		});
 		gate('ws8.gain.relight-report', () => {
 			const relight = afterReport().lifecycle?.relight ?? null;
+			const gains = relight?.gains ?? {};
 			return [
-				relight?.mode === 'traced' &&
-					relight.forwardSkipped === false &&
-					relight.missReason === 'fresh-design' &&
-					relight.outcome !== 'recombined' &&
-					!afterLabels().includes('relight-reused') &&
-					!afterLabels().includes('u-store-relit'),
-				`a gain edit that arrives as a new project revision designs and traces its own transport (${JSON.stringify(relight)})`,
+				relight?.mode === 'recombined' &&
+					relight.outcome === 'recombined' &&
+					relight.forwardSkipped === true &&
+					relight.statisticsRecomputed === true &&
+					relight.missReason === null &&
+					Object.keys(gains).includes('sky') &&
+					Object.entries(gains).every(([id, gain]) => sameBut(gain, id === 'sky' ? WS8_SKY_GAIN : 1)) &&
+					afterLabels().includes('relight-reused'),
+				`a sky gain that arrives as a new project revision recombines the kept light by 1.5 and leaves every other source at 1 (${JSON.stringify(relight)})`,
 			];
 		});
-		gate('ws8.gain.store-rebuilt', () => {
+		gate('ws8.gain.store-relit', () => {
+			const m0 = beforeReport().memory ?? {};
 			const m = afterReport().memory ?? {};
 			return [
-				afterLabels().includes('u-store-built') &&
+				afterLabels().includes('u-store-relit') &&
+					!afterLabels().includes('u-store-built') &&
 					m.uStoreEntries > 0 &&
-					m.uStoreEvents > 0 &&
-					m.uStoreBytes > 0 &&
+					m.uStoreEntries === m0.uStoreEntries &&
+					m.uStoreEvents === m0.uStoreEvents &&
 					m.uStoreWithheldReason === null &&
 					m.uStoreWithheldLeaves === 0,
-				`replay rebuilds the exact U store (cells=${m.uStoreEntries}, deposits=${m.uStoreEvents}, bytes=${m.uStoreBytes})`,
+				`the kept U table is relit row for row (cells=${m0.uStoreEntries} -> ${m.uStoreEntries}, deposits=${m0.uStoreEvents} -> ${m.uStoreEvents})`,
 			];
 		});
 		gate('ws8.gain.identity-authority', () => {
@@ -1825,7 +1833,7 @@ const ws8UGainReplay = {
 					b0.version !== b1.version &&
 					Array.isArray(b1.labels) &&
 					b1.labels.includes('u-store-bound'),
-				`rebuilt U identity replaces the stale store and issues a new valid publication binding (${b0.version} -> ${b1.version})`,
+				`relit U identity replaces the stale store and issues a new valid publication binding (${b0.version} -> ${b1.version})`,
 			];
 		});
 		gate('ws8.gain.explicit-u-scales', () => {
@@ -1835,18 +1843,21 @@ const ws8UGainReplay = {
 			const u1 = ws8ChannelSum(c1, 'explicitU');
 			const combined0 = ws8ChannelSum(c0, 'combined');
 			const combined1 = ws8ChannelSum(c1, 'combined');
-			// Two independent solves: every source brings its gain times what it brought, within noise.
+			// The same draws: every source brings its gain times what it brought, and its noise too.
 			const [b, a] = [before, after].map((obs) => ws8Report(obs).variability?.perSource ?? {});
 			const ids = Object.keys(b);
-			const off = ids.map((id) => {
+			const scaled = ids.map((id) => {
 				const gain = id === 'sky' ? WS8_SKY_GAIN : 1;
-				const noise = Math.hypot(gain * b[id].standardError, a[id]?.standardError);
-				return Math.abs(a[id]?.flux - gain * b[id].flux) / noise;
+				return (
+					sameBut(a[id]?.flux, gain * b[id].flux) &&
+					sameBut(a[id]?.standardError ** 2, gain ** 2 * b[id].standardError ** 2)
+				);
 			});
 			return [
 				ids.includes('sky') &&
 					ids.length === Object.keys(a).length &&
-					off.every((z) => z <= 4) &&
+					scaled.every(Boolean) &&
+					b.sky.standardError > 0 &&
 					u0 > 0 &&
 					Number.isFinite(u1) &&
 					u1 > u0 &&
@@ -1854,7 +1865,7 @@ const ws8UGainReplay = {
 					Number.isFinite(combined0) &&
 					combined1 > combined0 &&
 					Math.abs(combined1 - combined0) > Math.max(1e-9, combined0 * 1e-6),
-				`sky gain 1.5 increases the explicit-U contribution and the combined radiance (explicitU ${u0} -> ${u1}, combined ${combined0} -> ${combined1}; each source off its gain by ${off.map((z) => z.toFixed(1)).join(', ')} standard errors)`,
+				`sky gain 1.5 increases the explicit-U contribution and the combined radiance (explicitU ${u0} -> ${u1}, combined ${combined0} -> ${combined1}; flux by its gain and variance by its square: ${ids.map((id, i) => `${id} ${scaled[i]}`).join(', ')})`,
 			];
 		});
 		gate('ws8.gain.g4-current-additive', () => {

@@ -116,11 +116,57 @@ describe('a helper that takes every block', () => {
 		const tracers: readonly ForwardHelper[] = solve.tracers();
 		expect(tracers.map(({ alone, room }) => [alone, room])).toEqual([[true, 0]]);
 		solve.trace({} as ForwardBlockTracer, []);
-		expect(solve.tracers()).toEqual([gpu]);
+		const ready: readonly ForwardHelper[] = solve.tracers();
+		expect(ready.map(({ alone, room }) => [alone, room])).toEqual([[true, 5]]);
 		there = [];
 		expect(solve.tracers()).toEqual([]);
 		// Nobody waits for a GPU that is not there, or that will never be asked.
 		expect(pool().beginSolve(scene, setup, () => {}).tracers()).toEqual([]);
 		expect(pool(photons).beginSolve(scene, null, () => {}).tracers()).toEqual([]);
+	});
+
+	it('leaves the workers without receivers of their own until there are paths for them', async () => {
+		const range = ranges[0]! as never;
+		async function told(before: string | null, use: (solve: Solve) => unknown) {
+			let there: ForwardHelper[] = [{ alone: true, room: 5, trace: () => Promise.resolve(null) }];
+			const traces: boolean[] = [];
+			const setup = {} as ForwardTracerSetup;
+			const helpers = createTileHelpers({
+				count: 1,
+				capacity: createOpticalCapacity(),
+				photons: {
+					begin: () => ({ helpers: () => there, end() {} }),
+					gather: () => ({ helpers: () => [], end() {} }),
+					refused: () => before,
+				},
+				spawn: () => ({
+					postMessage: (message) =>
+						void (message.kind === 'solve' && traces.push(message.trace === setup)),
+					terminate() {},
+					onmessage: null,
+					onerror: null,
+				}),
+			});
+			const scene = {
+				occurrences: new Map(),
+				epoch: () => 1,
+				whole: () => ({}),
+			} as unknown as OpticalScene;
+			const solve = helpers.beginSolve(scene, setup, () => {});
+			await later(null, 20);
+			solve.trace({} as ForwardBlockTracer, []);
+			await use(Object.assign(solve, { leave: () => (there = []) }));
+			await later(null, 20);
+			helpers.release();
+			return traces;
+		}
+		type Solve = ReturnType<ReturnType<typeof createTileHelpers>['beginSolve']> & {
+			leave(): unknown;
+		};
+		expect(await told(null, (solve) => solve.tracers())).toEqual([false]);
+		// It gave one back, it left, or it had left the last solve to them.
+		expect(await told(null, (solve) => solve.tracers()[0]!.trace(range))).toEqual([false, true]);
+		expect(await told(null, (solve) => (solve.leave(), solve.tracers()))).toEqual([false, true]);
+		expect(await told('fog', (solve) => solve.tracers())).toEqual([true]);
 	});
 });

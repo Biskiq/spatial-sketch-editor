@@ -14,6 +14,7 @@ import {
 	type GpuDevice,
 	type GpuPipeline,
 } from './device';
+import { letGo } from './let-go';
 import { UNIFORM_BYTES } from './view-pack';
 import { SUM_ROWS } from './wgsl/sums';
 
@@ -26,8 +27,39 @@ export const RUN = 16;
 /** Uniforms of one sample, at an offset that every device takes. */
 export const UNIFORM_STRIDE = 512;
 /** What one submission should take, in milliseconds, and how many may wait on the GPU. */
-const SUBMISSION_MS = 6;
+const SUBMISSION_MS = 10;
 const AHEAD = 2;
+
+/**
+ * How late a device that draws a page says that work is done: a frame at least, and as long as the
+ * page's own frames take where they are slow, whatever the size of a piece. A piece that is judged
+ * by that alone shrinks, takes as long all the same, and shrinks on.
+ */
+const FRAME_MS = 1000 / 60;
+const MOST_LATE_MS = 150;
+/** Units of the smallest piece. */
+const LEAST = 256;
+/** What a piece counts for when the next is done. */
+const FADE = 0.85;
+
+/** Learns from pieces of several sizes which part of their time does not depend on the size. */
+function createDelay() {
+	let late = FRAME_MS;
+	let [n, u, m, uu, um] = [0, 0, 0, 0, 0];
+	return (units: number, ms: number): { readonly late: number; readonly learned: boolean } => {
+		n = FADE * n + 1;
+		u = FADE * u + units;
+		m = FADE * m + ms;
+		uu = FADE * uu + units * units;
+		um = FADE * um + units * ms;
+		const spread = uu / n - (u / n) ** 2;
+		// Pieces of one size say nothing about it: what was learned before stands.
+		if (n < 3 || spread < 0.02 * (u / n) ** 2) return { late, learned: false };
+		const each = Math.max(0, (um / n - (u / n) * (m / n)) / spread);
+		late = Math.min(MOST_LATE_MS, Math.max(FRAME_MS, (m - each * u) / n));
+		return { late, learned: true };
+	};
+}
 
 /** Units of work that fill one submission. It is kept from job to job. */
 export type Pace = { units: number };
@@ -35,25 +67,51 @@ export type Pace = { units: number };
 /** A device that is gone answers nothing more; whoever reads its results finds out. */
 const lost = () => {};
 
+/**
+ * When a device last had something done. Work of several kinds takes turns on it, and none of them
+ * may count the time of the others as its own: it would shrink its pieces to nothing.
+ */
+const lastDone = new WeakMap<GpuDevice, number>();
+
 /** Submits work in pieces that take about as long as they should. */
 export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
 	const waiting: Promise<void>[] = [];
-	let since = 0;
+	let flying = 0;
+	const aim = device.submissionMs ?? SUBMISSION_MS;
+	const delay = device.submissionMs === undefined ? null : createDelay();
+	/** Pieces are often done in pairs, and then the first has the time of both. */
+	let last: { readonly units: number; readonly ms: number } | null = null;
 	return {
 		async submit(commands: unknown, units: number): Promise<void> {
-			const idle = waiting.length === 0;
-			device.queue.submit([commands]);
+			// When nothing is already in flight, the measured wall time includes Canvas RAF slot
+			// scheduling wait (~16.7 ms), not just GPU execution time. Ignore normal idle latency
+			// and only clamp on unmistakable GPU overruns (> 60 ms).
+			const idle = flying === 0;
 			const sent = performance.now();
+			device.queue.submit([commands]);
+			flying++;
 			waiting.push(
 				device.queue.onSubmittedWorkDone().then(() => {
+					flying--;
 					const now = performance.now();
-					const ms = now - Math.max(since, sent);
-					since = now;
+					const ms = now - Math.max(lastDone.get(device) ?? 0, sent);
+					lastDone.set(device, now);
 					onDone(ms);
-					// After a pause the answer takes a while whatever the work: that says nothing.
 					if (idle) return;
-					const fits = (units * SUBMISSION_MS) / Math.max(0.1, ms);
-					pace.units = Math.max(64, Math.min(2 * pace.units, 0.5 * (pace.units + fits)));
+					const two = last ?? { units, ms };
+					last = { units, ms };
+					const size = (two.units + units) / 2;
+					const known = delay?.(size, (two.ms + ms) / 2) ?? { late: 0, learned: true };
+					const took = (two.ms + ms) / 2 - known.late;
+					if (!known.learned && took > aim && pace.units <= LEAST) {
+						// It cannot shrink, so only a larger piece can tell whether its size is what takes long.
+						pace.units = 2 * LEAST;
+						return;
+					}
+					const fits = (size * aim) / Math.max(0.1, took);
+					// Too much is put right at once, too little step by step: what follows may be harder.
+					const next = took > 2 * aim ? fits : 0.5 * (pace.units + fits);
+					pace.units = Math.max(LEAST, Math.min(1.5 * pace.units, next));
 				}, lost),
 			);
 			while (waiting.length >= AHEAD) await waiting.shift();
@@ -90,6 +148,13 @@ export type Batches = {
 		readonly list?: Uint32Array;
 		readonly stopped: () => boolean;
 		readonly read: (first: number, count: number, rows: Float32Array) => void;
+		/** Says what becomes of the rows on the GPU; then nothing is read. */
+		readonly keep?: (
+			encoder: ReturnType<GpuDevice['createCommandEncoder']>,
+			rows: GpuBuffer,
+			first: number,
+			count: number,
+		) => void;
 	}): Promise<boolean>;
 	close(): void;
 };
@@ -99,33 +164,38 @@ export async function openBatches(options: {
 	readonly device: GpuDevice;
 	readonly layout: unknown;
 	readonly world: readonly GpuBuffer[];
+	readonly sources: GpuBuffer;
 	readonly owner: string;
 	readonly capacity: OpticalCapacity | undefined;
 	readonly onDone: (ms: number) => void;
 }): Promise<Batches | null> {
-	const { device, layout, world, owner, capacity } = options;
+	const { device, layout, world, sources, owner, capacity } = options;
 	const bytes = BATCHES * (2 * BATCH * SUM_BYTES + 4 * BATCH + RUN * UNIFORM_STRIDE);
 	const lease: CapacityLease | null =
 		capacity?.reserve(owner, { gpu: bytes, cpu: 0 }, 'job-scratch') ?? null;
 	if (capacity && !lease) return null;
-	const buffer = (size: number, usage: number) => device.createBuffer({ size, usage });
+	const buffer = (size: number, usage: number, label?: string) =>
+		device.createBuffer({ size, usage, ...(label ? { label } : {}) });
 	const makeSlot = (): Slot => {
 		const list = buffer(4 * BATCH, USAGE.storage | USAGE.to);
 		const sums = buffer(BATCH * SUM_BYTES, USAGE.storage | USAGE.from | USAGE.to);
 		const uniform = buffer(RUN * UNIFORM_STRIDE, USAGE.uniform | USAGE.to);
 		const group = device.createBindGroup({
 			layout,
-			entries: [uniform, ...world, list, sums].map((part, binding) => ({
-				binding,
-				resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
-			})),
+			entries: [
+				...[uniform, ...world, list, sums].map((part, binding) => ({
+					binding,
+					resource: binding === 0 ? { buffer: part, size: UNIFORM_BYTES } : { buffer: part },
+				})),
+				{ binding: 8, resource: { buffer: sources } },
+			],
 		});
 		return {
 			list,
 			sums,
 			uniform,
 			group,
-			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to),
+			result: buffer(BATCH * SUM_BYTES, USAGE.read | USAGE.to, 'gpu-view:tile-readback'),
 		};
 	};
 	const slots: Slot[] = [];
@@ -133,9 +203,11 @@ export async function openBatches(options: {
 	const close = () => {
 		if (closed) return;
 		closed = true;
-		for (const { list, sums, uniform, result } of slots)
-			for (const part of [list, sums, uniform, result]) part.destroy();
-		lease?.release();
+		void letGo(device, {
+			objects: slots.map(({ group }) => group),
+			buffers: slots.flatMap(({ list, sums, uniform, result }) => [list, sums, uniform, result]),
+			leases: [lease],
+		});
 	};
 	const room = await hasRoom(device, () => {
 		for (let i = 0; i < BATCHES; i++) slots.push(makeSlot());
@@ -146,10 +218,11 @@ export async function openBatches(options: {
 	}
 	return {
 		slots,
-		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read }) {
+		async sweep({ pipeline, pace, total, rows, uniforms, words, list, stopped, read, keep }) {
 			const pacer = createPacer(device, pace, options.onDone);
 			const most = Math.min(
 				Math.floor((BATCH * SUM_ROWS) / rows),
+				64 * device.limits.maxComputeWorkgroupsPerDimension,
 				list ? BATCH : Number.POSITIVE_INFINITY,
 			);
 			const reads = slots.map(() => Promise.resolve(true));
@@ -170,6 +243,12 @@ export async function openBatches(options: {
 				pass.dispatchWorkgroups(Math.ceil(count / 64));
 				pass.end();
 				const size = count * rows * 16;
+				if (keep) {
+					keep(encoder, slot.sums, first, count);
+					await pacer.submit(encoder.finish(), count);
+					first += count;
+					continue;
+				}
 				encoder.copyBufferToBuffer(slot.sums, 0, slot.result, 0, size);
 				await pacer.submit(encoder.finish(), count);
 				const from = first;
@@ -186,7 +265,8 @@ export async function openBatches(options: {
 					.catch(() => false);
 				first += count;
 			}
-			return (await last) && !stopped();
+			if (keep) await pacer.done();
+			return (await last) && !stopped() && !closed;
 		},
 		close,
 	};

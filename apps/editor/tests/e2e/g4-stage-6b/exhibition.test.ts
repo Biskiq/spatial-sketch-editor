@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
+	DYNAMIC_TAKE,
 	EXHIBITION_IDS,
 	EXHIBITION_RECEIVERS,
 	EXHIBITION_SUN_HOUR,
@@ -139,6 +140,26 @@ describe('G4 Stage 6b WS0 exhibition World (ordinary F2 source)', () => {
 				EXHIBITION_IDS.entities.glassOrb,
 			].sort(),
 		);
+	});
+
+	it('lights every dynamic take alike, and its control differs in the coloured wall alone', async () => {
+		const taken = async (options = {}) => {
+			const envelope = await exhibitionEnvelope({ variant: 'dynamic', ...options });
+			const revision = { sessionEpoch: 'g4-stage-6b', acceptedRevision: envelope.acceptedRevision };
+			expect((await admitSource(envelope, revision)).kind).toBe('admitted');
+			const runtime = prepareUnitRuntime(envelope);
+			if (runtime.kind !== 'ready') throw new Error('runtime refused');
+			return runtime.runtimeScene;
+		};
+		const { colourWall, neutralPanel, baffle, lights } = EXHIBITION_IDS.entities;
+		const [red, black] = [await taken(), await taken({ blackWall: true })];
+		const held = { mode: 'held', baselineEV: DYNAMIC_TAKE.exposureEV };
+		expect(red.environment?.exposureHold).toMatchObject(held);
+		expect((await taken({ localHour: 11 })).environment?.exposureHold).toMatchObject(held);
+		const ids = red.entities.map((entity) => entity.id);
+		expect(ids).toEqual(expect.arrayContaining([colourWall, neutralPanel, baffle, ...lights]));
+		const changed = red.entities.filter((entity, n) => JSON.stringify(entity) !== JSON.stringify(black.entities[n]));
+		expect(changed.map((entity) => entity.id)).toEqual([colourWall]);
 	});
 
 	it('evaluates the pinned Stage poses and has named receivers', async () => {

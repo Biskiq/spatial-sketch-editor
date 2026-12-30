@@ -11,6 +11,7 @@ import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
 import type { DiffuseClient } from './bounce-d1';
 import type { IlluminationField } from '../illumination/field';
+import type { LiveView } from '../live-light/caustics';
 import { createSpatialSkylight } from './producer';
 import { residencyView } from './surface-residency';
 import { provideG3Stage } from '../transport/world-g3.svelte';
@@ -59,6 +60,15 @@ export function provideSpatialSkylight(
 		}) => void;
 		/** Optional qualification gate; absent means the production caustic product is always read. */
 		readonly causticGate?: () => boolean;
+		/** True when DEV pass capture requires full CPU radiance/channel readbacks. */
+		readonly wantsReadback?: () => boolean;
+	},
+	/** What a gesture shows before it is accepted. */
+	gesture?: {
+		/** Its marks lie where the traced picture would cover them. */
+		readonly drawnOnly?: () => boolean;
+		/** The product on screen while the Sky is dragged; `readSky` stays the accepted one. */
+		readonly draft?: () => GeographicOpticalProduct | null;
 	},
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
@@ -170,6 +180,7 @@ export function provideSpatialSkylight(
 			? {
 					read: () => ((telemetry?.causticGate?.() ?? true) ? causticController.read() : null),
 					updating: () => (telemetry?.causticGate?.() ?? true) && causticController.updating(),
+					onOutcome: (outcome) => causticController.consumed(outcome),
 				}
 			: undefined);
 	g3 = optical
@@ -191,6 +202,8 @@ export function provideSpatialSkylight(
 				telemetry?.onG3Pass,
 				shadingMemo,
 				causticNavigation ? (request) => causticNavigation.observe(request) : undefined,
+				gesture?.drawnOnly,
+				telemetry?.wantsReadback,
 			)
 		: null;
 	if (g3 === null) causticNavigation?.dispose();
@@ -208,10 +221,12 @@ export function provideSpatialSkylight(
 		if (wasPaused && !paused) causticController?.resume();
 		wasPaused = paused;
 		const geographic = sky !== null && isGeographicSky(sky);
+		const draft = geographic ? (gesture?.draft?.() ?? null) : null;
 		producer.source(
 			geographic,
-			geographic ? local(cachedGeographicOpticalProduct(sky) ?? null) : null,
+			geographic ? local(draft ?? cachedGeographicOpticalProduct(sky) ?? null) : null,
 			paused,
+			draft !== null,
 		);
 		bump();
 	});
@@ -220,6 +235,26 @@ export function provideSpatialSkylight(
 	// World matrix, projection and viewport height, compared without allocation.
 	const pose = new Float64Array(33).fill(Number.NaN);
 	let settle: ReturnType<typeof setTimeout> | null = null;
+	const { renderer } = useThrelte();
+	const full = new Matrix4();
+	const eye = new Vector3();
+	/** The camera of the coming picture; one without perspective has no caustic light of its own. */
+	const viewNow = (): LiveView | null => {
+		const current = camera.current;
+		current.updateWorldMatrix(true, false);
+		full.copy(current.matrixWorld).invert().premultiply(current.projectionMatrix);
+		if (current.projectionMatrix.elements[11] !== -1) return null;
+		const ratio = renderer.getPixelRatio();
+		return {
+			projection: current.projectionMatrix.elements,
+			full: full.elements,
+			world: current.matrixWorld.elements,
+			eye: current.getWorldPosition(eye).toArray(),
+			width: size.current.width * ratio,
+			height: size.current.height * ratio,
+		};
+	};
+	useTask(() => producer.frame(viewNow()), { autoInvalidate: false });
 	useTask(
 		() => {
 			const current = camera.current;

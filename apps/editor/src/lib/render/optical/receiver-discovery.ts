@@ -41,7 +41,7 @@
  * backend carries the matching convention; a camera without one keeps the
  * renderer-neutral WebGL default.
  */
-import { Frustum, Mesh, Sphere, type Camera, type Material, type Object3D } from 'three';
+import { Frustum, Mesh, Sphere, Vector3, type Camera, type Material, type Object3D } from 'three';
 import {
 	evaluatePaneGeometry,
 	findPaneOverlaps,
@@ -256,25 +256,19 @@ function refuseProjectedOverlaps(
 	const viewProjection = camera.projectionMatrix
 		.clone()
 		.multiply(camera.matrixWorldInverse).elements;
-	const projected = candidates
-		.map((candidate, index) => ({ candidate, index }))
-		.filter((entry) => entry.candidate.admission.status === 'qualified') as {
-		candidate: { admission: PaneQualified };
-		index: number;
-	}[];
-	for (let i = 0; i < projected.length; i += 1) {
-		for (let j = i + 1; j < projected.length; j += 1) {
-			const left = projected[i]!;
-			const right = projected[j]!;
-			if (
-				!projectedPaneOverlap(viewProjection, left.candidate.admission, right.candidate.admission)
-			)
-				continue;
-			for (const entry of [left, right]) {
-				const target = candidates[entry.index]!;
-				if (target.admission.status !== 'qualified') continue;
-				target.admission = { status: 'refused', reason: 'overlapping' };
-				unsupported.push(`pane-overlapping-view:${target.mesh.uuid}`);
+	// Each is compared as it was admitted: a pane refused for one overlap still covers the others.
+	const projected = candidates.flatMap((candidate) =>
+		candidate.admission.status === 'qualified'
+			? [{ candidate, admission: candidate.admission }]
+			: [],
+	);
+	for (const [i, left] of projected.entries()) {
+		for (const right of projected.slice(i + 1)) {
+			if (!projectedPaneOverlap(viewProjection, left.admission, right.admission)) continue;
+			for (const { candidate } of [left, right]) {
+				if (candidate.admission.status !== 'qualified') continue;
+				candidate.admission = { status: 'refused', reason: 'overlapping' };
+				unsupported.push(`pane-overlapping-view:${candidate.mesh.uuid}`);
 			}
 		}
 	}
@@ -303,7 +297,7 @@ export function discoverOpticalReceivers(root: Object3D, camera: Camera): Optica
 	const unsupported: string[] = [];
 	const offscreen: string[] = [];
 	camera.updateMatrixWorld();
-	const viewer = camera.position.toArray() as Vec3;
+	const viewer = new Vector3().setFromMatrixPosition(camera.matrixWorld).toArray() as Vec3;
 	const frustum = cameraFrustum(camera);
 	const { candidates, mirrors, rasterShadow } = collectCandidates(
 		root,

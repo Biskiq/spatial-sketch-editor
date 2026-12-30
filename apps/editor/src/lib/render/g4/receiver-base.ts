@@ -62,6 +62,7 @@ export async function buildBaseReceivers(
 				contactRevision: input.contactRevision,
 				patchSizeM,
 				cellSizeM: cells.sizeM,
+				wholeOutward: true,
 				...(cells.coarser.length > 0 ? { cellSizeAt: cellSizeByArea(cells) } : {}),
 				maxLeaves: baseLeafLimit(Math.min(most, budget.maxLeaves)),
 				preparation,

@@ -1,4 +1,5 @@
-import type { Object3D } from 'three';
+import type { Mesh, Object3D } from 'three';
+import { occurrencePath } from '../optics/capture';
 import type { CapacityBytes, CapacityLease, OpticalCapacity } from '../optics/capacity';
 import { runOpticalWorker } from './optical-worker';
 import {
@@ -269,7 +270,7 @@ export function createSurfaceEpoch(
 			abandon();
 			const admitted = admit();
 			if (admitted === null) return false;
-			const { plan, layout, lease, bytes } = admitted;
+			const { plan, layout, lease } = admitted;
 			const stage: Staged = { visibility: null!, plan, lease };
 			staged = stage;
 			try {
@@ -323,6 +324,13 @@ export function createSurfaceEpoch(
 		isProvisional: () =>
 			prepared &&
 			(geometry === null || (shown()?.omitted ?? 0) > 0 || (shown()?.provisional ?? 0) > 0),
+		/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+		owners(): (string | null)[] {
+			const owners: (string | null)[] = [];
+			for (const [object, index] of geometry?.objects ?? [])
+				owners[index] = 'isInstancedMesh' in object ? null : occurrencePath(object as Mesh).path;
+			return Array.from(owners, (path) => path ?? null);
+		},
 		publication(light?: SurfaceLight): SurfacePublication | undefined {
 			const visibility = shown();
 			if (geometry && visibility && light) return { visibility, objects: geometry.objects, light };

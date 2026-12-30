@@ -5,6 +5,8 @@
  * without a search; other patches have a grid of buckets. Those places are geometry. The light is apart from them: for each cell, what
  * all sources together leave there under their present gains.
  */
+import type { ResidentLight } from '../gpu-photons/resident-light';
+import { lateSolveIn, type LateSolve } from '../g4/resident-solve';
 import type { ClosureState } from '../diffuse/closure';
 import { triangulatePolygon } from '../g4/chart-geometry';
 import { packedFieldOf } from '../g4/packed-field';
@@ -330,11 +332,18 @@ function gridOf(own: readonly ReceiverCell[], box: Box) {
 	return { nu, nv, du, dv, cells };
 }
 
+/** What the solved light on the GPU needs to show itself in a view. */
+export type ResidentView = Omit<Parameters<ResidentLight['show']>[0], 'target'> & {
+	readonly late: LateSolve;
+};
+
 export type PackedCellLight = {
 	/** Four per cell: its light, and what `CELL` says. */
 	readonly cells: Float32Array;
 	/** The spectra of the lit cells. */
 	readonly bands: Float32Array;
+	/** Light that the GPU has: it writes the two itself, where this leaves room for them. */
+	readonly resident?: Omit<ResidentView, 'cellsAt' | 'bandsAt'>;
 };
 
 /** The part that a change of light or of gains replaces. */
@@ -350,8 +359,10 @@ export function* packCellLightSteps(
 	const cellOfLeaf = Int32Array.from(table.leafIds, cellOf);
 	for (const cell of cellOfLeaf) if (cell >= 0) out[4 * cell + 3] = CELL.known;
 	yield;
+	const late = lateSolveIn(runtime.field);
 
 	const sources = table.sourceIds.length;
+	if (late) return yield* residentViewSteps(cells, bindingOfCell, runtime, shadings, late, out);
 	const { spectrum, momentKeys, moments, gains } = table;
 	const lit = new Set<number>();
 	for (const key of momentKeys) lit.add(cellOfLeaf[Math.floor(key / sources)]!);
@@ -402,4 +413,51 @@ export function* packCellLightSteps(
 		}
 	}
 	return { cells: out, bands };
+}
+
+/** Where the light of each cell is, and how its surface shows it: no light is read. */
+function* residentViewSteps(
+	cells: PackedPlaces['cells'],
+	bindingOfCell: PackedPlaces['bindingOfCell'],
+	{ trace, uStore, field }: CausticWorld['runtime'],
+	shadings: ReadonlyMap<string, SurfaceShading>,
+	late: LateSolve,
+	/** Each cell of the view, and whether the table knows its leaf. */
+	known: Float32Array,
+): Generator<undefined, PackedCellLight, undefined> {
+	const table = uStore!.table!;
+	const rowOf = rowLookup(field.cellIds);
+	const reflectance = new Map(trace.reflectance);
+	const matteBinding = trace.bindings.map((binding) => {
+		const shading = shadings.get(bindingDrawableId(binding) ?? '');
+		return shading !== undefined && diffuseResponseFamily(shading) === 'lambert-uncoupled';
+	});
+	const of = new Uint32Array(4 * cells.length);
+	const matte = new Float32Array(4 * cells.length);
+	for (const [cell, { cellId }] of cells.entries()) {
+		if (cell % STEP === 0) yield;
+		const b = bindingOfCell[cell]!;
+		const row = rowOf(cellId);
+		const rho =
+			matteBinding[b] &&
+			(trace.responseByCell?.[cellId] ?? reflectance.get(trace.bindings[b]!.material)?.rho);
+		let code = known[4 * cell + 3]!;
+		if (code && table.spectrum) code = CELL.bands + cell;
+		if (rho && row >= 0) {
+			for (let c = 0; c < 3; c++) matte[4 * cell + c] = rho[c]! / Math.PI;
+			code ||= CELL.known;
+		}
+		of.set([code && row >= 0 ? row : 0xffffffff, rho ? 1 : 0, code], 4 * cell);
+	}
+	return {
+		cells: known,
+		bands: new Float32Array(table.spectrum ? cells.length * U_BAND_STRIDE : 0),
+		resident: {
+			late,
+			cells: of,
+			matte,
+			bandWorth: Float32Array.from({ length: WAVELENGTH_BANDS }, (_, b) => 1 / bandProbability(b)),
+			gains: Object.fromEntries(table.sourceIds.map((id, s) => [id, table.gains[s]!])),
+		},
+	};
 }

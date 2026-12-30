@@ -205,7 +205,9 @@ describe('helper workers', () => {
 		const held = capacity.stats().used;
 		expect(held.gpu).toBeGreaterThan(0);
 		// Called off while its worker is deep in the plan: that worker stops before its memory is free.
-		made[0]!.terminate.mockImplementation(() => expect(capacity.stats().used.gpu).toBe(held.gpu));
+		made[0]!.terminate.mockImplementation(() => {
+			expect(capacity.stats().used.gpu).toBe(held.gpu);
+		});
 		first.end();
 		expect(made[0]!.terminate).toHaveBeenCalledTimes(1);
 		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
@@ -224,6 +226,76 @@ describe('helper workers', () => {
 		await settle();
 		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
 		helpers.release();
+	});
+
+	it('keep the GPU memory of a plan called off until the GPU is done with it', async () => {
+		const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
+		const { made, spawn } = workers();
+		const photons = {} as NonNullable<Parameters<typeof createTileHelpers>[0]['photons']>;
+		const helpers = createTileHelpers({ spawn, capacity, count: 1, photons });
+		const input = {} as Parameters<typeof helpers.beginDesign>[1];
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+		const design = helpers.beginDesign(world().scene, input);
+		await settle();
+		const { gpu } = capacity.stats().used;
+		let retire!: () => void;
+		made[0]!.terminate.mockReturnValue(new Promise<void>((resolve) => (retire = resolve)));
+		design.end();
+		await settle();
+		expect(capacity.stats().used).toEqual({ gpu, cpu: 0 });
+		retire();
+		await settle();
+		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
+		helpers.release();
+	});
+
+	it('build the receivers of a plan while its light is on the way', async () => {
+		const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
+		const { made, kinds, spawn } = workers();
+		const helpers = createTileHelpers({ spawn, capacity, count: 2 });
+		const budget = {} as Parameters<typeof helpers.expectDesign>[1];
+		const input = {} as Parameters<typeof helpers.beginDesign>[1];
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+		const { scene } = world();
+		helpers.expectDesign(scene, budget);
+		await settle();
+		const held = capacity.stats().used;
+		const design = helpers.beginDesign(scene, input);
+		await settle();
+		expect(kinds).toEqual([['scene', 'receivers', 'design']]);
+		expect(capacity.stats().used).toEqual(held);
+		const plan = { ok: true };
+		made[0]!.onmessage?.({ data: { kind: 'block', id: made[0]!.ids.at(-1)!, block: plan } as never });
+		expect(await design.result).toBe(plan);
+		// Those of another World are of no use, and go with the one that built them.
+		helpers.expectDesign(scene, budget);
+		await settle();
+		const next = helpers.beginDesign(world().scene, input);
+		await settle();
+		expect(made[0]!.terminate).toHaveBeenCalledTimes(1);
+		expect(kinds.at(-1)).toEqual(['scene', 'design']);
+		next.end();
+		helpers.expectDesign(scene, budget);
+		await settle();
+		helpers.release();
+		expect(made.every(({ terminate }) => terminate.mock.calls.length === 1)).toBe(true);
+		expect(capacity.stats().used).toEqual({ gpu: 0, cpu: 0 });
+	});
+
+	it('that wait for a plan nobody asks for are let go', async () => {
+		vi.useFakeTimers();
+		try {
+			const capacity = createOpticalCapacity({ cpu: 2 ** 30, gpu: 2 ** 28 });
+			const { spawn } = workers();
+			const helpers = createTileHelpers({ spawn, capacity, count: 1 });
+			helpers.expectDesign(world().scene, {} as Parameters<typeof helpers.expectDesign>[1]);
+			expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(helpers.count()).toBe(0);
+			expect(capacity.stats().used.cpu).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('are fewer in a World so large that two would not fit beside it', async () => {

@@ -1,0 +1,659 @@
+{
+  "contract": "g4-cp3c2-ownership/v2",
+  "modes": [
+    {
+      "mode": "spectral-first",
+      "seeds": [
+        8101,
+        8102,
+        8103,
+        8104,
+        8105,
+        8106,
+        8107,
+        8108
+      ],
+      "replicates": 8,
+      "rootsPerReplicate": 256,
+      "totalRoots": 16384,
+      "totalDeposits": 347,
+      "exactGuardChecked": true,
+      "guardMismatchCount": 0,
+      "guardMismatchSamples": [],
+      "exactTotal": {
+        "deposits": 347,
+        "luminance": 513067.8742906993
+      },
+      "exactSelected": {
+        "deposits": 248,
+        "luminance": 425703.894469466
+      },
+      "exactComplement": {
+        "deposits": 99,
+        "luminance": 87363.97982123352
+      },
+      "broadSelected": {
+        "deposits": 176,
+        "luminance": 268202.20605698973
+      },
+      "exactNotBroad": {
+        "deposits": 72,
+        "luminance": 157501.68841247627,
+        "labels": {
+          "direct:contact:o1": {
+            "deposits": 56,
+            "luminance": 118194.87133277606
+          },
+          "direct:opposite:o0": {
+            "deposits": 8,
+            "luminance": 19761.853605935023
+          },
+          "direct:opposite:o1": {
+            "deposits": 8,
+            "luminance": 19544.963473765216
+          }
+        }
+      },
+      "broadNotExact": {
+        "deposits": 0,
+        "luminance": 0,
+        "labels": {}
+      },
+      "labels": {
+        "sheet:opposite:o0": {
+          "deposits": 126,
+          "luminance": 188990.3732899987,
+          "owned": true
+        },
+        "direct:contact:o1": {
+          "deposits": 56,
+          "luminance": 118194.87133277606,
+          "owned": true
+        },
+        "sheet:contact:o0": {
+          "deposits": 50,
+          "luminance": 79211.83276699098,
+          "owned": true
+        },
+        "direct:contact:o2": {
+          "deposits": 24,
+          "luminance": 51220.9402797175,
+          "owned": false
+        },
+        "residual": {
+          "deposits": 75,
+          "luminance": 36143.03954151607,
+          "owned": false
+        },
+        "direct:opposite:o0": {
+          "deposits": 8,
+          "luminance": 19761.853605935023,
+          "owned": true
+        },
+        "direct:opposite:o1": {
+          "deposits": 8,
+          "luminance": 19544.963473765216,
+          "owned": true
+        }
+      },
+      "freshSeedReplicateTotals": [
+        {
+          "seed": 8101,
+          "total": {
+            "mean": 9046.629451585339,
+            "se": 4218.224551312551,
+            "ratio": 0.46627581840144294
+          },
+          "exactSelected": {
+            "mean": 6549.7030061459855,
+            "se": 2555.979212002945,
+            "ratio": 0.3902435285393115
+          },
+          "exactResidual": {
+            "mean": 2496.9264454393524,
+            "se": 2188.5152634448355,
+            "ratio": 0.8764836735347846
+          },
+          "broadSelected": {
+            "mean": 4399.814419647809,
+            "se": 2147.932001845839,
+            "ratio": 0.48818695448927
+          },
+          "broadResidual": {
+            "mean": 4646.815031937529,
+            "se": 4336.443150229172,
+            "ratio": 0.9332076100350082
+          }
+        },
+        {
+          "seed": 8102,
+          "total": {
+            "mean": 11507.409626620243,
+            "se": 5619.76940381474,
+            "ratio": 0.48836094187648044
+          },
+          "exactSelected": {
+            "mean": 6607.346513326367,
+            "se": 2551.5139711939987,
+            "ratio": 0.3861631845776283
+          },
+          "exactResidual": {
+            "mean": 4900.063113293876,
+            "se": 4326.30496004369,
+            "ratio": 0.8829080075124788
+          },
+          "broadSelected": {
+            "mean": 4540.742998386694,
+            "se": 2218.2182387308517,
+            "ratio": 0.48851437738691106
+          },
+          "broadResidual": {
+            "mean": 6966.666628233549,
+            "se": 4506.137318152157,
+            "ratio": 0.6468139726810384
+          }
+        },
+        {
+          "seed": 8103,
+          "total": {
+            "mean": 6364.458566667507,
+            "se": 4154.90577119251,
+            "ratio": 0.652829416307766
+          },
+          "exactSelected": {
+            "mean": 5719.2804163810015,
+            "se": 3913.3196066619385,
+            "ratio": 0.6842328617868638
+          },
+          "exactResidual": {
+            "mean": 645.1781502865068,
+            "se": 264.2697479089181,
+            "ratio": 0.4096074050114108
+          },
+          "broadSelected": {
+            "mean": 1450.9284622109178,
+            "se": 1450.9284622109178,
+            "ratio": 1
+          },
+          "broadResidual": {
+            "mean": 4913.5301044565895,
+            "se": 3044.81908637318,
+            "ratio": 0.6196805599321592
+          }
+        },
+        {
+          "seed": 8104,
+          "total": {
+            "mean": 5744.569041852932,
+            "se": 2871.6581677707486,
+            "ratio": 0.49989096603223776
+          },
+          "exactSelected": {
+            "mean": 5488.509986335774,
+            "se": 2806.43732105834,
+            "ratio": 0.511329546278546
+          },
+          "exactResidual": {
+            "mean": 256.0590555171585,
+            "se": 135.33724982371126,
+            "ratio": 0.5285392057327272
+          },
+          "broadSelected": {
+            "mean": 3018.2782855938967,
+            "se": 1975.9270474251102,
+            "ratio": 0.6546537000435377
+          },
+          "broadResidual": {
+            "mean": 2726.2907562590362,
+            "se": 2503.1769957620963,
+            "ratio": 0.9181621549408426
+          }
+        },
+        {
+          "seed": 8105,
+          "total": {
+            "mean": 6830.366060997525,
+            "se": 3652.5616601285196,
+            "ratio": 0.5347534271970029
+          },
+          "exactSelected": {
+            "mean": 6504.613112185637,
+            "se": 3634.3851084166895,
+            "ratio": 0.5587396276664159
+          },
+          "exactResidual": {
+            "mean": 325.7529488118878,
+            "se": 137.57247274031144,
+            "ratio": 0.4223214962199936
+          },
+          "broadSelected": {
+            "mean": 4438.692844983458,
+            "se": 2166.9754059656793,
+            "ratio": 0.4882012524058207
+          },
+          "broadResidual": {
+            "mean": 2391.6732160140673,
+            "se": 2125.241415759432,
+            "ratio": 0.8886002492018257
+          }
+        },
+        {
+          "seed": 8106,
+          "total": {
+            "mean": 4259.817796197936,
+            "se": 2218.1918610295966,
+            "ratio": 0.5207245866265512
+          },
+          "exactSelected": {
+            "mean": 3526.217914766761,
+            "se": 2308.8588063928914,
+            "ratio": 0.6547691782530147
+          },
+          "exactResidual": {
+            "mean": 733.5998814311747,
+            "se": 260.70624688357645,
+            "ratio": 0.3553793470835444
+          },
+          "broadSelected": {
+            "mean": 3526.217914766761,
+            "se": 2308.8588063928914,
+            "ratio": 0.6547691782530147
+          },
+          "broadResidual": {
+            "mean": 733.5998814311747,
+            "se": 260.70624688357645,
+            "ratio": 0.3553793470835444
+          }
+        },
+        {
+          "seed": 8107,
+          "total": {
+            "mean": 6253.357174114364,
+            "se": 3485.7226093293575,
+            "ratio": 0.5574162025733042
+          },
+          "exactSelected": {
+            "mean": 5404.893651387778,
+            "se": 3559.988543028679,
+            "ratio": 0.6586602387846437
+          },
+          "exactResidual": {
+            "mean": 848.463522726587,
+            "se": 232.37212949076772,
+            "ratio": 0.27387403614480244
+          },
+          "broadSelected": {
+            "mean": 2961.7732171671255,
+            "se": 2961.7732171671255,
+            "ratio": 1
+          },
+          "broadResidual": {
+            "mean": 3291.5839569472387,
+            "se": 2418.3925500005507,
+            "ratio": 0.7347199954891855
+          }
+        },
+        {
+          "seed": 8108,
+          "total": {
+            "mean": 14126.876568301592,
+            "se": 4065.8436829513666,
+            "ratio": 0.2878091036821584
+          },
+          "exactSelected": {
+            "mean": 13412.422208153941,
+            "se": 4086.632164984761,
+            "ratio": 0.30469009262922964
+          },
+          "exactResidual": {
+            "mean": 714.4543601476531,
+            "se": 254.54246249578094,
+            "ratio": 0.3562753293900758
+          },
+          "broadSelected": {
+            "mean": 9188.827614367041,
+            "se": 4488.190766278209,
+            "ratio": 0.48843997892187807
+          },
+          "broadResidual": {
+            "mean": 4938.048953934551,
+            "se": 2814.8603894120333,
+            "ratio": 0.5700349299229207
+          }
+        }
+      ]
+    },
+    {
+      "mode": "rgb-control",
+      "seeds": [
+        8101,
+        8102,
+        8103,
+        8104,
+        8105,
+        8106,
+        8107,
+        8108
+      ],
+      "replicates": 8,
+      "rootsPerReplicate": 256,
+      "totalRoots": 16384,
+      "totalDeposits": 114,
+      "exactGuardChecked": true,
+      "guardMismatchCount": 0,
+      "guardMismatchSamples": [],
+      "exactTotal": {
+        "deposits": 114,
+        "luminance": 557490.8780096717
+      },
+      "exactSelected": {
+        "deposits": 36,
+        "luminance": 499938.8203217661
+      },
+      "exactComplement": {
+        "deposits": 78,
+        "luminance": 57552.05768790559
+      },
+      "broadSelected": {
+        "deposits": 25,
+        "luminance": 287913.9397570105
+      },
+      "exactNotBroad": {
+        "deposits": 12,
+        "luminance": 212968.4671409902,
+        "labels": {
+          "direct:contact:o1": {
+            "deposits": 7,
+            "luminance": 119221.86479019285
+          },
+          "direct:opposite:o0": {
+            "deposits": 4,
+            "luminance": 79068.32242676125
+          },
+          "sheet:front-reflection:o0": {
+            "deposits": 1,
+            "luminance": 14678.279924036084
+          }
+        }
+      },
+      "broadNotExact": {
+        "deposits": 1,
+        "luminance": 943.5865762346943,
+        "labels": {
+          "residual": {
+            "deposits": 1,
+            "luminance": 943.5865762346943
+          }
+        }
+      },
+      "labels": {
+        "sheet:opposite:o0": {
+          "deposits": 19,
+          "luminance": 225491.3456662794,
+          "owned": true
+        },
+        "direct:contact:o1": {
+          "deposits": 7,
+          "luminance": 119221.86479019285,
+          "owned": true
+        },
+        "direct:opposite:o0": {
+          "deposits": 4,
+          "luminance": 79068.32242676125,
+          "owned": true
+        },
+        "sheet:contact:o0": {
+          "deposits": 4,
+          "luminance": 50761.144208165795,
+          "owned": true
+        },
+        "residual": {
+          "deposits": 77,
+          "luminance": 39628.67304140196,
+          "owned": false
+        },
+        "direct:contact:o3": {
+          "deposits": 1,
+          "luminance": 17923.384646503626,
+          "owned": false
+        },
+        "sheet:front-reflection:o0": {
+          "deposits": 1,
+          "luminance": 14678.279924036084,
+          "owned": true
+        },
+        "sheet:contact:o1": {
+          "deposits": 1,
+          "luminance": 10717.863306330597,
+          "owned": true
+        }
+      },
+      "freshSeedReplicateTotals": [
+        {
+          "seed": 8101,
+          "total": {
+            "mean": 4175.727299250982,
+            "se": 2379.103645119288,
+            "ratio": 0.5697459327734449
+          },
+          "exactSelected": {
+            "mean": 3611.773981644992,
+            "se": 2414.213321960445,
+            "ratio": 0.6684286819245774
+          },
+          "exactResidual": {
+            "mean": 563.9533176059896,
+            "se": 201.8124306325338,
+            "ratio": 0.3578530781399386
+          },
+          "broadSelected": {
+            "mean": 1483.3726632283715,
+            "se": 1483.3726632283715,
+            "ratio": 1
+          },
+          "broadResidual": {
+            "mean": 2692.35463602261,
+            "se": 2144.951161849305,
+            "ratio": 0.7966822546891598
+          }
+        },
+        {
+          "seed": 8102,
+          "total": {
+            "mean": 4424.357406501378,
+            "se": 2431.273906281202,
+            "ratio": 0.5495202315049329
+          },
+          "exactSelected": {
+            "mean": 3706.740189938815,
+            "se": 2462.097587629373,
+            "ratio": 0.6642217855765103
+          },
+          "exactResidual": {
+            "mean": 717.6172165625634,
+            "se": 243.5672795540314,
+            "ratio": 0.3394111427826881
+          },
+          "broadSelected": {
+            "mean": 1695.8979191743142,
+            "se": 1695.8979191743142,
+            "ratio": 1
+          },
+          "broadResidual": {
+            "mean": 2728.4594873270644,
+            "se": 2055.075519934996,
+            "ratio": 0.7531999391892202
+          }
+        },
+        {
+          "seed": 8103,
+          "total": {
+            "mean": 18585.52157721227,
+            "se": 2700.2703633037477,
+            "ratio": 0.1452889203074372
+          },
+          "exactSelected": {
+            "mean": 17759.41455751588,
+            "se": 2855.225223411668,
+            "ratio": 0.16077248572382255
+          },
+          "exactResidual": {
+            "mean": 826.1070196963885,
+            "se": 326.0091139832468,
+            "ratio": 0.39463302721124666
+          },
+          "broadSelected": {
+            "mean": 8901.018937397514,
+            "se": 1942.3616076070573,
+            "ratio": 0.21821789407123388
+          },
+          "broadResidual": {
+            "mean": 9684.502639814757,
+            "se": 3274.320077740654,
+            "ratio": 0.3380989400817887
+          }
+        },
+        {
+          "seed": 8104,
+          "total": {
+            "mean": 10453.110950991013,
+            "se": 2171.87699360953,
+            "ratio": 0.20777326518318684
+          },
+          "exactSelected": {
+            "mean": 9828.401995360015,
+            "se": 2362.6231647426266,
+            "ratio": 0.2403873148308362
+          },
+          "exactResidual": {
+            "mean": 624.7089556309984,
+            "se": 243.4315421994301,
+            "ratio": 0.3896719264310014
+          },
+          "broadSelected": {
+            "mean": 7357.4688912546035,
+            "se": 2161.182599112767,
+            "ratio": 0.29373995745760334
+          },
+          "broadResidual": {
+            "mean": 3095.6420597364095,
+            "se": 2392.4332254336396,
+            "ratio": 0.7728391006670043
+          }
+        },
+        {
+          "seed": 8105,
+          "total": {
+            "mean": 11346.816308893012,
+            "se": 3516.915375830246,
+            "ratio": 0.30994732620055554
+          },
+          "exactSelected": {
+            "mean": 10886.107805394447,
+            "se": 3584.2912599513406,
+            "ratio": 0.3292536987531208
+          },
+          "exactResidual": {
+            "mean": 460.7085034985671,
+            "se": 194.59506341806534,
+            "ratio": 0.4223821829645707
+          },
+          "broadSelected": {
+            "mean": 4450.668575970387,
+            "se": 2171.703911064795,
+            "ratio": 0.4879500403130545
+          },
+          "broadResidual": {
+            "mean": 6896.147732922627,
+            "se": 3046.838294733463,
+            "ratio": 0.4418174338388478
+          }
+        },
+        {
+          "seed": 8106,
+          "total": {
+            "mean": 4967.189873467004,
+            "se": 2594.384326339814,
+            "ratio": 0.5223042389013777
+          },
+          "exactSelected": {
+            "mean": 3968.0538764585012,
+            "se": 2699.9108074827363,
+            "ratio": 0.6804118319815794
+          },
+          "exactResidual": {
+            "mean": 999.1359970085025,
+            "se": 468.8562533895415,
+            "ratio": 0.46926169689945785
+          },
+          "broadSelected": {
+            "mean": 1497.311294917975,
+            "se": 1497.3112949179754,
+            "ratio": 1.0000000000000002
+          },
+          "broadResidual": {
+            "mean": 3469.8785785490286,
+            "se": 2370.4595675264095,
+            "ratio": 0.6831534631156014
+          }
+        },
+        {
+          "seed": 8107,
+          "total": {
+            "mean": 8863.844597841155,
+            "se": 3616.691570858506,
+            "ratio": 0.4080274119132655
+          },
+          "exactSelected": {
+            "mean": 6152.976982698402,
+            "se": 3350.094616599367,
+            "ratio": 0.5444672759250556
+          },
+          "exactResidual": {
+            "mean": 2710.867615142753,
+            "se": 2316.5251569370093,
+            "ratio": 0.8545327495880031
+          },
+          "broadSelected": {
+            "mean": 6152.976982698402,
+            "se": 3350.094616599367,
+            "ratio": 0.5444672759250556
+          },
+          "broadResidual": {
+            "mean": 2710.867615142753,
+            "se": 2316.5251569370093,
+            "ratio": 0.8545327495880031
+          }
+        },
+        {
+          "seed": 8108,
+          "total": {
+            "mean": 6869.79173705213,
+            "se": 5099.42753131284,
+            "ratio": 0.7422972524493203
+          },
+          "exactSelected": {
+            "mean": 6578.883151209695,
+            "se": 5099.449106423607,
+            "ratio": 0.7751238301725946
+          },
+          "exactResidual": {
+            "mean": 290.9085858424355,
+            "se": 160.86580250964425,
+            "ratio": 0.5529771561873867
+          },
+          "broadSelected": {
+            "mean": 4450.527204984745,
+            "se": 3121.952730976626,
+            "ratio": 0.7014793050764705
+          },
+          "broadResidual": {
+            "mean": 2419.2645320673846,
+            "se": 2092.5761240553616,
+            "ratio": 0.8649637508913293
+          }
+        }
+      ]
+    }
+  ]
+}

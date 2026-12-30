@@ -49,6 +49,8 @@ export type MirrorSceneOptions = {
 	readonly twoSources?: boolean;
 	/** Edge length of the square mirror in metres (default 1). */
 	readonly mirrorSize?: number;
+	/** Height of the mirror's centre (default 1). Under the floor no light finds it. */
+	readonly mirrorHeight?: number;
 };
 
 /** Stable material ids, so shading tables are fixed across fixtures. */
@@ -67,7 +69,7 @@ export async function mirrorScene(options: MirrorSceneOptions = {}) {
 	const mirrorSize = options.mirrorSize ?? 1;
 	const mirror = new Mesh(new PlaneGeometry(mirrorSize, mirrorSize), mirrorMaterial);
 	mirror.uuid = 'mirror';
-	mirror.position.set(-1, 1, 0);
+	mirror.position.set(-1, options.mirrorHeight ?? 1, 0);
 	mirror.rotation.y = Math.PI / 2; // normal +x, toward the sun side
 	const roots: Mesh[] = [floor];
 	if (!options.noMirror) roots.push(mirror);

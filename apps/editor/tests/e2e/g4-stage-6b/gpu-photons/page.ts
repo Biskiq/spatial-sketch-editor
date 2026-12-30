@@ -19,7 +19,16 @@ import { type Box3, Matrix4, Vector3 } from 'three';
 import { noteGridOf } from '$lib/render/gpu-photons/photon-pack';
 import { decode } from '../gpu-parity/codec';
 import { PANES } from './panes';
+import { balancedRight, certified, retained } from './certify';
+import { displayFollowed } from './display';
+import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
+import { samplePoints } from './sample-points';
+import { gatherFallback, gatherFaulted, gatherReplaced } from './fallback';
+import { gatherAfterFaults, gatherOwned, gatherRepaired } from './kept-gather';
+import { manySheets } from './many-sheets';
+import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
+import { gatheredMoments, residentCompared, residentLit, residentLitEdited, domainOfDimCells, residentRepaired } from './resident';
 
 const BLOCK = 256;
 const FIELDS = [
@@ -76,7 +85,7 @@ async function openWorld(update: PhotonProblem['update'], setup: PhotonProblem['
 
 /** Cells on whatever the World shows: every triangle, cut until its pieces are small. */
 function cellsOf(scene: OpticalScene, most: number): GatherCells {
-	const pieces: { corners: Vector3[]; material: string }[] = [];
+	const pieces: { corners: Vector3[]; material: string; path: string }[] = [];
 	const { geometry, at, entries } = packScene(scene);
 	const floats = new Float32Array(geometry.buffer);
 	for (const { occurrence, material, first, count } of entries) {
@@ -93,13 +102,14 @@ function cellsOf(scene: OpticalScene, most: number): GatherCells {
 					const middle = p!.clone().add(q!).multiplyScalar(0.5);
 					queue.push([p!, middle, r!], [middle, q!, r!]);
 				} else if (new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a)).length() > 1e-4)
-					pieces.push({ corners: [a, b, c], material: material.drawableId ?? material.id });
+					pieces.push({ corners: [a, b, c], material: material.drawableId ?? material.id, path: occurrence.record.path });
 			}
 		}
 	}
 	const step = Math.max(1, pieces.length / most);
 	const kept = Array.from({ length: Math.min(most, pieces.length) }, (_, i) => pieces[Math.floor(i * step)]!);
 	const materials = [...new Set(kept.map(({ material }) => material))];
+	const occurrences = [...new Set(kept.map(({ path }) => path))];
 	const areas = kept.map(({ corners: [a, b, c] }) => new Vector3().subVectors(b!, a!).cross(new Vector3().subVectors(c!, a!)).length() / 2);
 	return {
 		count: kept.length,
@@ -115,6 +125,8 @@ function cellsOf(scene: OpticalScene, most: number): GatherCells {
 		),
 		material: Int32Array.from(kept, ({ material }) => materials.indexOf(material)),
 		materials,
+		occurrence: Int32Array.from(kept, ({ path }) => occurrences.indexOf(path)),
+		occurrences,
 	};
 }
 
@@ -124,15 +136,17 @@ async function gathered(name: string, most: number) {
 	const contexts = plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId));
 	const { shading, fog, weather, rectEmitters } = contexts[0]!;
 	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
+	const sheets = drainSteps(gatherSheetsSteps(scene));
 	const setup: GatherSetup = {
 		cells: cellsOf(scene, most),
 		sources,
+		sheetCount: sheets.byPath.size,
 		air: { fog, weather, rectEmitters } as GatherSetup['air'],
 		seed: 12345,
 		receivers: shading,
 		surfaces: shading,
 	};
-	const blocks = openGatherBlocks(scene, drainSteps(gatherSheetsSteps(scene)), setup);
+	const blocks = openGatherBlocks(scene, sheets, setup);
 	const gpu = createGpuGatherTracer({});
 	let tell = () => {};
 	const session = gpu.gather({ scene, setup, onRoom: () => tell() });
@@ -157,10 +171,10 @@ async function gathered(name: string, most: number) {
 	const gpuMs = performance.now() - started;
 	session.end();
 	let cpuMs = 0;
-	const kinds: Record<string, { cells: number; apart: number; returned: number; samples: number; cpu: number; gpu: number; squares: number; moved: number; shown: number; examples: unknown[] }> = {};
+	const kinds: Record<string, { cells: number; apart: number; returned: number; samples: number; cpu: number; gpu: number; squares: number; moved: number; shown: number; glossy: { cpu: Float64Array; gpu: Float64Array }; examples: unknown[] }> = {};
 	for (const [i, request] of requests.entries()) {
 		const id = `${sources[request.source]!.sourceId}${request.batch === null ? '' : ' mirrored'}`;
-		const sum = (kinds[id] ??= { cells: 0, apart: 0, returned: 0, samples: 0, cpu: 0, gpu: 0, squares: 0, moved: 0, shown: 0, examples: [] });
+		const sum = (kinds[id] ??= { cells: 0, apart: 0, returned: 0, samples: 0, cpu: 0, gpu: 0, squares: 0, moved: 0, shown: 0, glossy: { cpu: new Float64Array(40), gpu: new Float64Array(40) }, examples: [] });
 		const mine = answers[i];
 		if (!mine) {
 			sum.returned++;
@@ -170,6 +184,8 @@ async function gathered(name: string, most: number) {
 		const own = drainSteps(blocks.steps(request));
 		cpuMs += performance.now() - from;
 		sum.samples += own.cells.length;
+		for (const [side, block] of [['cpu', own], ['gpu', mine]] as const)
+			for (const [k, value] of gatheredMoments(block, setup, request).entries()) sum.glossy[side][k]! += value;
 		for (let cell = 0; cell < request.to - request.from; cell++) {
 			const area = setup.cells.frames[4 * (request.from + cell) + 3]!;
 			// Of each batch, each cell, three values.
@@ -196,7 +212,17 @@ async function gathered(name: string, most: number) {
 			}
 		}
 	}
-	return { kinds, gpuMs, cpuMs, cells: setup.cells.count, status: gpu.status() };
+	const glossyOff = ({ cpu, gpu }: { cpu: Float64Array; gpu: Float64Array }) => {
+		const most = [Math.max(...cpu.slice(0, 3).map(Math.abs)), cpu[3]!];
+		return cpu.reduce((worst, value, k) => Math.max(worst, most[k === 3 ? 1 : 0]! > 0 ? Math.abs(gpu[k]! - value) / most[k === 3 ? 1 : 0]! : Math.abs(gpu[k]!)), 0);
+	};
+	return {
+		kinds: Object.fromEntries(Object.entries(kinds).map(([id, { glossy, ...sum }]) => [id, { ...sum, glossy: { power: glossy.cpu[3]!, off: glossyOff(glossy) } }])),
+		gpuMs,
+		cpuMs,
+		cells: setup.cells.count,
+		status: gpu.status(),
+	};
 }
 
 /** The records of these ranges by a tracer and a session of their own, `together` at a time. */
@@ -460,9 +486,74 @@ async function repaired(name: string) {
 }
 
 Object.assign(window, {
+	balancedRight,
+	certified,
+	retained,
+	/** What the rays of the diffuse solve meet. */
+	patchRays: async (name: string, rays: number) => {
+		if (name === 'panes') return castThroughPanes(rays);
+		if (name === 'dark-panes') return castThroughPanes(rays, 'dark');
+		const { scene, setup } = await worldOf(name);
+		return castBoth(scene, setup.job, rays);
+	},
+	displayFollowed: async (name: string, sites: number, components: boolean, edits?: number) => {
+		const { update, setup } = await worldOf(name);
+		return displayFollowed(update, setup.job, sites, components, edits);
+	},
 	launched,
 	repaired,
+	domainOfDimCells,
+	async repairedResident(name: string, roots: number, shaken = false) {
+		const world = await worldOf(name);
+		const states = [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits];
+		const opened = [];
+		for (const { name: edit, update, setup } of states) opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return residentRepaired(opened, roots, shaken);
+	},
 	gathered,
+	samplePoints,
+	gatherRepaired: async (name: string, cells: number) => {
+		const { update, tracer, setup } = await worldOf(name);
+		return gatherRepaired(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
+	},
+	gatherFallback,
+	gatherFaulted,
+	gatherReplaced,
+	gatherOwned: async (name: string, cells: number) => {
+		const { update, tracer, setup } = await worldOf(name);
+		return gatherOwned(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
+	},
+	gatherAfterFaults: async (name: string, cells: number) => {
+		const { update, tracer, setup } = await worldOf(name);
+		return gatherAfterFaults(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
+	},
+	manySheets,
+	lit: async (name: string, roots: number) => {
+		const { scene, setup } = await worldOf(name);
+		return residentLit(scene, setup, roots);
+	},
+	async litEdited(name: string, roots: number) {
+		const world = await worldOf(name);
+		const opened = [];
+		for (const { name: edit, update, setup } of [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits]) opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return residentLitEdited(opened, roots);
+	},
+	pilotDecisions,
+	async keptPilots(name: string) {
+		const world = await worldOf(name);
+		const states = [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits];
+		const opened = [];
+		for (const { name: edit, update, setup } of states) opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return pilotsKept(opened);
+	},
+	pilots: async (name: string, roots: number) => {
+		const { scene, setup } = await worldOf(name);
+		return pilotsCompared(scene, setup, roots);
+	},
+	resident: async (name: string, roots: number) => {
+		const { scene, setup } = await worldOf(name);
+		return residentCompared(scene, setup, roots);
+	},
 	replayed,
 	compare: async (name: string, blocks: number) => {
 		const { scene, tracer, setup } = await worldOf(name);

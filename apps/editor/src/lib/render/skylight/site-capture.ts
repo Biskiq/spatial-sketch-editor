@@ -34,25 +34,36 @@ function escapeDirection(visibility: DirectionalVisibility, far: number): Vec3 {
 	return best.direction;
 }
 
-export async function captureSite(
+/** Captures sites of the lattice; those that lie in a solid or too close to a surface move once. */
+export async function captureSites(
 	grid: SiteGrid,
-	index: number,
-	capture: (origin: Vec3) => Promise<DirectionalVisibility>,
+	indices: readonly number[],
+	capture: (origins: readonly Vec3[]) => Promise<DirectionalVisibility[]>,
 	relocate: boolean,
-): Promise<Site> {
-	let origin = sitePosition(grid, index);
-	let visibility = await capture(origin);
-	let active = isFree(visibility, grid.far);
-	if (!active && relocate) {
-		const direction = escapeDirection(visibility, grid.far);
-		const shift = 0.4 * grid.spacing;
-		origin = [
+): Promise<Site[]> {
+	const origins = indices.map((index) => sitePosition(grid, index));
+	const sites: Site[] = (await capture(origins)).map((visibility, i) => ({
+		origin: origins[i]!,
+		active: isFree(visibility, grid.far),
+		...visibility,
+	}));
+	const moved = relocate ? sites.flatMap((site, i) => (site.active ? [] : [i])) : [];
+	if (moved.length === 0) return sites;
+	const shift = 0.4 * grid.spacing;
+	const places = moved.map((i): Vec3 => {
+		const { origin } = sites[i]!;
+		const direction = escapeDirection(sites[i]!, grid.far);
+		return [
 			origin[0] + shift * direction[0],
 			origin[1] + shift * direction[1],
 			origin[2] + shift * direction[2],
 		];
-		visibility = await capture(origin);
-		active = isFree(visibility, grid.far);
-	}
-	return { origin, active, ...visibility };
+	});
+	for (const [n, visibility] of (await capture(places)).entries())
+		sites[moved[n]!] = {
+			origin: places[n]!,
+			active: isFree(visibility, grid.far),
+			...visibility,
+		};
+	return sites;
 }

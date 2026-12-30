@@ -172,7 +172,7 @@ type IndexRuntime = {
 };
 
 const REGISTERED_INDEXES = new WeakMap<SupportIndex, IndexRuntime | null>();
-const BOUND_INDEX_PARTITIONS = new WeakMap<SupportIndex, string>();
+const BOUND_INDEX_PARTITIONS = new WeakMap<SupportIndex, Set<string>>();
 const EDGE_TOL = 1e-9;
 
 function nodeKey(level: number, i: number, j: number): string {
@@ -1255,7 +1255,8 @@ export function supportIndexRetained(index: SupportIndex): readonly unknown[] {
  * Bind a registered support index to the partition generation of the mesh or
  * domain it was built for. Standalone indexes keep their forest hash; mesh
  * creation binds the mesh's accepted partition generation so domain attachment
- * can verify the real partition identity.
+ * can verify the real partition identity. A chart that an edit leaves as it was
+ * keeps its index, which then serves the partitions of both meshes.
  */
 export function bindSupportIndexPartition(
 	index: SupportIndex,
@@ -1263,13 +1264,14 @@ export function bindSupportIndexPartition(
 ): boolean {
 	if (!isRegisteredSupportIndex(index)) return false;
 	if (typeof partitionGeneration !== 'string' || partitionGeneration.length === 0) return false;
-	const existing = BOUND_INDEX_PARTITIONS.get(index);
-	if (existing !== undefined && existing !== partitionGeneration) return false;
-	BOUND_INDEX_PARTITIONS.set(index, partitionGeneration);
+	const bound = BOUND_INDEX_PARTITIONS.get(index);
+	if (bound) bound.add(partitionGeneration);
+	else BOUND_INDEX_PARTITIONS.set(index, new Set([partitionGeneration]));
 	return true;
 }
 
-/** Partition generation bound by mesh/domain creation, or null for standalone indexes. */
-export function getSupportIndexBoundPartition(index: SupportIndex): string | null {
-	return BOUND_INDEX_PARTITIONS.get(index) ?? null;
+/** Whether an index serves a partition: one that it was bound to, or a standalone index its own. */
+export function servesPartition(index: SupportIndex, partitionGeneration: string): boolean {
+	const bound = BOUND_INDEX_PARTITIONS.get(index);
+	return bound ? bound.has(partitionGeneration) : index.partitionGeneration === partitionGeneration;
 }

@@ -82,6 +82,8 @@ export type DiffuseRequest = {
 	same?: boolean;
 	/** Who may cast some of the display rays. */
 	help?: PointHelp;
+	/** Keeps rays between patches and to lamps where they are cast, also when nobody else helps. */
+	resident?: import('./resident-rays').ResidentDisplay | null;
 	/** Polled at every checkpoint; true abandons the update without committing. */
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
@@ -90,6 +92,20 @@ export type DiffuseRequest = {
 	slice?: number;
 	/** Stage 3a qualified Q-only caustic RHS; absent keeps the ordinary D1 control. */
 	caustic?: DiffuseCausticRequest;
+	/**
+	 * Optional GPU-resident coupled D1 solver callback returning a globally certified
+	 * solution (including packed-vs-FP64 perturbation bound), or `null` to fall back to CPU FP64.
+	 */
+	gpuCoupledSolve?: (input: {
+		readonly operator: import('./operator').Operator;
+		readonly send: Float64Array;
+		readonly rho: Float64Array;
+		readonly h0: Float64Array;
+		readonly seed: Float64Array | null;
+		readonly causticRhs: Float64Array;
+		readonly tolerance: number;
+		readonly maxSweeps: number;
+	}) => Promise<import('./solve').Solution | null>;
 	/**
 	 * Retain an ordinary-only D1 solution alongside a caustic-injected solve so
 	 * `closure()` always returns `B_ordinary / π` (never `B_combined / π`).
@@ -126,6 +142,8 @@ export type DiffuseResult = {
 		keys: string[];
 		area: Float64Array;
 		rho: Float64Array;
+		/** What patches pass on of bounced light, where that is not `rho`. */
+		send?: Float64Array;
 		h0: Float64Array;
 		b: Float64Array;
 		withheld: Uint8Array;

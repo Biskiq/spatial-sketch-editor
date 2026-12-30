@@ -1,0 +1,1266 @@
+{
+	"contract": "c2-seeds/v1",
+	"source": "sky",
+	"command": "vite-node synthesis/c2-seeds.ts sky",
+	"rootsPerReplicate": 8192,
+	"seeds": [
+		{
+			"seed": 9301,
+			"ms": 9330,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2823,
+				"met": 2667,
+				"missed": 150,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 2,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.09378555432485185,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 924,
+					"met": 881,
+					"missed": 43,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 11,
+					"missed": 10,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 903,
+					"met": 874,
+					"missed": 29,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 903,
+					"met": 870,
+					"missed": 33,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 33,
+					"met": 30,
+					"missed": 3,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 33,
+					"met": 1,
+					"missed": 32,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 150,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 13,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 150,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 13,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 150,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.8636648381935278,
+				"most": 0.7190856054124535
+			},
+			"missedCarriedBy": {
+				"sky:forward": 150
+			}
+		},
+		{
+			"seed": 9302,
+			"ms": 10651,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2784,
+				"met": 2615,
+				"missed": 163,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 1,
+					"bounded": 0,
+					"limited": 2,
+					"limitedNames": [
+						"sky\u0000[\"scene-entity\",\"d1-fixture:0\",null]",
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.07574865958682966,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 921,
+					"met": 878,
+					"missed": 43,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 9,
+					"missed": 12,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 900,
+					"met": 873,
+					"missed": 27,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 846,
+					"met": 812,
+					"missed": 34,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 45,
+					"met": 42,
+					"missed": 3,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 45,
+					"met": 1,
+					"missed": 44,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 163,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 161,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 28,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 160,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 161,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 28,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 160,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.8662612214800415,
+				"most": 0.9052387675489462
+			},
+			"missedCarriedBy": {
+				"sky:forward": 161,
+				"sky:gather": 2
+			}
+		},
+		{
+			"seed": 9303,
+			"ms": 9878,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2856,
+				"met": 2672,
+				"missed": 178,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 2,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.08011111501847154,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 966,
+					"met": 920,
+					"missed": 46,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 10,
+					"missed": 11,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 942,
+					"met": 913,
+					"missed": 29,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 837,
+					"met": 780,
+					"missed": 57,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 42,
+					"met": 40,
+					"missed": 2,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 42,
+					"met": 9,
+					"missed": 33,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 178,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 183,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 44,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 166,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 183,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 44,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 166,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.7101550159165535,
+				"most": 0.7066206678221084
+			},
+			"missedCarriedBy": {
+				"sky:forward": 159,
+				"sky:gather": 19
+			}
+		},
+		{
+			"seed": 9304,
+			"ms": 9045,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2766,
+				"met": 2612,
+				"missed": 148,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 1,
+					"bounded": 0,
+					"limited": 2,
+					"limitedNames": [
+						"sky\u0000[\"scene-entity\",\"d1-fixture:0\",null]",
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.06752473131195162,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 930,
+					"met": 894,
+					"missed": 36,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 11,
+					"missed": 10,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 909,
+					"met": 881,
+					"missed": 28,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 834,
+					"met": 795,
+					"missed": 39,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 33,
+					"met": 30,
+					"missed": 3,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 33,
+					"met": 1,
+					"missed": 32,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 148,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 152,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 38,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 137,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 152,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 38,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 137,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.8281417647349858,
+				"most": 0.8363888573271553
+			},
+			"missedCarriedBy": {
+				"sky:forward": 140,
+				"sky:gather": 8
+			}
+		},
+		{
+			"seed": 9305,
+			"ms": 8773,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2781,
+				"met": 2594,
+				"missed": 181,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 2,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.07534482961187206,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 942,
+					"met": 896,
+					"missed": 46,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 12,
+					"missed": 9,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 921,
+					"met": 890,
+					"missed": 31,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 813,
+					"met": 762,
+					"missed": 51,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 39,
+					"met": 33,
+					"missed": 6,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 39,
+					"met": 1,
+					"missed": 38,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 181,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 176,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 58,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 173,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 176,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 58,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 173,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.75887586136775,
+				"most": 0.86230270604386
+			},
+			"missedCarriedBy": {
+				"sky:forward": 174,
+				"sky:gather": 7
+			}
+		},
+		{
+			"seed": 9306,
+			"ms": 8007,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2529,
+				"met": 2364,
+				"missed": 159,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 2,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.0735615771143881,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 909,
+					"met": 863,
+					"missed": 46,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 11,
+					"missed": 10,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 885,
+					"met": 858,
+					"missed": 27,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 642,
+					"met": 600,
+					"missed": 42,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 33,
+					"met": 30,
+					"missed": 3,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 33,
+					"met": 2,
+					"missed": 31,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 159,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 24,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 158,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 24,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 158,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.8784376678926541,
+				"most": 0.8201411022314546
+			},
+			"missedCarriedBy": {
+				"sky:forward": 159
+			}
+		},
+		{
+			"seed": 9307,
+			"ms": 8111,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2694,
+				"met": 2527,
+				"missed": 161,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 3,
+					"observed": 2,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000sparse-caster-support"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.0760454629120459,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 945,
+					"met": 897,
+					"missed": 48,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 12,
+					"missed": 9,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 921,
+					"met": 892,
+					"missed": 29,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 735,
+					"met": 692,
+					"missed": 43,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 33,
+					"met": 30,
+					"missed": 3,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 33,
+					"met": 4,
+					"missed": 29,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 161,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 155,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 17,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 158,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 155,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 17,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 158,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": -0.0004665489321613237,
+				"least": -0.8909412822638731,
+				"most": 0.9205566647814458
+			},
+			"missedCarriedBy": {
+				"sky:forward": 158,
+				"sky:gather": 3
+			}
+		},
+		{
+			"seed": 9308,
+			"ms": 11675,
+			"roots": 65536,
+			"routed": [
+				"sky:forward",
+				"sky:gather"
+			],
+			"accuracy": {
+				"contract": "g4-ws6-accuracy-summary/v1",
+				"objectives": 2862,
+				"met": 2700,
+				"missed": 156,
+				"unsupported": 0,
+				"limited": 6,
+				"limitedByFamily": {
+					"flux:chart-component": 6
+				},
+				"strata": {
+					"required": 2,
+					"observed": 1,
+					"bounded": 0,
+					"limited": 1,
+					"limitedNames": [
+						"sky\u0000[\"scene-entity\",\"d1-fixture:0\",null]"
+					]
+				},
+				"tables": "complete"
+			},
+			"fieldNoise": {
+				"relativeRms": 0.0556636841843607,
+				"target": 0.05,
+				"met": false,
+				"contrasts": 7
+			},
+			"families": [
+				{
+					"family": "flux:base-tile",
+					"objectives": 963,
+					"met": 915,
+					"missed": 48,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:chart-component",
+					"objectives": 27,
+					"met": 11,
+					"missed": 10,
+					"unsupported": 0,
+					"limited": 6
+				},
+				{
+					"family": "flux:d1-patch",
+					"objectives": 942,
+					"met": 911,
+					"missed": 31,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:display-footprint",
+					"objectives": 882,
+					"met": 841,
+					"missed": 41,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "flux:voted-interior",
+					"objectives": 24,
+					"met": 22,
+					"missed": 2,
+					"unsupported": 0,
+					"limited": 0
+				},
+				{
+					"family": "peak:voted-interior",
+					"objectives": 24,
+					"met": 0,
+					"missed": 24,
+					"unsupported": 0,
+					"limited": 0
+				}
+			],
+			"reproduced": {
+				"worstRelativeSe": 0
+			},
+			"arms": [
+				{
+					"label": "production-independent",
+					"method": "independent-stream",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "joint-base",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward",
+					"method": "joint-replicate",
+					"missed": 67,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather",
+					"method": "joint-replicate",
+					"missed": 155,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:planar",
+					"method": "joint-replicate",
+					"missed": 156,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+planar",
+					"method": "joint-replicate",
+					"missed": 67,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:gather+planar",
+					"method": "joint-replicate",
+					"missed": 155,
+					"unsupported": 0
+				},
+				{
+					"label": "mean-substitute:forward+gather+planar",
+					"method": "joint-replicate",
+					"missed": 0,
+					"unsupported": 0
+				}
+			],
+			"covariance": {
+				"median": 0,
+				"least": -0.6927321078056665,
+				"most": 0.767249370456782
+			},
+			"missedCarriedBy": {
+				"sky:forward": 155,
+				"sky:gather": 1
+			}
+		}
+	],
+	"betweenSeeds": {
+		"flux:base-tile": {
+			"goals": 120,
+			"meanVarianceRatio": 0.9632258409314178,
+			"median": 0.816725610488985,
+			"most": 3.939222757935686
+		},
+		"flux:chart-component": {
+			"goals": 6,
+			"meanVarianceRatio": 0.8261228845452986,
+			"median": 1.0923776418062796,
+			"most": 1.1228750355983974
+		},
+		"flux:d1-patch": {
+			"goals": 117,
+			"meanVarianceRatio": 0.9510561063135355,
+			"median": 0.8475169342072815,
+			"most": 3.939222757935686
+		},
+		"flux:display-footprint": {
+			"goals": 15,
+			"meanVarianceRatio": 0.954306259274313,
+			"median": 0.8861465583976553,
+			"most": 1.4498960361174353
+		}
+	}
+}

@@ -1,0 +1,136 @@
+{
+	"contract": "c2-reverse/v2",
+	"scene": "east cohort",
+	"pairs": 32,
+	"samplesPerBatch": 16,
+	"batches": 8,
+	"rows": [
+		{
+			"source": "distant",
+			"cells": 1035,
+			"owned": 34,
+			"ownedWithLight": 27,
+			"excluded": [
+				{
+					"source": 0,
+					"reason": "beam-not-clear",
+					"cells": 34
+				},
+				{
+					"source": 0,
+					"reason": "no-sheet-in-reach",
+					"cells": 967
+				}
+			],
+			"pointMs": 177.71,
+			"reverseMs": 186.02,
+			"pointQueries": 10977,
+			"reverseQueries": 6610,
+			"missedByPoints": 1,
+			"againstPoints": {
+				"cells": 26,
+				"worstZ": 2.4251
+			},
+			"againstTruth": {
+				"cells": 34,
+				"worstZ": 1.5631,
+				"rmsZ": 0.70825,
+				"slivers": [
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0,
+						"truth": 0,
+						"z": 0
+					},
+					{
+						"estimate": 0.0020452,
+						"truth": 0.0017787,
+						"z": 0.1879
+					},
+					{
+						"estimate": 0.0023894,
+						"truth": 0.001464,
+						"z": 0.73202
+					},
+					{
+						"estimate": 0.064486,
+						"truth": 0.047793,
+						"z": 1.0146
+					}
+				]
+			},
+			"varianceTimesTime": {
+				"ratio": 65.245,
+				"interval95": [
+					55.661,
+					76.317
+				]
+			},
+			"faster": true
+		},
+		{
+			"source": "sky",
+			"cells": 1035,
+			"owned": 0,
+			"ownedWithLight": 0,
+			"excluded": [
+				{
+					"source": 0,
+					"reason": "no-sheet-in-reach",
+					"cells": 512
+				},
+				{
+					"source": 0,
+					"reason": "sky-beam-unbounded",
+					"cells": 523
+				}
+			],
+			"pointMs": 452.53,
+			"reverseMs": 458.4,
+			"pointQueries": 182798,
+			"reverseQueries": 182828,
+			"missedByPoints": 0,
+			"againstPoints": {
+				"cells": 0,
+				"worstZ": 0
+			},
+			"againstTruth": {
+				"cells": 0,
+				"worstZ": 0,
+				"rmsZ": 0,
+				"slivers": []
+			},
+			"varianceTimesTime": null,
+			"faster": null
+		}
+	]
+}

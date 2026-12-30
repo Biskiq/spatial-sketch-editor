@@ -16,7 +16,10 @@ import {
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
 import { createWorldOpticalQueries } from '$lib/render/optics/client';
 import { drawableIdOf } from '$lib/render/optics/drawable-id';
+import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
 import type { WorldShelf } from '$lib/render/optics/world-shelf';
+import type { DeviceMessage } from '$lib/render/optics/device-port';
+import type { GpuDevice } from '$lib/render/gpu-view/device';
 import type { BoundedWorkerRequest, BoundedWorkerResponse } from '$lib/render/optics/bounded-protocol';
 import type { BoundedWorkerHost } from '$lib/render/optics/bounded-worker-host';
 import { createSceneHost } from '$lib/render/optics/scene-host';
@@ -44,6 +47,8 @@ export class SceneWorker {
 	onmessageerror: (() => void) | null = null;
 	terminated = false;
 	causticRequests = 0;
+	/** Where the page serves the device that it gave this worker last. */
+	devicePort: MessagePort | null = null;
 	private readonly host: BoundedWorkerHost;
 	private readonly sceneHost: ReturnType<typeof createSceneHost>;
 
@@ -71,12 +76,17 @@ export class SceneWorker {
 		return this.sceneHost.relightStore.releaseAll();
 	}
 
-	postMessage(message: BoundedWorkerRequest): void {
+	postMessage(message: BoundedWorkerRequest | DeviceMessage): void {
+		if ('kind' in message && message.kind === 'gpu-device') {
+			this.devicePort = message.port;
+			return;
+		}
+		message = message as BoundedWorkerRequest;
 		if (message.family === 'request-product' && message.token.producer === 'g4-caustic')
 			this.causticRequests++;
 		queueMicrotask(() => {
 			if (this.terminated) return;
-			void this.host.receive(message, (response: BoundedWorkerResponse) => {
+			void this.host.receive(message as BoundedWorkerRequest, (response: BoundedWorkerResponse) => {
 				if (!this.terminated) this.onmessage?.({ data: response } as MessageEvent<unknown>);
 			});
 		});
@@ -166,6 +176,11 @@ export type WorkerHarnessOptions = {
 	readonly allocationPlanExponent?: number;
 	/** Where views leave a solved world for each other. */
 	readonly shelf?: WorldShelf;
+	/** The device of the Canvas of this view. */
+	readonly canvasDevice?: () => Promise<GpuDevice | null>;
+	/** What this Canvas may hold, and when its GPU is done with a group. */
+	readonly canvasCapacity?: OpticalCapacity;
+	readonly gpuCompletion?: () => Promise<GpuRetirement>;
 };
 
 export function setup(
@@ -184,7 +199,11 @@ export function setup(
 	(globalThis as { Worker?: unknown }).Worker = StubWorker;
 	SceneWorker.residency = [];
 	SceneWorker.generationEvents = [];
-	const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
+	const coordinator = createOpticalCoordinator({
+		interactionTargetMs: 24,
+		idleResumeMs: 80,
+		...(options.gpuCompletion ? { gpuCompletion: options.gpuCompletion } : {}),
+	});
 	coordinator.setDeviceGeneration(1);
 	const queries = createWorldOpticalQueries(
 		() => [scene.root],
@@ -192,8 +211,9 @@ export function setup(
 		() => null,
 		coordinator,
 		() => new StubWorker() as unknown as Worker,
-		undefined,
+		options.canvasCapacity,
 		options.shelf,
+		options.canvasDevice,
 	);
 	/** The table under the names that the capture has, as `participantReflectance` makes it. */
 	const materials = [scene.floorMaterial, scene.mirrorMaterial, scene.wallMaterial];

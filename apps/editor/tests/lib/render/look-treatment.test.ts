@@ -173,13 +173,14 @@ describe('T2.S6 — default Layout surfaces', () => {
 		expect(clay).not.toBe(natural);
 		expect(clay.color.getHexString()).toBe(CLAY_COLOR.slice(1));
 		expect(clay.roughness).toBe(CLAY_ROUGHNESS);
-		// The old lease went back: one Wall material is held, not two.
-		expect(store.stats().live).toBe(1);
+		// The old lease went back: one Wall material is held, not two, beside the one that casts shadows.
+		expect(store.stats().live).toBe(2);
 		expect(walls.setTreatment('clay')).toBe(false);
 
 		expect(walls.setTreatment(undefined)).toBe(true);
 		expect(materialOf(meshOf()).color.getHexString()).toBe(naturalColor);
 		walls.dispose();
+		expect(store.stats().live).toBe(0);
 		store.dispose();
 	});
 
@@ -214,14 +215,15 @@ describe('T2.S6 — default Layout surfaces', () => {
 		expect(materialOf(retained).color.getHexString()).toBe(CLAY_COLOR.slice(1));
 		// The visible Wall held the old lease; it must not be released underneath it.
 		expect(disposed).toBe(true);
-		expect(store.stats().live).toBe(1);
+		expect(store.stats().live).toBe(2);
 
 		expect(walls.setTreatment('flat-colour')).toBe(true);
 		expect(materialOf(retained).roughness).toBeGreaterThanOrEqual(FLAT_MIN_ROUGHNESS);
 		expect(walls.setTreatment(undefined)).toBe(true);
 		expect(materialOf(retained).color.getHexString()).toBe(naturalColor);
-		expect(store.stats().live).toBe(1);
+		expect(store.stats().live).toBe(2);
 		walls.dispose();
+		expect(store.stats().live).toBe(0);
 		store.dispose();
 	});
 

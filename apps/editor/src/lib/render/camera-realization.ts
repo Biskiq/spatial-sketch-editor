@@ -34,7 +34,8 @@ type CoordinateSystem = NonNullable<RealizableCamera['coordinateSystem']>;
  *
  * `matrixAutoUpdate` is disabled so nothing on the next draw recomputes the pose
  * from position/quaternion; `updateMatrixWorld(true)` composes the copied local
- * matrix into the world matrix and view matrix.
+ * matrix into the world matrix and view matrix. Position and quaternion mirror the
+ * matrix for whoever reads them: the matrix draws.
  */
 export function realizeEvaluatedCamera(
 	camera: RealizedCamera,
@@ -47,6 +48,7 @@ export function realizeEvaluatedCamera(
 	realizable.coordinateSystem = rendererCoordinateSystem(backend) as CoordinateSystem;
 	camera.matrixAutoUpdate = false;
 	camera.matrix.fromArray(evaluation.inverseViewMatrix as number[]);
+	camera.matrix.decompose(camera.position, camera.quaternion, camera.scale);
 	camera.matrixWorldNeedsUpdate = true;
 	camera.near = evaluation.near;
 	camera.far = evaluation.far;

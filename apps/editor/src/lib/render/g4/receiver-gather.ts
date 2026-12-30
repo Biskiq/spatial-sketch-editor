@@ -16,7 +16,7 @@ import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import { sampleEmitter } from '../emitters/sampling';
 import { queryOpticalScene } from '../optics/query';
-import { flatSheet, type FlatSheet } from '../optics/flat-sheet';
+import type { FlatSheet } from '../optics/flat-sheet';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit } from '../optics/types';
 import { neg } from '../transport/context';
@@ -25,6 +25,13 @@ import { shadow as cloudShadow } from '../weather/clouds';
 import { dot3 as dot } from './contract';
 import { evaluateForwardSkyField, skyFieldCellOf } from './forward-emission';
 import { scatterForwardSheet } from './forward-scattering';
+import { isPlanarSheetEligible, smoothSheetTransfer } from './planar-sheet';
+import {
+	discoverPlanarApertures,
+	raySheetSupportHit,
+	type PlanarApertureDiscovery,
+	type SheetApertureSupport,
+} from './planar-support';
 import type { AdmittedForwardSource } from './forward-source-admission';
 import { nearestRectEmitterHit, type ForwardTransportContext } from './forward-surface-address';
 import {
@@ -70,30 +77,54 @@ export type GatherSheetGroup = readonly GatherSheet[];
 export type GatherSheets = {
 	readonly byPath: ReadonlyMap<string, GatherSheet>;
 	readonly groups: readonly GatherSheetGroup[];
+	/** Shared sheet aperture supports from the planar discovery pass. */
+	readonly supports?: ReadonlyMap<string, SheetApertureSupport>;
+	/** Full shared aperture discovery (supports and prefix identities). */
+	readonly apertures?: PlanarApertureDiscovery;
 };
 
 /** Every flat rough sheet of the scene. */
-export function* gatherSheetsSteps(scene: OpticalScene): Generator<void, GatherSheets, void> {
+export function* gatherSheetsSteps(
+	scene: OpticalScene,
+	sources: readonly { readonly sourceId: string }[] = [],
+): Generator<void, GatherSheets, void> {
+	// Share aperture discovery with forward planar transport. Gather keeps every
+	// rough flat sheet, including ones above the smooth-delta planar limit, and
+	// owns the same source -> sheet prefixes when sources are supplied.
+	const apertures = discoverPlanarApertures(scene, sources);
 	const byPath = new Map<string, GatherSheet>();
 	const groups = new Map<string, GatherSheet[]>();
-	for (const [path, occurrence] of scene.occurrences) {
-		const surface = occurrence.materials[0]?.surface;
-		if (surface?.kind !== 'thin-sheet' || !((surface.roughness ?? 0) > 0)) continue;
-		if (new Set(occurrence.materials.map((material) => material?.id)).size !== 1) continue;
+	for (const support of apertures.supports) {
+		if (!(support.roughness > 0)) continue;
 		yield;
-		const { min, max } = occurrence.bounds;
-		const sheet = flatSheet(scene, path, [min.x, min.y, min.z], [max.x, max.y, max.z]);
-		if (!sheet) continue;
-		byPath.set(path, sheet);
+		const sheet = support.sheet;
+		byPath.set(support.path, sheet);
 		const key = `${sheet.normal.join()}|${sheet.hits[0].materialId}`;
 		const group = groups.get(key);
 		if (group) group.push(sheet);
 		else groups.set(key, [sheet]);
 	}
-	return { byPath, groups: [...groups.values()] };
+	return {
+		byPath,
+		groups: [...groups.values()],
+		supports: apertures.byPath,
+		apertures,
+	};
 }
 
 /** Fog and area lights between two points, as light travelling from `b` to `a` meets them. */
+/** Sheet paths owned for a source through the shared source -> sheet prefixes. */
+export function gatheredSheetPathsForSource(sheets: GatherSheets, sourceId: string): string[] {
+	const discovery = sheets.apertures;
+	if (!discovery) return [...sheets.byPath.keys()].sort();
+	const owned = new Set<string>();
+	for (const prefix of discovery.prefixes.values()) {
+		if (prefix.sourceId !== sourceId || prefix.sheetPath === null) continue;
+		if (sheets.byPath.has(prefix.sheetPath)) owned.add(prefix.sheetPath);
+	}
+	return [...owned].sort();
+}
+
 export function airTransmission(
 	ctx: ReceiverGatherContext,
 	a: Vec3,
@@ -286,7 +317,7 @@ function seenSheet(
 	return air > 0 ? { hit, air } : null;
 }
 
-export type GatherDeposit = (light: SpectralLanes, direction: Vec3) => void;
+export type GatherDeposit = (light: SpectralLanes, direction: Vec3, sheetPath?: string) => void;
 /** What light from `direction`, leaving a sheet at cosine `exit`, is worth; null to drop it. */
 export type GatherWeigh = (direction: Vec3, exit: number) => Rgb | null;
 
@@ -298,6 +329,7 @@ export type GatherWeigh = (direction: Vec3, exit: number) => Rgb | null;
  */
 function gatherFromSource(
 	ctx: ReceiverGatherContext,
+	sheets: GatherSheets,
 	source: GatheredSource,
 	point: GatherPoint,
 	group: GatherSheetGroup,
@@ -317,31 +349,55 @@ function gatherFromSource(
 	if (!(entry > 1e-9)) return;
 	const photon = neg(s.direction);
 	const template = group[0]!.hits[dot(photon, n) < 0 ? 0 : 1];
+	const face = template.mediumInterface;
+	// Use the shared planar eligibility so a synthetic unfiltered constant sheet is
+	// never given the Fresnel law here; it stays with the general sheet sampler.
+	const smooth =
+		face.kind === 'thin-sheet' && isPlanarSheetEligible(face)
+			? smoothSheetTransfer(entry, face.roughness ?? 0, face.sheetColour ?? null, null)
+			: null;
+
+	const emitBranch = (direction: Vec3, weight: Rgb): void => {
+		const cos = dot(direction, point.normal);
+		const exit = dot(direction, n);
+		if (!(cos > 0) || Math.abs(exit) < 1e-9) return;
+		if (!group.some((sheet) => crosses(sheets, sheet, point.position, direction, exit))) return;
+		const worth = weigh?.(direction, exit);
+		if (worth === null) return;
+		const seen = seenSheet(ctx, point, direction, group, work);
+		if (!seen) return;
+		const through = sourceVisibility(ctx, seen.hit, s.direction, random, work);
+		if (!through) return;
+		const cloud =
+			source.kind === 'distant' && source.cloud && ctx.weather
+				? cloudShadow(ctx.weather.layer, seen.hit.position as Vec3, s.direction)
+				: 1;
+		const k = (seen.air * cloud * entry * cos) / Math.abs(exit);
+		const light = lanes();
+		light.scale(weight);
+		light.scale(through);
+		light.scale(s.value);
+		light.scale([k, k, k]);
+		if (worth) light.scale(worth);
+		if (light.mean > 0) deposit(light, direction, seen.hit.instancePath);
+	};
+
+	if (smooth?.smooth) {
+		if (smooth.transmitProb > 0) emitBranch(s.direction, smooth.transmitWeight);
+		if (smooth.reflectProb > 0) {
+			const dn = dot(s.direction, n);
+			const refl: Vec3 = [
+				s.direction[0] - 2 * dn * n[0],
+				s.direction[1] - 2 * dn * n[1],
+				s.direction[2] - 2 * dn * n[2],
+			];
+			emitBranch(refl, [smooth.reflectProb, smooth.reflectProb, smooth.reflectProb]);
+		}
+		return;
+	}
 	const scattered = scatterForwardSheet(template, photon, null, random(), random);
 	if (scattered.outcome === 'absorbed') return;
-	const direction = neg(scattered.outgoingDirection);
-	const cos = dot(direction, point.normal);
-	const exit = dot(direction, n);
-	if (!(cos > 0) || Math.abs(exit) < 1e-9) return;
-	if (!group.some((sheet) => crosses(sheet, point.position, direction, exit))) return;
-	const worth = weigh?.(direction, exit);
-	if (worth === null) return;
-	const seen = seenSheet(ctx, point, direction, group, work);
-	if (!seen) return;
-	const through = sourceVisibility(ctx, seen.hit, s.direction, random, work);
-	if (!through) return;
-	const cloud =
-		source.kind === 'distant' && source.cloud && ctx.weather
-			? cloudShadow(ctx.weather.layer, seen.hit.position as Vec3, s.direction)
-			: 1;
-	const k = (seen.air * cloud * entry * cos) / Math.abs(exit);
-	const light = lanes();
-	light.scale(scattered.weight);
-	light.scale(through);
-	light.scale(s.value);
-	light.scale([k, k, k]);
-	if (worth) light.scale(worth);
-	if (light.mean > 0) deposit(light, direction);
+	emitBranch(neg(scattered.outgoingDirection), scattered.weight);
 }
 
 /** Below this solid angle the rectangle is flat to rounding, and an even draw over it will do. */
@@ -426,19 +482,46 @@ function gatherEvenSky(
 	if (!(cos > 0)) return;
 	const seen = seenSheet(ctx, point, direction, [sheet], work);
 	if (!seen) return;
+	const face = seen.hit.mediumInterface;
+	const entryCos = Math.abs(dot(direction, seen.hit.normal as Vec3));
+	const smooth =
+		face.kind === 'thin-sheet' && isPlanarSheetEligible(face)
+			? smoothSheetTransfer(entryCos, face.roughness ?? 0, face.sheetColour ?? null, null)
+			: null;
+
+	const emitSkyBranch = (outDir: Vec3, weight: Rgb, full: boolean): void => {
+		const radiance = full
+			? (evaluateForwardSkyField(source.field, outDir).radiance as Rgb)
+			: evenSky(source, outDir);
+		if (!(radiance[0] + radiance[1] + radiance[2] > 0)) return;
+		const through = sourceVisibility(ctx, seen.hit, outDir, random, work);
+		if (!through) return;
+		const k = seen.air * cos * aimed.solidAngle;
+		const light = lanes();
+		light.scale(weight);
+		light.scale(through);
+		light.scale(radiance);
+		light.scale([k, k, k]);
+		if (light.mean > 0) deposit(light, direction, sheet.path);
+	};
+
+	if (smooth?.smooth) {
+		if (smooth.transmitProb > 0) emitSkyBranch(direction, smooth.transmitWeight, true);
+		if (smooth.reflectProb > 0) {
+			const sn = seen.hit.normal as Vec3;
+			const dn = dot(direction, sn);
+			const refl: Vec3 = [
+				direction[0] - 2 * dn * sn[0],
+				direction[1] - 2 * dn * sn[1],
+				direction[2] - 2 * dn * sn[2],
+			];
+			emitSkyBranch(refl, [smooth.reflectProb, smooth.reflectProb, smooth.reflectProb], true);
+		}
+		return;
+	}
 	const scattered = scatterForwardSheet(seen.hit, direction, null, random(), random);
 	if (scattered.outcome === 'absorbed') return;
-	const radiance = evenSky(source, scattered.outgoingDirection);
-	if (!(radiance[0] + radiance[1] + radiance[2] > 0)) return;
-	const through = sourceVisibility(ctx, seen.hit, scattered.outgoingDirection, random, work);
-	if (!through) return;
-	const k = seen.air * cos * aimed.solidAngle;
-	const light = lanes();
-	light.scale(scattered.weight);
-	light.scale(through);
-	light.scale(radiance);
-	light.scale([k, k, k]);
-	if (light.mean > 0) deposit(light, direction);
+	emitSkyBranch(scattered.outgoingDirection, scattered.weight, false);
 }
 
 /**
@@ -464,38 +547,48 @@ export function gatherAtPoint(
 	const towards = source.cone.direction;
 	for (const group of sheets.groups) {
 		const exit = dot(towards, group[0]!.normal);
+		const face = group[0]!.hits[0].mediumInterface;
+		const isSmooth =
+			face.kind === 'thin-sheet' &&
+			isPlanarSheetEligible(face) &&
+			smoothSheetTransfer(1, face.roughness ?? 0, null, null).smooth;
 		const aimed =
+			!isSmooth &&
 			Math.abs(exit) > 1e-9 &&
 			dot(towards, point.normal) > 0 &&
-			group.some((sheet) => crosses(sheet, point.position, towards, exit, AIMED_MARGIN));
+			group.some((sheet) => crosses(sheets, sheet, point.position, towards, exit, AIMED_MARGIN));
 		const draws = aimed ? AIMED_DRAWS : 1;
 		const share = 1 / draws;
 		for (let draw = 0; draw < draws; draw++)
 			gatherFromSource(
 				ctx,
+				sheets,
 				source,
 				point,
 				group,
 				lanes,
 				random,
 				work,
-				(light, direction) => {
+				(light, direction, sheetPath) => {
 					light.scale([share, share, share]);
-					deposit(light, direction);
+					deposit(light, direction, sheetPath);
 				},
 				weigh,
 			);
 	}
 }
 
-/** Whether the ray meets the rectangle; a hair too large, as the query decides. */
+/** Whether the ray meets the shared sheet support; a hair too large, as the query decides. */
 function crosses(
+	sheets: GatherSheets,
 	sheet: GatherSheet,
 	at: Vec3,
 	direction: Vec3,
 	exit: number,
 	slack = 1 + 1e-6,
 ): boolean {
+	const support = sheets.supports?.get(sheet.path);
+	if (support) return raySheetSupportHit(support, at, direction, slack) !== null;
 	const x = sheet.centre[0] - at[0];
 	const y = sheet.centre[1] - at[1];
 	const z = sheet.centre[2] - at[2];
@@ -506,8 +599,15 @@ function crosses(
 	return Math.abs(dot(q, u)) <= dot(u, u) * slack && Math.abs(dot(q, v)) <= dot(v, v) * slack;
 }
 
+/** Draws, and where they stand: four words say all that is to come. */
+export type GatherStream = (() => number) & {
+	mark(into: Int32Array, at: number): void;
+	isAt(from: Int32Array, at: number): boolean;
+	goTo(from: Int32Array, at: number): void;
+};
+
 /** `sfc32`, seeded by integers; each seed is its own stream. */
-export function gatherStream(a: number, b: number, c: number, d: number): () => number {
+export function gatherStream(a: number, b: number, c: number, d: number): GatherStream {
 	let [x, y, z, w] = [a | 0, b | 0, c | 0, d | 0];
 	const next = (): number => {
 		const t = (((x + y) | 0) + w) | 0;
@@ -519,7 +619,19 @@ export function gatherStream(a: number, b: number, c: number, d: number): () => 
 		return (t >>> 0) / 4294967296;
 	};
 	for (let i = 0; i < 12; i++) next();
-	return next;
+	return Object.assign(next, {
+		mark(into: Int32Array, at: number) {
+			into[at] = x;
+			into[at + 1] = y;
+			into[at + 2] = z;
+			into[at + 3] = w;
+		},
+		isAt: (from: Int32Array, at: number) =>
+			from[at] === x && from[at + 1] === y && from[at + 2] === z && from[at + 3] === w,
+		goTo(from: Int32Array, at: number) {
+			[x, y, z, w] = [from[at]!, from[at + 1]!, from[at + 2]!, from[at + 3]!];
+		},
+	});
 }
 
 /** A receiver cell, prepared for sampling points on it. */
@@ -596,23 +708,92 @@ export function gatherCell(
 	random: () => number,
 	work: GatherWork,
 	deposit: GatherDeposit,
+	onDrawEnd?: () => void,
 ): void {
 	if (cell.cumulativeArea.length === 0) return;
 	const shift = LATTICE.map(() => random());
 	const spread = (d: number, k: number) => (shift[d]! + k * LATTICE[d]!) % 1;
 	const hero = random();
+	// Use an area-preserving 2D stratified grid (Eric Heitz reflection map on each triangle)
+	// when `count >= 16` so 1D shadow edges across rectangular cells converge at O(N^{-3/2})!
+	const triCount = cell.cumulativeArea.length;
+	const perTri = count >= 16 && triCount <= 4 ? Math.floor(count / triCount) : 0;
+	const gridX = perTri >= 4 ? Math.max(2, Math.floor(Math.sqrt(perTri))) : 0;
+	const gridY = gridX > 0 ? Math.floor(perTri / gridX) : 0;
+	const totalA = cell.cumulativeArea[triCount - 1]!;
+	// Every triangle gets as many points as the next, so they all have to be of one size.
+	const alike = cell.cumulativeArea.every(
+		(sum, t) =>
+			Math.abs((sum - (cell.cumulativeArea[t - 1] ?? 0)) * triCount - totalA) <= 1e-4 * totalA,
+	);
+	const useGrid = alike && gridX * gridY * triCount === count && count >= 16;
 	for (let k = 0; k < count; k++) {
-		const point = pointOn(cell, random(), spread(0, k), spread(1, k));
+		let point: GatherPoint;
+		if (useGrid) {
+			const ti = Math.floor(k / perTri);
+			const m = k - ti * perTri;
+			const ix = m % gridX;
+			const iy = Math.floor(m / gridX);
+			let u = (ix + random()) / gridX;
+			let v = (iy + random()) / gridY;
+			if (u + v > 1) {
+				u = 1 - u;
+				v = 1 - v;
+			}
+			const w = 1 - u - v;
+			const [p, q, s] = [
+				cell.corners[3 * ti]!,
+				cell.corners[3 * ti + 1]!,
+				cell.corners[3 * ti + 2]!,
+			];
+			point = {
+				position: [
+					w * p[0] + u * q[0] + v * s[0],
+					w * p[1] + u * q[1] + v * s[1],
+					w * p[2] + u * q[2] + v * s[2],
+				],
+				normal: cell.normal,
+				positionError: POSITION_ERROR_M,
+			};
+		} else {
+			point = pointOn(cell, (k + random()) / count, spread(0, k), spread(1, k));
+		}
 		const lanes = () => new SpectralLanes(SPECTRAL_BUNDLE_LANES, (hero + k / count) % 1);
 		if (source.kind !== 'sky') {
 			gatherAtPoint(ctx, sheets, source, point, lanes, random, work, deposit);
+			onDrawEnd?.();
 			continue;
 		}
 		for (const group of sheets.groups) {
-			gatherFromSource(ctx, source, point, group, lanes, random, work, deposit);
+			let anyFront = false;
+			for (const sheet of group) {
+				const scx = sheet.centre[0] - point.position[0];
+				const scy = sheet.centre[1] - point.position[1];
+				const scz = sheet.centre[2] - point.position[2];
+				if (
+					scx * point.normal[0] +
+						scy * point.normal[1] +
+						scz * point.normal[2] +
+						Math.abs(dot(sheet.u, point.normal)) +
+						Math.abs(dot(sheet.v, point.normal)) >
+					0
+				) {
+					anyFront = true;
+					break;
+				}
+			}
+			if (!anyFront) continue;
+			const firstFace = group[0]!.hits[0].mediumInterface;
+			const isSmoothGroup =
+				firstFace.kind === 'thin-sheet' &&
+				isPlanarSheetEligible(firstFace) &&
+				smoothSheetTransfer(1, firstFace.roughness ?? 0, null, null).smooth;
+			if (!isSmoothGroup)
+				gatherFromSource(ctx, sheets, source, point, group, lanes, random, work, deposit);
 			const [a, b] = [spread(2, k), spread(3, k)];
 			for (const sheet of group)
 				gatherEvenSky(ctx, source, point, sheet, a, b, lanes, random, work, deposit);
 		}
+		onDrawEnd?.();
 	}
 }

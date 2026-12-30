@@ -167,6 +167,9 @@ export function countSurfaceFrames<T extends object>(renderer: T, surface: Rende
 const STAGE_BINDING_LIMITS = [
 	'maxSampledTexturesPerShaderStage',
 	'maxSamplersPerShaderStage',
+	// The light of a World is solved and kept on this device too.
+	'maxBufferSize',
+	'maxStorageBufferBindingSize',
 ] as const;
 
 type AdapterRequest = {

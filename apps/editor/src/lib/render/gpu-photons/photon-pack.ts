@@ -1,16 +1,17 @@
 /** WS9 · what the photon kernels read: materials, sources and what each path is asked to do. */
+import { pointProposalFor } from '../g4/forward-emission';
+import { profileRows } from '../gpu-view/profile-pack';
+import { airRows } from '../gpu-view/air-pack';
 import { coneSolidAngle, emitterArea, emitterNormal, type RectEmitter } from '../emitters/sampling';
 import type { AdmittedForwardSource } from '../g4/forward-source-admission';
 import type { ForwardTransportContext } from '../g4/forward-transport';
 import { pathShares, pathAim, pathSeed } from '../g4/path-budgets';
 import type { OrderedRootRange } from '../g4/measure-types';
-import { reflectsBroadly } from '../g4/reflected-gather';
 import { wavelengthTables, WAVELENGTH_NODES } from '../g4/wavelength-lanes';
 import {
-	bakeAlbedo,
-	MATERIAL_ROWS,
 	materialRefusal,
-	packMaterialsSteps,
+	packOpticalMaterialsSteps,
+	type PackedOpticalMaterials,
 } from '../gpu-view/material-pack';
 import { sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
 import type { OpticalScene } from '../optics/scene';
@@ -19,7 +20,7 @@ import { hashed } from '../transport/random';
 import { createSkySampler } from '../transport/sky-sampler';
 import { evaluateForwardSkyField } from '../g4/forward-emission';
 import { BOX_ROWS, FACE_TABLE_WORDS, SOURCE_KIND, SOURCE_ROWS } from './wgsl/launch';
-import { OCCURRENCE, SOURCE_FLAG, SURFACE_LABELS } from './wgsl/photons';
+import { OCCURRENCE, SOURCE_FLAG } from './wgsl/photons';
 
 const NONE = 0xffffffff;
 type Vec3 = readonly [number, number, number];
@@ -30,13 +31,9 @@ export function sourceRefusal(ctx: ForwardTransportContext): string | null {
 	if (!ctx.pathBudget || !ctx.launchGuide) return 'no-path-budget';
 	if (spectral.mode !== 'hero-wavelength-bundle' || spectral.laneCount !== 8)
 		return 'spectral-mode';
-	if (ctx.fog?.length) return 'fog';
-	if (ctx.weather) return 'weather';
 	if (ctx.skyCasterGuide) return 'sky-caster-guide';
-	if ((ctx.opaqueProposalMode ?? 'label-after-direction') !== 'label-after-direction')
-		return 'proposal-mode';
+	if ((ctx.opaqueProposalMode ?? 's-only-proposal') !== 's-only-proposal') return 'proposal-mode';
 	if (source.kind === 'emissive-mesh') return 'emissive-mesh';
-	if (source.kind === 'point' && source.light.profile) return 'profiled-light';
 	const reach = reachOf(source);
 	if (reach && startsInGlass(scene, reach.center, reach.half)) return 'starts-in-glass';
 	return null;
@@ -81,57 +78,17 @@ export function photonRefusal(
 	return sceneRefusal(scene) ?? materialRefusal(materials, shading);
 }
 
-export type PackedPhotonMaterials = {
-	readonly rows: Float32Array;
-	/** What each bit of a path's labels says. */
-	readonly labels: readonly string[];
-};
+export type PackedPhotonMaterials = PackedOpticalMaterials;
 
 /**
- * The records of the view, and in their last row what only photons ask: the two tables of a metal,
- * whether receivers gather what it reflects, and its labels. `null` when it has too many labels.
+ * The canonical optical material records shared by view, photons, pilots, gather and exchange.
+ * Returns `null` when the scene has too many distinct surface labels.
  */
 export function* packPhotonMaterialsSteps(
 	materials: PackedScene['materials'],
 	shading: ReadonlyMap<string, SurfaceShading>,
 ): Generator<void, PackedPhotonMaterials | null, undefined> {
-	const packed = yield* packMaterialsSteps(materials, shading);
-	const labels: string[] = [];
-	const more: number[] = [];
-	const tables = new Map<string, number>();
-	const tableOf = function* (roughness: number, fresnel: 'schlick-rise' | null) {
-		const key = `${roughness}|${fresnel}`;
-		if (!tables.has(key)) {
-			tables.set(key, (packed.length + more.length) / 4);
-			more.push(...(yield* bakeAlbedo(roughness, fresnel)));
-		}
-		return tables.get(key)!;
-	};
-	for (const [i, { id, drawableId }] of materials.entries()) {
-		const s = shading.get(drawableId ?? id);
-		if (!s) continue;
-		let bits = 0;
-		for (const label of s.labels) {
-			let bit = labels.indexOf(label);
-			if (bit < 0) bit = labels.push(label) - 1;
-			if (bit >= SURFACE_LABELS) return null;
-			bits += bits & (1 << bit) ? 0 : 1 << bit;
-		}
-		const metal = s.metalness > 0;
-		packed.set(
-			[
-				metal ? yield* tableOf(s.roughness, null) : 0,
-				metal ? yield* tableOf(s.roughness, 'schlick-rise') : 0,
-				reflectsBroadly(s) ? 1 : 0,
-				bits,
-			],
-			(i * MATERIAL_ROWS + MATERIAL_ROWS - 1) * 4,
-		);
-	}
-	const rows = new Float32Array(packed.length + more.length);
-	rows.set(packed);
-	rows.set(more, packed.length);
-	return { rows, labels };
+	return yield* packOpticalMaterialsSteps(materials, shading);
 }
 
 /** Grows by whole rows of four words. */
@@ -183,6 +140,9 @@ export function packLaunch(
 	const rects = rows.add(3 * emitters.length);
 	for (const [i, { center, u, v }] of emitters.entries())
 		for (const [k, value] of [center, u, v].entries()) rows.floats(rects + 3 * i + k, value);
+	// Right after the area lights, where the kernels look for them.
+	const air = airRows(contexts[0] ?? {});
+	rows.floats(rows.add(air.length / 4), air);
 	const sources = new Map<string, number>();
 	for (const ctx of contexts) sources.set(ctx.source.sourceId, packSource(rows, ctx, paths));
 	return { rows: rows.pack(), basis, rects, rectCount: emitters.length, sources };
@@ -228,14 +188,31 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 	const flags =
 		(shadow ? SOURCE_FLAG.shadow : 0) |
 		(gathered.size ? SOURCE_FLAG.gathers : 0) |
-		(ctx.gathersReflected ? SOURCE_FLAG.reflects : 0);
+		(ctx.gathersReflected ? SOURCE_FLAG.reflects : 0) |
+		('cloud' in source && source.cloud && ctx.weather ? SOURCE_FLAG.cloud : 0);
 	rows.words(at, [
 		SOURCE_KIND[source.kind as keyof typeof SOURCE_KIND],
 		flags,
 		aimed.length,
 		boxes,
 	]);
-	rows.words(at + 1, [occurrences]);
+	const pathIndex = new Map(paths.map((p, i) => [p, i]));
+	const ownedPairs: number[] = [];
+	if (ctx.ownedPlanarWords?.length) {
+		for (const w of ctx.ownedPlanarWords) {
+			const si = w.sheetPath === null ? NONE : pathIndex.get(w.sheetPath);
+			const gi = pathIndex.get(w.solidPath);
+			if (si !== undefined && gi !== undefined) ownedPairs.push(si, gi);
+		}
+	}
+	const ownedWordCount = ownedPairs.length / 2;
+	const ownedWordsRow = ownedWordCount > 0 ? rows.add(Math.ceil(ownedPairs.length / 4)) : 0;
+	if (ownedWordCount > 0) rows.words(ownedWordsRow, ownedPairs);
+	const aimedCasters = guide.boxes.map((box) => pathIndex.get(box.occurrencePath) ?? NONE);
+	const aimedCastersRow =
+		aimedCasters.length > 0 ? rows.add(Math.ceil(aimedCasters.length / 4)) : 0;
+	if (aimedCasters.length > 0) rows.words(aimedCastersRow, aimedCasters);
+	rows.words(at + 1, [occurrences, ownedWordCount, ownedWordsRow, aimedCastersRow]);
 	const light = (rgb: ArrayLike<number>, size: number) =>
 		rows.floats(at + 4, [rgb[0]! * scale, rgb[1]! * scale, rgb[2]! * scale, size]);
 	rows.floats(at + 5, [-10], 3);
@@ -283,7 +260,7 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 			break;
 		}
 		case 'point': {
-			const { position, intensity, cone, decay = 2, range = 0 } = source.light;
+			const { position, intensity, cone, profile, decay = 2, range = 0 } = source.light;
 			rows.floats(at + 2, [...position, 0]);
 			rows.floats(at + 3, [...(cone?.axis ?? [0, 1, 0]), 0]);
 			light(intensity, 0);
@@ -292,6 +269,21 @@ function packSource(rows: Rows, ctx: ForwardTransportContext, paths: readonly st
 				rows.floats(at + 6, [cone.cosInner], 3);
 			}
 			rows.floats(at + 7, [decay, range]);
+			const proposal = pointProposalFor(source);
+			if (!profile || !proposal) break;
+			const table = profileRows(profile);
+			const shape = rows.add(table.length / 4);
+			rows.floats(shape, table);
+			const { cdf, mass, omega, totalMass, uniformShare } = proposal;
+			const ways = rows.add(cdf.length / 2);
+			for (let i = 0; i < cdf.length; i++)
+				rows.floats(
+					ways + (i >> 1),
+					[cdf[i]!, totalMass > 0 ? mass[i]! / (totalMass * omega[i]!) : 0],
+					2 * (i & 1),
+				);
+			rows.words(at + 8, [shape, ways]);
+			rows.floats(at + 7, [1 - uniformShare], 3);
 			break;
 		}
 		case 'rect':

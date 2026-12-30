@@ -9,7 +9,7 @@ import type { DiffuseClosure } from '../diffuse/engine';
 import { joinOwnership, OWNERSHIP_ROWS, ownershipSteps, type OwnershipBlock } from './ownership';
 import { mediumStackAt, type TraceStats } from './path';
 import type { GpuTile, GpuView } from '../gpu-view/tile-gpu';
-import { createTileSums, createTileTracer, G4_FLAG } from './tile-block';
+import { createTileSums, createTileTracer, G4_FLAG, type TileBlock } from './tile-block';
 import type { TileHelpers } from './tile-helpers';
 import { CHUNK_BUDGET_MS, tracePass } from './tile-schedule';
 import { traceContextOf } from './tile-context';
@@ -17,6 +17,9 @@ import { unevenPixels } from './uneven-pixels';
 import { primaryRay, type TraceView } from './view-rays';
 import { hashKey } from './random';
 import { openCausticPatches, solveCaustic, type SolvedCaustic } from '../g4/caustic-closure';
+import { lateField } from '../g4/packed-field';
+import { withCells } from '../g4/packed-views';
+import { resolveG4ExecutionMode } from '../g4/execution-mode';
 import {
 	ADDITIVE_TOLERANCE,
 	filterFractionalComposition,
@@ -43,6 +46,9 @@ export const DEFAULT_PASSES = [1, 4, 16, 64] as const;
 export const DEFAULT_REFINEMENT = { whole: 16, share: 0.2 } as const;
 /** A tile with fewer paths is done before a helper would be ready. */
 const HELPED_PATHS = 2 ** 16;
+/** So many pixels that the GPU gave back are traced with only the cells they read; more get all of the light. */
+const FEW_RETURNED = 16;
+const CELLS_BROUGHT = 256;
 export type TraceJob = {
 	view: TraceView;
 	sources: DiffuseSources;
@@ -60,6 +66,8 @@ export type TraceJob = {
 	caustic?: CausticTraceServerInput;
 	/** Leaves the GPU out, to compare the two. */
 	tracer?: 'cpu';
+	/** Request full CPU radiance/channel readback (e.g. DEV qualification pass capture). */
+	readback?: boolean;
 };
 
 export type TraceStatsOut = Omit<TraceStats, 'labels'> & { labels: string[] };
@@ -131,6 +139,8 @@ export type TracePass = {
 	bytes: number;
 	/** Present only when the job carried an opt-in G4 caustic publication. */
 	g4?: TracePassG4;
+	/** Canvas-resident GPU pass texture key (present when display stays GPU-resident without bulk readback). */
+	residentKey?: string;
 };
 
 export type TraceOutcome =
@@ -311,8 +321,24 @@ export function createTraceHost(
 				};
 				const viewers = () => openHelping()?.viewers() ?? [];
 				const gpu = job.tracer === 'cpu' ? undefined : options.gpu;
+				/** Brings light that is still on the GPU, before anything here reads it. */
+				const here = async () => {
+					const late = lateField(g4Runtime?.field);
+					if (!late || late.filled) return true;
+					labels.add('g4-light-brought');
+					return late.fill();
+				};
+				// Its light was on another device: it came along when that one left, or it is lost.
+				if (lateField(g4Runtime?.field)?.gone && !(await here())) {
+					g4Runtime = null;
+					g4Refused = true;
+					labels.add('g4-light-lost');
+				}
 				// They take a while to get ready, and without a GPU they are needed from the start.
-				if (!gpu) openHelping();
+				if (!gpu) {
+					if (!(await here())) return stop(epoch, scene);
+					openHelping();
+				}
 				let sliceStarted = performance.now();
 				const due = () => performance.now() - sliceStarted >= CHUNK_BUDGET_MS;
 				const pause = async () => {
@@ -332,6 +358,8 @@ export function createTraceHost(
 								stopped,
 							)
 						: null;
+					if (stopped()) return stop(epoch, scene);
+					if (!byGpu && !(await here())) return stop(epoch, scene);
 					if (stopped()) return stop(epoch, scene);
 					const solved =
 						byGpu ??
@@ -433,7 +461,161 @@ export function createTraceHost(
 								}
 							: null,
 					});
-				if (!gpuTile) openHelpers();
+				/**
+				 * Pixels that the GPU gave back, traced here. For a few of them only the cells that they
+				 * read are brought, not the light of the whole World.
+				 */
+				const traceReturned = async (pixels: ArrayLike<number>, from: number, to: number) => {
+					const few = pixels.length <= FEW_RETURNED;
+					if (!few && !(await here())) return null;
+					const blocks: TileBlock[] = [];
+					const run = (own: readonly number[]) => async () => {
+						const found: TileBlock[] = [];
+						const add = (block: TileBlock) => void found.push(block);
+						const pass = { from, to, stopped, add, pixels: own, tracer, helpers: () => [] };
+						return (await tracePass(pass)) ? found : null;
+					};
+					const all = Array.from(pixels);
+					for (const own of few ? all.map((pixel) => [pixel]) : [all]) {
+						const found = await withCells(run(own), CELLS_BROUGHT);
+						if (!found) return null;
+						blocks.push(...found);
+					}
+					if (few) labels.add('g4-pixels-returned');
+					return blocks;
+				};
+				if (!gpuTile) {
+					if (!(await here())) return stop(epoch, scene);
+					openHelpers();
+				}
+				// GPU-resident display path: accumulates directly on the Canvas GPU and resolves
+				// into Canvas-resident textures, eliminating routine `slot.result` readbacks (~100 MB)
+				// and `display-denoiser` `writeTexture` re-uploads. Disabled for `incumbent` and
+				// explicit CPU `readback` requests (such as DEV qualification pass capture).
+				let residentDisplay =
+					gpuTile?.resident && !job.readback && resolveG4ExecutionMode() !== 'incumbent'
+						? gpuTile.resident
+						: null;
+				let residentFractionalSummary: TracePassG4['fractional'] | undefined;
+				let residentValidCount = owned.length;
+				if (residentDisplay) {
+					const pixelAlpha = new Float32Array(width * height);
+					let g4BoundaryPixels = 0;
+					let g4FractionalOwned = 0;
+					let g4RasterRetained = 0;
+					let g4ReplacedSuffix = 0;
+					let g4RetainedSuffix = 0;
+					let g4ForegroundExcluded = 0;
+					let g4SurfaceBoundaryExcluded = 0;
+					let g4ZeroCoverageExcluded = 0;
+					const g4FractionalLabels = new Set<string>();
+					const unitCh = {
+						ordinary: [1, 1, 1] as Rgb,
+						retainedQ: [0, 0, 0] as Rgb,
+						explicitU: [0, 0, 0] as Rgb,
+						combined: [1, 1, 1] as Rgb,
+					};
+					const zeroCh = {
+						ordinary: [0, 0, 0] as Rgb,
+						retainedQ: [0, 0, 0] as Rgb,
+						explicitU: [0, 0, 0] as Rgb,
+						combined: [0, 0, 0] as Rgb,
+					};
+					let activeOwned = 0;
+					for (const pixel of owned) {
+						let alpha = 1;
+						if (g4) {
+							const boundary = boundaries.get(pixel);
+							if (boundary) {
+								g4BoundaryPixels++;
+								const weight = 1 / boundary.probes.length;
+								const probeSamples: CompositionFilterSample[] = boundary.probes.map((hit) => {
+									const isFg =
+										hit.opaqueNonG4 &&
+										hit.result === 'raster' &&
+										hit.distance < boundary.minOwnedDistance - 1e-4;
+									if (hit.result === 'owned') {
+										return {
+											weight,
+											alpha: 1,
+											...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+											foregroundOccluder: false,
+											channels: unitCh,
+										};
+									}
+									if (isFg && hit.surfaceId !== boundary.centerSurfaceId) {
+										return {
+											weight,
+											alpha: 1,
+											...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+											foregroundOccluder: true,
+											channels: zeroCh,
+										};
+									}
+									if (
+										hit.surfaceId !== null &&
+										boundary.centerSurfaceId !== undefined &&
+										hit.surfaceId !== boundary.centerSurfaceId
+									) {
+										return {
+											weight,
+											alpha: 1,
+											surfaceId: hit.surfaceId,
+											foregroundOccluder: false,
+											channels: zeroCh,
+										};
+									}
+									return {
+										weight,
+										alpha: 0,
+										...(hit.surfaceId !== null ? { surfaceId: hit.surfaceId } : {}),
+										foregroundOccluder: isFg,
+										channels: zeroCh,
+									};
+								});
+								const filtered = filterFractionalComposition(probeSamples, {
+									...(boundary.centerSurfaceId !== undefined
+										? { centerSurfaceId: boundary.centerSurfaceId }
+										: {}),
+									excludeForegroundOccluders: true,
+								});
+								alpha = filtered.alpha;
+								g4ForegroundExcluded += filtered.excluded.foregroundOccluder;
+								g4SurfaceBoundaryExcluded += filtered.excluded.surfaceBoundary;
+								g4ZeroCoverageExcluded += filtered.excluded.zeroCoverage;
+								for (const label of filtered.labels) {
+									g4FractionalLabels.add(label);
+									g4.labels.add(label);
+								}
+								if (tileReplacesRasterSuffix(alpha)) g4ReplacedSuffix++;
+								else g4RetainedSuffix++;
+								if (alpha === 0) g4RasterRetained++;
+								else g4FractionalOwned++;
+							} else {
+								if (tileReplacesRasterSuffix(1)) g4ReplacedSuffix++;
+							}
+						}
+						pixelAlpha[pixel] = alpha;
+						if (alpha > 0) activeOwned++;
+					}
+					residentValidCount = activeOwned;
+					if (g4) {
+						residentFractionalSummary = {
+							boundaryPixels: g4BoundaryPixels,
+							fractionalOwnedPixels: g4FractionalOwned,
+							rasterRetainedPixels: g4RasterRetained,
+							replacedSuffixPixels: g4ReplacedSuffix,
+							retainedSuffixPixels: g4RetainedSuffix,
+							foregroundExcluded: g4ForegroundExcluded,
+							surfaceBoundaryExcluded: g4SurfaceBoundaryExcluded,
+							zeroCoverageExcluded: g4ZeroCoverageExcluded,
+							labels: [...g4FractionalLabels].sort(),
+						};
+					}
+					residentDisplay.setAlpha(pixelAlpha, g4Only);
+				}
+				let residentBanded = false;
+				let residentPassSeq = 0;
 				let done = 0;
 				let last: Extract<TraceOutcome, { status: 'pass' }> | null = null;
 				for (const target of passes) {
@@ -441,10 +623,153 @@ export function createTraceHost(
 					if (refinement && last && done >= refinement.whole && sampled === owned) {
 						await yieldTask();
 						if (stopped()) return stop(epoch, scene);
-						sampled = unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
+						sampled = residentDisplay
+							? await residentDisplay.selectUneven(owned, refinement.share)
+							: unevenPixels(last.pass.radiance, width, height, owned, refinement.share);
 						await yieldTask();
 					}
 					samples += sampled.length * (target - done);
+					if (residentDisplay && gpuTile) {
+						let residentFailed = false;
+						for (let from = done, run = 0; from < target; from += run) {
+							run = gpu!.run;
+							const to = Math.min(target, from + run);
+							const res = await residentDisplay.trace({ pixels: sampled, from, to, stopped });
+							if (!res) return stop(epoch, scene);
+							if (res.banded) residentBanded = true;
+							if (!gpuTile.live()) {
+								gpuTile.end();
+								gpuTile = null;
+								residentDisplay = null;
+								residentFailed = true;
+								labels.add('gpu-view-lost');
+								if (!(await here())) return stop(epoch, scene);
+								openHelpers();
+								// Fall back to CPU for remaining pixels in this range.
+								if (
+									res.undecided.length &&
+									!(await tracePass({
+										from,
+										to,
+										stopped,
+										add: sums.add,
+										pixels: res.undecided,
+										tracer,
+										helpers: () => helping?.tracers() ?? [],
+									}))
+								)
+									return stop(epoch, scene);
+								break;
+							}
+							if (res.undecided.length) {
+								const patched = await traceReturned(res.undecided, from, to);
+								if (!patched) return stop(epoch, scene);
+								for (const block of patched) sums.add(block);
+								for (const block of patched) {
+									if (!(await residentDisplay.patch(block))) {
+										residentFailed = true;
+										break;
+									}
+								}
+								if (residentFailed) break;
+							}
+						}
+						if (!residentFailed && residentDisplay) {
+							done = target;
+							const passKey = `tile:${id}:${++residentPassSeq}:${done}`;
+							const resolved = await residentDisplay.resolve(passKey, target === final, stopped);
+							if (stopped()) return stop(epoch, scene);
+							// The Canvas still works on the passes before. The next one has these samples too.
+							if (resolved === 'busy') continue;
+							if (resolved === 'shown') {
+								let g4Pass: TracePassG4 | undefined;
+								if (g4 && job.caustic) {
+									if (residentBanded) g4.labels.add('dispersive-rgb-boundary');
+									const coverage = {
+										noD1: false,
+										closureMiss: false,
+										g3OnlyFallback: false,
+										noG4: false,
+										refusedPath: g4Refused,
+										provisionalQDiagnostic: false,
+										dispersiveRgbBoundary: residentBanded,
+										qualified: false,
+									};
+									const qualified =
+										residentValidCount > 0 &&
+										job.caustic.qualified &&
+										!coverage.refusedPath &&
+										!coverage.provisionalQDiagnostic &&
+										!coverage.dispersiveRgbBoundary;
+									coverage.qualified = qualified;
+									g4Pass = {
+										publicationVersion: job.caustic.publicationVersion,
+										qualified,
+										diagnostic: job.caustic.diagnostic,
+										labels: [...g4.labels].sort(),
+										additiveTolerance: ADDITIVE_TOLERANCE,
+										maxAdditiveError: 0,
+										additiveOk: true,
+										ownedPixels: residentValidCount,
+										qualifiedPixels: qualified ? residentValidCount : 0,
+										provisionalPixels: 0,
+										refusedPixels: 0,
+										dispersivePixels: residentBanded ? residentValidCount : 0,
+										coverage,
+										channels: {
+											ordinary: new Float64Array(0),
+											retainedQ: new Float64Array(0),
+											explicitU: new Float64Array(0),
+											combined: new Float64Array(0),
+										},
+										...(residentFractionalSummary ? { fractional: residentFractionalSummary } : {}),
+									};
+									for (const label of g4Pass.labels) labels.add(label);
+									if (!qualified) labels.add('qualified-false');
+									if (residentValidCount > 0) labels.add('g4-caustic-composed');
+								}
+								labels.add('gpu-resident-display');
+								for (const label of stats.labels) labels.add(label);
+								last = {
+									status: 'pass',
+									epoch,
+									pass: {
+										view: view.key,
+										width,
+										height,
+										spp: done,
+										samples,
+										radiance: new Float32Array(0),
+										guides: new Float32Array(0),
+										owned: residentValidCount,
+										unresolved,
+										final: target === final && !job.interim,
+										labels: [...labels].sort(),
+										closure: closure ? 'd1' : 'traced',
+										stats: {
+											...stats,
+											uncertain: { ...stats.uncertain },
+											labels: [...stats.labels],
+										},
+										milliseconds: performance.now() - started,
+										bytes:
+											ctx.lights.bytes + (aim?.ordinary.bytes ?? 0) + (solvedCaustic?.bytes ?? 0),
+										...(g4Pass ? { g4: g4Pass } : {}),
+										residentKey: passKey,
+									},
+								};
+								if (g4ReferenceReleased()) return stop(epoch, scene);
+								if (target !== final) publish(last);
+								continue;
+							}
+							residentDisplay = null;
+						}
+						// What the display held is lost with it, also of the passes before: all pixels again. One
+						// that the CPU traced has those samples twice then, which leaves its mean as it is.
+						residentDisplay = null;
+						sampled = owned;
+						done = 0;
+					}
 					for (let from = done, run = 0; from < target; from += run) {
 						run = gpuTile ? gpu!.run : target - from;
 						const range = { from, to: Math.min(target, from + run), stopped, add: sums.add };
@@ -457,8 +782,16 @@ export function createTraceHost(
 							gpuTile.end();
 							gpuTile = null;
 							labels.add('gpu-view-lost');
+							if (!(await here())) return stop(epoch, scene);
 							openHelpers();
 						}
+						if (gpuTile && pixels.length && pixels.length <= FEW_RETURNED) {
+							const traced = await traceReturned(pixels, from, range.to);
+							if (!traced) return stop(epoch, scene);
+							for (const block of traced) sums.add(block);
+							continue;
+						}
+						if (pixels.length && !(await here())) return stop(epoch, scene);
 						const helpers = () => (gpuTile ? [] : (helping?.tracers() ?? []));
 						if (pixels.length && !(await tracePass({ ...range, pixels, tracer, helpers })))
 							return stop(epoch, scene);

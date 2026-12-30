@@ -20,6 +20,7 @@
  * No GPU, DOM, timer or Svelte dependency is created here: the host injects the
  * canvas, the attempt and the optional test clock.
  */
+import { deviceUnheld } from './gpu-view/device-leave';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { Camera, Scene } from 'three';
 import { createFramePresenter, type FramePresenter } from './presentation/frame-presenter';
@@ -34,6 +35,7 @@ import {
 	type RendererAttempt,
 	type RendererBackend,
 	type RendererSurface,
+	webgpuDevice,
 } from './renderer-backend';
 
 export type GenerationSnapshot = {
@@ -213,6 +215,8 @@ export function createRendererGeneration(options: {
 				// Consumed here and in the init chain below.
 			}
 			presenter.dispose();
+			// A World that goes on in another view may still be taking its light along.
+			await deviceUnheld(webgpuDevice(renderer));
 			await disposeOnce();
 			state = 'disposed';
 			emit();

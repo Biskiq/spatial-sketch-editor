@@ -69,9 +69,20 @@ export type ReproducibleCacheRegistration = {
 	readonly isPinned?: () => boolean;
 	/** Goes before anything but another cache is refused, however it was asked for. */
 	readonly yields?: boolean;
-	/** Synchronous eviction callback that releases the entry's backing memory. */
-	readonly evict: () => void;
+	/**
+	 * What evicting it gives back once `gone` have been evicted, where caches hold parts of one
+	 * another; its `bytes` unless told.
+	 */
+	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
+	/**
+	 * Lets the entry's memory go. A promise says that its bytes stay charged until then, as those of
+	 * buffers in use do.
+	 */
+	readonly evict: () => void | Promise<unknown>;
 };
+
+/** Bytes that may depend on which caches have been evicted, as when a cache shares parts of them. */
+export type CapacityRequest = CapacityBytes | ((gone: ReadonlySet<string>) => CapacityBytes);
 
 export type CapacityTimelinePhase = {
 	readonly name: string;
@@ -228,6 +239,8 @@ export type OpticalCapacityOptions = {
 	readonly ceiling?: CapacityLimits | null;
 	/** Told what the work of this ledger asked for, so that an elastic budget can follow. */
 	readonly learn?: (demand: CapacityDemand, strained: boolean) => void;
+	/** How far an elastic budget lets work that already runs go on asking. `null` while it is strained. */
+	readonly reach?: () => CapacityLimits | null;
 	/** GreedyDual-Size decay half-life (ms, C17). Default 30 s. */
 	readonly evictionHalfLifeMs?: number;
 	/** What other ledgers under the same limits hold now. */
@@ -245,14 +258,16 @@ type LiveEntry = {
 type CacheEntry = {
 	readonly id: string;
 	readonly owner: string;
-	readonly bytes: CapacityBytes;
+	bytes: CapacityBytes;
 	recomputeCostMs: number;
 	lastUsedAt: number;
 	readonly isPinned?: () => boolean;
 	readonly yields?: boolean;
-	readonly evict: () => void;
+	readonly frees?: (gone: ReadonlySet<string>) => CapacityBytes;
+	readonly evict: () => void | Promise<unknown>;
 };
 
+const NONE_GONE: ReadonlySet<string> = new Set();
 const DEFAULT_EVICTION_HALF_LIFE_MS = 30_000;
 const NOTHING: CapacityBytes = Object.freeze({ gpu: 0, cpu: 0 });
 
@@ -275,12 +290,16 @@ export function createOpticalCapacity(
 	);
 
 	let current: CapacityLimits = ceiling ? within(limits, ceiling) : { ...limits };
+	/** Limits that a request may still raise these to, before the next word of who decides them. */
+	let reach: CapacityLimits | null = null;
 	/** What other ledgers under the same budget hold: this one has only the rest. */
 	const others = options.others ?? (() => NOTHING);
 
 	const used = { gpu: 0, cpu: 0 };
 	const peak = { gpu: 0, cpu: 0 };
 	let unifiedPeak = 0;
+	/** Bytes of what was evicted that are still charged, and when they no longer are. */
+	const leaving = new Map<Promise<unknown>, CapacityBytes>();
 	const byClass: Record<CapacityResidencyClass, { gpu: number; cpu: number }> = {
 		'pinned-structural': { gpu: 0, cpu: 0 },
 		'committed-optical': { gpu: 0, cpu: 0 },
@@ -428,99 +447,86 @@ export function createOpticalCapacity(
 		return inflationL + costPerByte * decay;
 	}
 
-	/**
-	 * Dry-run GreedyDual-Size eviction plan over unpinned reproducible caches.
-	 * Checks every phase of `timeline` simultaneously against `gpu`, `cpu`, and
-	 * `unified` caps so disjoint GPU-heavy and CPU-heavy phases never trigger a
-	 * false unified refusal. Does NOT mutate state or call `evict()` until the
-	 * caller confirms the complete timeline fits. Only caches of a priority under `below` count.
-	 */
-	function planEviction(
-		timeline: readonly CapacityTimelinePhase[],
-		below = Number.POSITIVE_INFINITY,
-	): {
+	/** Caches that may be evicted, those that save the least time for their bytes first. */
+	function byPriority(): { readonly entry: CacheEntry; readonly priority: number }[] {
+		const at = now();
+		return [...caches.values()]
+			.filter((entry) => entry.isPinned?.() !== true)
+			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
+			.sort(
+				(a, b) =>
+					a.priority - b.priority ||
+					(a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
+			);
+	}
+
+	type EvictionPlan = {
 		readonly ok: boolean;
 		readonly victims: readonly CacheEntry[];
 		readonly offendingPhase: CapacityTimelinePhase | null;
-		readonly evictedGpu: number;
-		readonly evictedCpu: number;
 		readonly evictableGpu: number;
 		readonly evictableCpu: number;
-	} {
+	};
+
+	/**
+	 * Dry-run eviction plan over `candidates` in their order. Checks every phase of the timeline
+	 * against `gpu`, `cpu`, and `unified` caps at once, so disjoint GPU-heavy and CPU-heavy phases
+	 * never trigger a false unified refusal. Counts what each cache gives back after those before it,
+	 * and asks for the timeline that holds once they are gone. Changes nothing.
+	 *
+	 * `below` is the priority that every victim must stay under, given what is then asked for.
+	 */
+	function planEviction(
+		timelineOf: (gone: ReadonlySet<string>) => readonly CapacityTimelinePhase[],
+		candidates: readonly { readonly entry: CacheEntry; readonly priority: number }[],
+		below: (timeline: readonly CapacityTimelinePhase[]) => number = () => Number.POSITIVE_INFINITY,
+		/** Whether whoever asks waits for what is leaving, so that nothing more has to go for it. */
+		patient = false,
+	): EvictionPlan {
+		const freed = { gpu: 0, cpu: 0 };
+		if (patient)
+			for (const { gpu, cpu } of leaving.values()) {
+				freed.gpu += gpu;
+				freed.cpu += cpu;
+			}
 		const firstFailingPhase = (
-			freedGpu: number,
-			freedCpu: number,
+			timeline: readonly CapacityTimelinePhase[],
 		): CapacityTimelinePhase | null => {
 			const other = others();
 			for (const phase of timeline) {
-				const nextGpu = other.gpu + Math.max(0, used.gpu - freedGpu) + phase.bytes.gpu;
-				const nextCpu = other.cpu + Math.max(0, used.cpu - freedCpu) + phase.bytes.cpu;
+				const nextGpu = other.gpu + Math.max(0, used.gpu - freed.gpu) + phase.bytes.gpu;
+				const nextCpu = other.cpu + Math.max(0, used.cpu - freed.cpu) + phase.bytes.cpu;
 				if (nextGpu > current.gpu) return phase;
 				if (nextCpu > current.cpu) return phase;
 				if (nextGpu + nextCpu > joint(phase.residencyClass ?? 'job-scratch')) return phase;
 			}
 			return null;
 		};
-
-		const initialFail = firstFailingPhase(0, 0);
-		if (initialFail === null) {
-			return {
-				ok: true,
-				victims: [],
-				offendingPhase: null,
-				evictedGpu: 0,
-				evictedCpu: 0,
-				evictableGpu: 0,
-				evictableCpu: 0,
-			};
-		}
-
-		const at = now();
-		const candidates = [...caches.values()]
-			.filter((entry) => entry.isPinned?.() !== true)
-			.map((entry) => ({ entry, priority: gdSizePriority(entry, at) }))
-			.filter(({ priority }) => priority < below)
-			.sort(
-				(a, b) =>
-					a.priority - b.priority ||
-					(a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
-			);
-
-		let evictableGpu = 0;
-		let evictableCpu = 0;
-		for (const candidate of candidates) {
-			evictableGpu += candidate.entry.bytes.gpu;
-			evictableCpu += candidate.entry.bytes.cpu;
-		}
-
-		let freedGpu = 0;
-		let freedCpu = 0;
+		const gone = new Set<string>();
 		const victims: CacheEntry[] = [];
-		for (const candidate of candidates) {
-			victims.push(candidate.entry);
-			freedGpu += candidate.entry.bytes.gpu;
-			freedCpu += candidate.entry.bytes.cpu;
-			if (firstFailingPhase(freedGpu, freedCpu) === null) {
-				return {
-					ok: true,
-					victims,
-					offendingPhase: null,
-					evictedGpu: freedGpu,
-					evictedCpu: freedCpu,
-					evictableGpu,
-					evictableCpu,
-				};
-			}
+		let failing = firstFailingPhase(timelineOf(gone));
+		for (const { entry, priority } of candidates) {
+			if (failing === null) break;
+			const frees = entry.frees?.(gone) ?? entry.bytes;
+			gone.add(entry.id);
+			const timeline = timelineOf(gone);
+			// The rest are worth more still.
+			if (!(priority < below(timeline))) break;
+			victims.push(entry);
+			freed.gpu += frees.gpu;
+			freed.cpu += frees.cpu;
+			failing = firstFailingPhase(timeline);
 		}
-
+		if (failing === null && victims.length === 0 && patient) {
+			freed.gpu = freed.cpu = 0;
+			failing = firstFailingPhase(timelineOf(gone));
+		}
 		return {
-			ok: false,
-			victims: [],
-			offendingPhase: firstFailingPhase(evictableGpu, evictableCpu) ?? initialFail,
-			evictedGpu: 0,
-			evictedCpu: 0,
-			evictableGpu,
-			evictableCpu,
+			ok: failing === null,
+			victims: failing === null ? victims : [],
+			offendingPhase: failing,
+			evictableGpu: freed.gpu,
+			evictableCpu: freed.cpu,
 		};
 	}
 
@@ -530,19 +536,34 @@ export function createOpticalCapacity(
 		const ids: string[] = [];
 		for (const victim of victims) {
 			if (caches.get(victim.id) !== victim) continue;
+			const { bytes } = victim;
+			const before = { ...used };
 			const priority = gdSizePriority(victim, at);
 			if (Number.isFinite(priority)) inflationL = Math.max(inflationL, priority);
 			caches.delete(victim.id);
+			let gone: void | Promise<unknown>;
 			try {
-				victim.evict();
+				gone = victim.evict();
 			} catch {
 				// Whatever it still holds stays charged. It is no candidate again: it would fail again.
-				emit({ kind: 'evict', owner: victim.owner, ok: false, measured: victim.bytes });
+				emit({ kind: 'evict', owner: victim.owner, ok: false, measured: bytes });
 				continue;
 			}
+			// What another cache still holds of it is charged to that one now.
+			const released = { gpu: before.gpu - used.gpu, cpu: before.cpu - used.cpu };
+			if (gone) {
+				const done: Promise<unknown> = Promise.resolve(gone).then(
+					() => leaving.delete(done),
+					() => leaving.delete(done),
+				);
+				leaving.set(done, {
+					gpu: Math.max(0, bytes.gpu - released.gpu),
+					cpu: Math.max(0, bytes.cpu - released.cpu),
+				});
+			}
 			evictions += 1;
-			evictedBytes.gpu += victim.bytes.gpu;
-			evictedBytes.cpu += victim.bytes.cpu;
+			evictedBytes.gpu += released.gpu;
+			evictedBytes.cpu += released.cpu;
 			ids.push(victim.id);
 			emit({
 				kind: 'evict',
@@ -550,14 +571,55 @@ export function createOpticalCapacity(
 				ok: true,
 				residencyClass: 'reproducible-cache',
 				evicted: [victim.id],
-				measured: victim.bytes,
+				measured: released,
 			});
 		}
 		return ids;
 	}
 
-	/** Whether it fits, once those that yield have made way. */
+	/**
+	 * Carry a plan out until the work fits. An eviction that fails leaves its bytes, so the rest is
+	 * planned anew. Every round leaves fewer caches.
+	 */
+	function evictBy(plan: () => EvictionPlan) {
+		const evicted: string[] = [];
+		const freed = { gpu: 0, cpu: 0 };
+		for (;;) {
+			const next = plan();
+			if (!next.ok || next.victims.length === 0) return { ...next, evicted, freed };
+			const before = { ...used };
+			evicted.push(...executeEviction(next.victims));
+			freed.gpu += before.gpu - used.gpu;
+			freed.cpu += before.cpu - used.cpu;
+		}
+	}
+	const evictFor = (timeline: readonly CapacityTimelinePhase[]) =>
+		evictBy(() => planEviction(() => timeline, byPriority()));
+
+	/**
+	 * Raises the limits for a request that fits within reach and not within them. An elastic budget
+	 * follows what is asked for, and a job that began under the old limits would only learn it late.
+	 */
+	function stretch(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): void {
+		if (!reach || fits(gpu, cpu, residencyClass)) return;
+		const before = current;
+		current = ceiling ? within(reach, ceiling) : reach;
+		if (!fits(gpu, cpu, residencyClass)) {
+			current = before;
+			return;
+		}
+		reach = null;
+		emit({
+			kind: 'limits',
+			owner: 'limits',
+			ok: true,
+			measured: { gpu: current.gpu, cpu: current.cpu },
+		});
+	}
+
+	/** Whether what is never refused fits, once those that yield have made way. */
 	function roomFor(gpu: number, cpu: number, residencyClass?: CapacityResidencyClass): boolean {
+		stretch(gpu, cpu, residencyClass);
 		for (const entry of [...caches.values()]) {
 			if (fits(gpu, cpu, residencyClass)) return true;
 			if (entry.yields) executeEviction([entry]);
@@ -565,15 +627,43 @@ export function createOpticalCapacity(
 		return fits(gpu, cpu, residencyClass);
 	}
 
-	/** Whether a cache fits, once those that save less time for their bytes than it does have gone. */
-	function roomForCache(bytes: CapacityBytes, savesMs: number): boolean {
-		const residencyClass = 'reproducible-cache';
-		if (fits(bytes.gpu, bytes.cpu, residencyClass)) return true;
-		const worth = inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu);
-		const plan = planEviction([{ name: 'cache', bytes, residencyClass }], worth);
-		if (plan.ok) executeEviction(plan.victims);
-		// What a cache said that it holds is not what it gave back.
-		return fits(bytes.gpu, bytes.cpu, residencyClass);
+	/**
+	 * Whether a request fits. Caches that yield make way for it, and for another cache those that save
+	 * less time for their bytes than it does. None goes unless the request then fits.
+	 */
+	function admits(
+		request: CapacityRequest,
+		residencyClass: CapacityResidencyClass,
+		savesMs: number,
+		patient: boolean,
+	): boolean {
+		const timelineOf = (gone: ReadonlySet<string>) => [
+			{
+				name: 'reserve',
+				bytes: typeof request === 'function' ? request(gone) : request,
+				residencyClass,
+			},
+		];
+		if (residencyClass !== 'reproducible-cache')
+			return evictBy(() =>
+				planEviction(
+					timelineOf,
+					[...caches.values()]
+						.filter((entry) => entry.yields)
+						.map((entry) => ({ entry, priority: 0 })),
+					undefined,
+					patient,
+				),
+			).ok;
+		return evictBy(() =>
+			planEviction(
+				timelineOf,
+				byPriority(),
+				([{ bytes }]: readonly CapacityTimelinePhase[]) =>
+					inflationL + savesMs / Math.max(1, bytes.gpu + bytes.cpu),
+				patient,
+			),
+		).ok;
 	}
 
 	function open(
@@ -708,48 +798,20 @@ export function createOpticalCapacity(
 			}
 		}
 
-		const allowEviction = admitOptions.allowEviction !== false;
-		let evictionPlan: ReturnType<typeof planEviction>;
-		if (allowEviction) {
-			evictionPlan = planEviction(timeline);
-		} else {
-			let failing: CapacityTimelinePhase | null = null;
-			for (const phase of timeline) {
-				if (!fits(phase.bytes.gpu, phase.bytes.cpu, phase.residencyClass ?? 'job-scratch')) {
-					failing = phase;
-					break;
-				}
-			}
-			evictionPlan = {
-				ok: failing === null,
-				victims: [],
-				offendingPhase: failing,
-				evictedGpu: 0,
-				evictedCpu: 0,
-				evictableGpu: 0,
-				evictableCpu: 0,
-			};
-		}
-
-		if (!evictionPlan.ok) {
-			return refuseTimeline(
-				owner,
-				evictionPlan.offendingPhase ?? timeline[0]!,
-				evictionPlan.evictableGpu,
-				evictionPlan.evictableCpu,
-			);
-		}
-
-		// Execute eviction only after the full timeline is confirmed to fit.
-		const evicted = executeEviction(evictionPlan.victims);
-		const short =
-			evictionPlan.victims.length > 0
-				? timeline.find(
-						({ bytes, residencyClass }) =>
-							!fits(bytes.gpu, bytes.cpu, residencyClass ?? 'job-scratch'),
-					)
-				: undefined;
-		if (short) return refuseTimeline(owner, short, 0, 0);
+		stretch(peakGpu, peakCpu, peakPhase.residencyClass ?? 'job-scratch');
+		// Nothing is evicted unless the full timeline is confirmed to fit.
+		const room = admitOptions.allowEviction === false ? null : evictFor(timeline);
+		const failing = room
+			? room.ok
+				? null
+				: (room.offendingPhase ?? timeline[0]!)
+			: timeline.find(
+					({ bytes, residencyClass }) =>
+						!fits(bytes.gpu, bytes.cpu, residencyClass ?? 'job-scratch'),
+				);
+		if (failing)
+			return refuseTimeline(owner, failing, room?.evictableGpu ?? 0, room?.evictableCpu ?? 0);
+		const evicted = room?.evicted ?? [];
 		const first = timeline[0]!;
 		const initialClass = first.residencyClass ?? 'job-scratch';
 		const entry: LiveEntry = { owner, residencyClass: initialClass, gpu: 0, cpu: 0 };
@@ -895,7 +957,7 @@ export function createOpticalCapacity(
 			ok: true,
 			lease,
 			evicted,
-			evictedBytes: { gpu: evictionPlan.evictedGpu, cpu: evictionPlan.evictedCpu },
+			evictedBytes: room?.freed ?? NOTHING,
 			peak: { gpu: peakGpu, cpu: peakCpu },
 		};
 	}
@@ -903,19 +965,26 @@ export function createOpticalCapacity(
 	return {
 		/**
 		 * Reserve before dispatch; `null` is pressure (nothing is charged). A cache that says how much
-		 * time it saves may take the place of caches that save less for their bytes.
+		 * time it saves may take the place of caches that save less for their bytes. Nothing is evicted
+		 * for a request that is refused.
 		 */
 		reserve(
 			owner: string,
-			request: CapacityBytes,
+			asked: CapacityRequest,
 			residencyClass: CapacityResidencyClass = 'committed-optical',
 			savesMs = 0,
+			/** Whether this is asked again once `settled`: then no more is evicted than makes the room by then. */
+			patient = false,
 		): CapacityLease | null {
-			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const room =
-				residencyClass === 'reproducible-cache'
-					? roomForCache(request, savesMs)
-					: roomFor(request.gpu, request.cpu, residencyClass);
+			const bytesNow = () => {
+				const bytes = typeof asked === 'function' ? asked(NONE_GONE) : asked;
+				if (!valid(bytes)) throw new RangeError('capacity request must be finite and non-negative');
+				return bytes;
+			};
+			const first = bytesNow();
+			stretch(first.gpu, first.cpu, residencyClass);
+			const room = admits(asked, residencyClass, savesMs, patient);
+			const request = bytesNow();
 			if (!room) {
 				refusals += 1;
 				const refusal = makeRefusal(
@@ -935,6 +1004,8 @@ export function createOpticalCapacity(
 			emit({ kind: 'reserve', owner, ok: true, residencyClass, request });
 			return lease;
 		},
+		/** When all that was evicted so far is no longer charged; `null` where none is. */
+		settled: (): Promise<unknown> | null => (leaving.size ? Promise.all(leaving.keys()) : null),
 		/**
 		 * Charge required state that is never refused: the physical transport
 		 * problem and the coarsest complete field. Over the limit it is an overrun,
@@ -976,6 +1047,7 @@ export function createOpticalCapacity(
 				lastUsedAt: registration.lastUsedAt ?? now(),
 				...(registration.isPinned ? { isPinned: registration.isPinned } : {}),
 				...(registration.yields ? { yields: true } : {}),
+				...(registration.frees ? { frees: registration.frees } : {}),
 				evict: registration.evict,
 			});
 		},
@@ -987,14 +1059,24 @@ export function createOpticalCapacity(
 				entry.recomputeCostMs = Math.max(0, recomputeCostMs);
 			}
 		},
+		/** An entry holds more or less than when it was registered. */
+		resizeCache(id: string, bytes: CapacityBytes): void {
+			if (!valid(bytes)) throw new RangeError('cache entry bytes must be finite and non-negative');
+			const entry = caches.get(id);
+			if (entry) entry.bytes = { gpu: bytes.gpu, cpu: bytes.cpu };
+		},
 		unregisterCache(id: string): boolean {
 			return caches.delete(id);
 		},
-		/** Derive a smaller cap from device support; never larger than the ledger's ceiling. */
-		setLimits(next: CapacityLimits) {
-			if (!validLimits(next))
+		/**
+		 * Derive a smaller cap from device support; never larger than the ledger's ceiling. Once, a
+		 * request may raise it as far as `further`.
+		 */
+		setLimits(next: CapacityLimits, further: CapacityLimits | null = null) {
+			if (!validLimits(next) || (further && !validLimits(further)))
 				throw new RangeError('capacity limits must be finite and non-negative');
 			current = ceiling ? within(next, ceiling) : { ...next };
+			reach = further && { ...further };
 			emit({
 				kind: 'limits',
 				owner: 'limits',
@@ -1004,19 +1086,17 @@ export function createOpticalCapacity(
 		},
 		/** Let unpinned caches go, cheapest to rebuild first, until no more than `target` is held. */
 		trim(target: number): readonly string[] {
-			const at = now();
-			const victims: CacheEntry[] = [];
-			const other = others();
-			let held = used.gpu + used.cpu + other.gpu + other.cpu;
-			const order = [...caches.values()]
-				.filter((entry) => entry.isPinned?.() !== true)
-				.sort((a, b) => gdSizePriority(a, at) - gdSizePriority(b, at));
-			for (const entry of order) {
-				if (held <= target) break;
-				victims.push(entry);
-				held -= entry.bytes.gpu + entry.bytes.cpu;
+			const evicted: string[] = [];
+			for (;;) {
+				const at = now();
+				const other = others();
+				if (used.gpu + used.cpu + other.gpu + other.cpu <= target) return evicted;
+				const next = [...caches.values()]
+					.filter((entry) => entry.isPinned?.() !== true)
+					.sort((a, b) => gdSizePriority(a, at) - gdSizePriority(b, at))[0];
+				if (!next) return evicted;
+				evicted.push(...executeEviction([next]));
 			}
-			return executeEviction(victims);
 		},
 		/** Opt-in event observer: no allocation or callback when unused. */
 		observe(observer: (event: OpticalCapacityEvent) => void): () => void {
@@ -1024,10 +1104,13 @@ export function createOpticalCapacity(
 			return () => observers.delete(observer);
 		},
 		limits: () => ({ ...current }),
+		/** What a ledger that follows this one may raise its limits to by itself. */
+		reach: (): CapacityLimits | null => options.reach?.() ?? null,
 		demand: (): CapacityDemand => ({ ...demanded, shortages }),
 		/** An allocation that the ledger had room for failed. */
 		noteShortage(): void {
 			shortages += 1;
+			reach = null;
 		},
 		/** Hands on what the work asked for, here or in the worker whose bytes this ledger counts. */
 		learn(demand: CapacityDemand, strained: boolean): void {

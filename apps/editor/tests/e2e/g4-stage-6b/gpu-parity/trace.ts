@@ -53,6 +53,14 @@ export const STILL_LIFE = {
 	samples: 8,
 	block: 10,
 } as const satisfies Sampling;
+/** The same boxes in fog and under clouds, with a frosted pane, a bulb and an area light. The CPU casts a hundred rays a way. */
+export const MISTY_LIFE = {
+	views: STILL_LIFE.views,
+	width: 48,
+	height: 32,
+	samples: 4,
+	block: 8,
+} as const satisfies Sampling;
 export type ViewName = keyof typeof SAMPLING.views;
 export const VIEW_NAMES = Object.keys(SAMPLING.views) as ViewName[];
 export const CHANNELS = ['ordinary', 'retainedQ', 'explicitU', 'combined'] as const;
@@ -79,7 +87,7 @@ const STREAMS = { ...PATCH_STREAMS };
 /** The host with its solve replaced: pictures of both tracers start from one `solution`. */
 export async function openParity(
 	problem: ParityProblem,
-	tracer: Pick<GpuView, 'begin' | 'status'>,
+	tracer: Pick<GpuView, 'begin' | 'status'> & Partial<Pick<GpuView, 'run'>>,
 	solver: (input: SolveInput) => ReturnType<GpuView['solve']>,
 	solution: Solution | null,
 	sampling: Sampling = SAMPLING,
@@ -172,7 +180,9 @@ export async function openParity(
 		for (let i = 3; i < pass.radiance.length; i += 4) owned += pass.radiance[i]! > 0 ? '1' : '0';
 		return { view, picture, owned, blocks, labels: pass.labels };
 	};
-	await trace(Object.keys(sampling.views)[0]!, 0);
+	/** A whole pass, whose picture may have stayed on the GPU. */
+	const pass = (view: string, picture: number) => shoot(view, picture, caustic);
+	await pass(Object.keys(sampling.views)[0]!, 0);
 	if (!input) throw new Error('Nothing asked for the light between the patches.');
 	const asked: SolveInput = input;
 	const solve = async (k: number): Promise<Solve> => {
@@ -183,5 +193,5 @@ export async function openParity(
 		if (!solved) throw new Error('The patches were not solved.');
 		return { solve: k, exitance: [...solved.exitance], areas: [...asked.targets.areas] };
 	};
-	return { trace, solve, ordinaryChanged, clock: CLOCK };
+	return { trace, pass, solve, ordinaryChanged, clock: CLOCK };
 }

@@ -63,7 +63,7 @@ function poseOf(camera: Camera): CameraPose | null {
 	const upLength = Math.hypot(...upArray);
 	if (!(forwardLength > 0) || !(upLength > 0)) return null;
 	return {
-		position: camera.position.toArray() as Vec3,
+		position: new Vector3().setFromMatrixPosition(camera.matrixWorld).toArray() as Vec3,
 		forward: forwardArray.map((value) => value / forwardLength) as Vec3,
 		up: upArray.map((value) => value / upLength) as Vec3,
 	};
@@ -81,6 +81,8 @@ export function virtualCamera(
 	const near = 'near' in camera ? (camera as PerspectiveCamera).near : 0.1;
 	if (!mirrorCameraUsable(plane, pose, near)) return null;
 	const clone = camera.clone() as Camera;
+	// A Stage camera is written as matrices; the reflected one is placed by its pose.
+	clone.matrixAutoUpdate = true;
 	clone.position.set(...reflected.position);
 	clone.up.set(...reflected.up);
 	clone.lookAt(
@@ -103,6 +105,15 @@ export function virtualCamera(
 		convention.reversedDepth;
 	perspectiveClone.updateProjectionMatrix();
 	if (perspectiveClone.isPerspectiveCamera) {
+		// What is drawn is the presenting camera's own matrix, which the fields for the angle and
+		// the shape of the picture need not repeat. Its picture is read back mirrored in x, so a
+		// sideways shift of the centre changes sign.
+		const drawn = camera.projectionMatrix.elements;
+		const own = perspectiveClone.projectionMatrix.elements;
+		own[0] = drawn[0]!;
+		own[5] = drawn[5]!;
+		own[8] = -drawn[8]!;
+		own[9] = drawn[9]!;
 		// Transform the plane as a plane, not as a point: a rigid transform moves
 		// the constant when the plane does not pass through the origin.
 		const viewPlane = new ThreePlane(

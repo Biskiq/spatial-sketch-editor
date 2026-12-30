@@ -3,12 +3,15 @@
  *
  * Intel's Open Image Denoise network, run by `denoiser` in WGSL on the renderer's own device. It
  * sees the pass and the guide images, and the cleaned tile stays on the GPU. It shapes only what is
- * shown: the pass itself, its channels and every qualified number stay as traced.
+ * shown: the pass itself, its channels and every qualified number stay as traced. It takes its turn in
+ * the GPU slot of the Canvas like all optical work outside a frame.
  *
  * Without WebGPU, half floats in shaders, room in the optical budget or the weights there is no
  * cleaned tile, and the pass is shown as it is.
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import { gpuDone, type SlotRun } from '../optics/gpu-slot';
+import type { ResidentPassLoan } from '../gpu-view/device';
 import { GUIDE_CHANNELS } from './guide-images';
 import type { TracePass } from './host';
 
@@ -24,7 +27,10 @@ const BYTES_PER_PIXEL = 300;
 type GpuTexture = { createView(): unknown; destroy(): void };
 type GpuDevice = {
 	readonly features: ReadonlySet<string>;
+	readonly lost: Promise<unknown>;
 	readonly queue: {
+		onSubmittedWorkDone(): Promise<void>;
+		writeBuffer(to: object, at: number, data: Uint8Array, ...part: number[]): void;
 		writeTexture(to: object, data: Float32Array, layout: object, size: number[]): void;
 		submit(commands: unknown[]): void;
 	};
@@ -43,6 +49,8 @@ type GpuDevice = {
 	};
 };
 type Network = {
+	/** Hands the device what loading wrote for it. Before the first image. */
+	begin(): void;
 	denoiseTextures(options: object): Promise<unknown>;
 	/** Frees everything it made. A device it was given stays, whatever the name says. */
 	destroyDevice(): void;
@@ -64,8 +72,11 @@ const FINISH = /* wgsl */ `
 export type DisplayDenoiser = {
 	/** The cleaned tile on the renderer's device, or null when the pass has to do. */
 	clean(pass: TracePass): Promise<object | null>;
+	/** What is on screen now, a tile from here or not. A tile stays as it is while it is shown. */
+	shown(tile: object | null): void;
 	/** Free the working memory; tiles handed out stay. */
 	rest(): void;
+	/** After whoever shows the tiles has gone. */
 	dispose(): void;
 	status(): DisplayDenoiserStatus;
 };
@@ -89,14 +100,45 @@ async function loadNetwork(device: GpuDevice): Promise<Network> {
 		import('denoiser/core'),
 		import('denoiser/wgsl'),
 	]);
-	const runtime = new WgslRuntime({ device: device as never, tzaUrl: WEIGHTS_URL });
+	/** Loading waits for the server and for shaders, which must not hold the GPU slot: its writes wait. */
+	let waiting: (() => void)[] | null = [];
+	const ofQueue = {
+		writeBuffer(to: object, at: number, data: Uint8Array, ...part: number[]) {
+			if (!waiting) return device.queue.writeBuffer(to, at, data, ...part);
+			const kept = data.slice();
+			waiting.push(() => device.queue.writeBuffer(to, at, kept, ...part));
+		},
+	};
+	/** The same object, with some of it ours; its own functions want the original as `this`. */
+	const over = <T extends object>(whole: T, ours: object): T =>
+		new Proxy(whole, {
+			get(_, key) {
+				if (key in ours) return ours[key as never];
+				const value = Reflect.get(whole, key, whole) as unknown;
+				return typeof value === 'function' ? value.bind(whole) : value;
+			},
+		});
+	const lent = over(device, { queue: over(device.queue, ofQueue) });
+	const runtime = new WgslRuntime({ device: lent as never, tzaUrl: WEIGHTS_URL });
 	// `create` would also fetch a network for images without high dynamic range.
 	class HdrDenoiser extends Denoiser {
 		constructor() {
 			super({ runtime, precision: 'fp16', quality: MODEL });
 		}
+		/** Its first image would do this otherwise. */
+		load(): Promise<void> {
+			const own = this as unknown as { ensureEngine(images: object): Promise<void> };
+			return own.ensureEngine({ hdr: true, albedo: true, normal: true });
+		}
+		begin(): void {
+			const writes = waiting ?? [];
+			waiting = null;
+			for (const write of writes) write();
+		}
 	}
-	return new HdrDenoiser();
+	const network = new HdrDenoiser();
+	await network.load();
+	return network;
 }
 
 export function createDisplayDenoiser(options: {
@@ -104,6 +146,10 @@ export function createDisplayDenoiser(options: {
 	readonly device: () => object | null;
 	readonly capacity: () => OpticalCapacity | null;
 	readonly owner: string;
+	/** Gives work its turn in the GPU slot of the Canvas; null when that takes no more. */
+	readonly group?: (work: () => Promise<void>) => Promise<SlotRun | null>;
+	/** Lends the images of a pass that are on this device already. */
+	readonly residentTextures?: (key: string) => ResidentPassLoan | null;
 }): DisplayDenoiser {
 	let device: GpuDevice | null = null;
 	let network: Promise<Network> | null = null;
@@ -112,26 +158,59 @@ export function createDisplayDenoiser(options: {
 		null;
 	/** One tile is on screen while the next one is made. */
 	let tiles: { size: string; textures: GpuTexture[]; next: number } | null = null;
+	let onScreen: object | null = null;
+	/** Of another size or no longer wanted, but still on screen. */
+	let leaving: GpuTexture | null = null;
 	let lease: CapacityLease | null = null;
 	let queue: Promise<unknown> = Promise.resolve();
 	let disposed = false;
 	let status: DisplayDenoiserStatus = { cleaned: 0, skipped: null, milliseconds: 0, bytes: 0 };
 
-	function release() {
-		for (const texture of working ? [working.color, ...working.guides, working.clean] : [])
-			texture.destroy();
+	/** Set while the GPU is not known to be done with the last pass. */
+	let held: Promise<void> | null = null;
+	const whenDone = (free: () => void) => (held ? void held.then(free) : free());
+
+	function dropWorking() {
+		const old = working;
 		working = null;
-		// Its `dispose` would keep the memory of the last image size.
-		network?.then((held) => held.destroyDevice()).catch(() => {});
+		if (old)
+			whenDone(() => {
+				for (const texture of [old.color, ...old.guides, old.clean]) texture.destroy();
+			});
+	}
+
+	function release() {
+		dropWorking();
+		const [old, left] = [network, lease];
 		network = null;
-		lease?.release();
 		lease = null;
+		whenDone(() => {
+			// Its `dispose` would keep the memory of the last image size.
+			old?.then((it) => it.destroyDevice()).catch(() => {});
+			left?.release();
+		});
 		status = { ...status, bytes: 0 };
 	}
 
 	function dropTiles() {
-		for (const texture of tiles?.textures ?? []) texture.destroy();
+		const old = tiles;
 		tiles = null;
+		const going = (old?.textures ?? []).filter((texture) => {
+			if (texture !== onScreen) return true;
+			leaving = texture;
+			return false;
+		});
+		whenDone(() => {
+			for (const texture of going) texture.destroy();
+		});
+	}
+
+	function show(tile: object | null) {
+		onScreen = tile;
+		const old = leaving;
+		if (!old || old === tile) return;
+		leaving = null;
+		whenDone(() => old.destroy());
 	}
 
 	/** A new renderer generation has a new device; nothing of the old one can be used on it. */
@@ -139,6 +218,7 @@ export function createDisplayDenoiser(options: {
 		if (current === device) return;
 		release();
 		tiles = null;
+		leaving = null;
 		finish = null;
 		device = current;
 	}
@@ -148,7 +228,7 @@ export function createDisplayDenoiser(options: {
 		return null;
 	}
 
-	async function run(pass: TracePass): Promise<object | null> {
+	async function run(pass: TracePass, lent: ResidentPassLoan | null): Promise<object | null> {
 		const current = options.device() as GpuDevice | null;
 		if (disposed || !current) return skip('no-webgpu');
 		if (!current.features.has('shader-f16')) return skip('no-shader-f16');
@@ -167,8 +247,7 @@ export function createDisplayDenoiser(options: {
 		const texture = (format: string, usage: number) =>
 			current.createTexture({ size: [width, height], format, usage });
 		if (working?.size !== size) {
-			for (const old of working ? [working.color, ...working.guides, working.clean] : [])
-				old.destroy();
+			dropWorking();
 			const input = () => texture('rgba32float', SAMPLED | COPY_DST);
 			const clean = texture('rgba16float', SAMPLED | STORAGE);
 			working = { size, color: input(), guides: [input(), input()], clean };
@@ -178,52 +257,30 @@ export function createDisplayDenoiser(options: {
 			const tile = () => texture('rgba16float', SAMPLED | STORAGE);
 			tiles = { size, textures: [tile(), tile()], next: 0 };
 		}
-		const { color, guides, clean } = working;
-		const upload = (to: GpuTexture, data: Float32Array) =>
-			current.queue.writeTexture({ texture: to }, data, { bytesPerRow: width * 16 }, [
-				width,
-				height,
-			]);
-		upload(color, pass.radiance);
-		guides.forEach((guide, image) => {
-			const texels = new Float32Array(width * height * 4);
-			for (let pixel = 0; pixel < width * height; pixel++)
-				for (let c = 0; c < 3; c++)
-					texels[pixel * 4 + c] = pass.guides[pixel * GUIDE_CHANNELS + image * 3 + c]!;
-			upload(guide, texels);
-		});
 		network ??= loadNetwork(current);
-		await (await network).denoiseTextures({
-			color,
-			albedo: guides[0],
-			normal: guides[1],
-			hdr: true,
-			output: clean,
-		});
-		// The renderer or this stage may have gone meanwhile, and the textures with it.
-		if (disposed || device !== current || working?.clean !== clean) return skip('released');
-		finish ??= current.createComputePipeline({
-			layout: 'auto',
-			compute: { module: current.createShaderModule({ code: FINISH }), entryPoint: 'main' },
-		});
-		const tile = tiles.textures[tiles.next]!;
-		tiles.next = 1 - tiles.next;
-		const commands = current.createCommandEncoder();
-		const compute = commands.beginComputePass();
-		compute.setPipeline(finish);
-		compute.setBindGroup(
-			0,
-			current.createBindGroup({
-				layout: finish.getBindGroupLayout(0),
-				entries: [clean, color, tile].map((resource, binding) => ({
-					binding,
-					resource: resource.createView(),
-				})),
-			}),
-		);
-		compute.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-		compute.end();
-		current.queue.submit([commands.finish()]);
+		const loaded = await network;
+		const images = working!;
+		/** The renderer or this stage may go meanwhile, and the textures with it. */
+		const gone = () =>
+			disposed || device !== current || options.device() !== current || working !== images;
+		let tile: GpuTexture | null = null;
+		const work = async () => {
+			if (!gone()) tile = await draw(current, loaded, pass, lent, images, gone);
+		};
+		if (options.group) {
+			const ran = await options.group(work);
+			if (!ran) return skip('no-gpu-slot');
+			const reason = await ran.retired;
+			if (reason !== null) {
+				const done = gpuDone(current, reason).then(() => {
+					if (held === done) held = null;
+				});
+				held = done;
+				return skip(reason);
+			}
+			if (ran.error) throw ran.error;
+		} else await work();
+		if (!tile) return skip('released');
 		status = {
 			cleaned: status.cleaned + 1,
 			skipped: null,
@@ -233,18 +290,92 @@ export function createDisplayDenoiser(options: {
 		return tile;
 	}
 
+	/** All that the queue of the device is given for one pass. */
+	async function draw(
+		current: GpuDevice,
+		loaded: Network,
+		pass: TracePass,
+		lent: ResidentPassLoan | null,
+		{ color, guides, clean }: NonNullable<typeof working>,
+		gone: () => boolean,
+	): Promise<GpuTexture | null> {
+		const { width, height } = pass;
+		loaded.begin();
+		let colorTex: GpuTexture = color;
+		let albedoTex: GpuTexture = guides[0]!;
+		let normalTex: GpuTexture = guides[1]!;
+		if (lent) {
+			colorTex = lent.color as unknown as GpuTexture;
+			albedoTex = lent.albedo as unknown as GpuTexture;
+			normalTex = lent.normal as unknown as GpuTexture;
+		} else {
+			if (pass.radiance.length < width * height * 4) return null;
+			const upload = (to: GpuTexture, data: Float32Array) =>
+				current.queue.writeTexture({ texture: to }, data, { bytesPerRow: width * 16 }, [
+					width,
+					height,
+				]);
+			upload(color, pass.radiance);
+			guides.forEach((guide, image) => {
+				const texels = new Float32Array(width * height * 4);
+				for (let pixel = 0; pixel < width * height; pixel++)
+					for (let c = 0; c < 3; c++)
+						texels[pixel * 4 + c] = pass.guides[pixel * GUIDE_CHANNELS + image * 3 + c]!;
+				upload(guide, texels);
+			});
+		}
+		await loaded.denoiseTextures({
+			color: colorTex,
+			albedo: albedoTex,
+			normal: normalTex,
+			hdr: true,
+			output: clean,
+		});
+		if (gone() || !tiles) return null;
+		finish ??= current.createComputePipeline({
+			layout: 'auto',
+			compute: { module: current.createShaderModule({ code: FINISH }), entryPoint: 'main' },
+		});
+		if (tiles.textures[tiles.next] === onScreen) tiles.next = 1 - tiles.next;
+		const tile = tiles.textures[tiles.next]!;
+		tiles.next = 1 - tiles.next;
+		const commands = current.createCommandEncoder();
+		const compute = commands.beginComputePass();
+		compute.setPipeline(finish);
+		compute.setBindGroup(
+			0,
+			current.createBindGroup({
+				layout: finish.getBindGroupLayout(0),
+				entries: [clean, colorTex, tile].map((resource, binding) => ({
+					binding,
+					resource: resource.createView(),
+				})),
+			}),
+		);
+		compute.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+		compute.end();
+		current.queue.submit([commands.finish()]);
+		return tile;
+	}
+
 	return {
 		clean(pass) {
+			// Taken now: whoever traced the pass may drop it while others are cleaned, or this one.
+			const lent = pass.residentKey ? (options.residentTextures?.(pass.residentKey) ?? null) : null;
 			// One at a time: passes share the working textures.
 			const result = queue.then(() =>
-				run(pass).catch((error: unknown) => {
-					network = null;
-					return skip(error instanceof Error ? error.message : 'denoiser-failed');
-				}),
+				run(pass, lent)
+					.catch((error: unknown) => {
+						network = null;
+						return skip(error instanceof Error ? error.message : 'denoiser-failed');
+					})
+					// Work that never retired may still read them.
+					.finally(() => whenDone(() => lent?.release())),
 			);
 			queue = result;
 			return result;
 		},
+		shown: show,
 		rest() {
 			queue = queue.then(release);
 		},
@@ -254,6 +385,7 @@ export function createDisplayDenoiser(options: {
 			queue = queue.then(() => {
 				release();
 				dropTiles();
+				show(null);
 			});
 		},
 		status: () => status,

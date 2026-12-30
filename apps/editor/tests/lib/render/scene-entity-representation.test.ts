@@ -6,7 +6,7 @@
  * rebuild only for a changed item, leases on the Canvas stores, a pick root per
  * entity, and nothing shared across Canvases.
  */
-import { drawableIdOf } from '$lib/render/optics/drawable-id';
+import { drawableIdOf, nameDrawable } from '$lib/render/optics/drawable-id';
 import { createReflectionStore } from '$lib/render/resources/reflection-store';
 import { createExactSurfaceAdmission } from '$lib/render/optics/exact-surface-admission';
 import { exactSurfaceOf } from '$lib/render/resources/exact-surface-material';
@@ -51,6 +51,7 @@ function item(id: string, overrides: Partial<SceneRenderItem> = {}): SceneRender
 	return {
 		id,
 		key: id,
+		placementKey: JSON.stringify(overrides.transform ?? 'here'),
 		geometry: { kind: 'unit', shape: 'box' },
 		geometryScale: [1, 1, 1],
 		material: SURFACE,
@@ -197,6 +198,24 @@ describe('E7/R4 — retained Scene entities', () => {
 		expect(b.emissive.r).toBeCloseTo(0.1, 12);
 		const before = store.stats();
 		expect(before.created).toBe(2);
+		representation.dispose();
+	});
+
+	it('moves what it has when only the place is another', () => {
+		const { store, representation } = setup();
+		representation.update(description(item('box-a'), item('box-b')));
+		const [root, body] = [representation.objectOf('box-a')!, bodyOf(representation, 'box-a')];
+		const { material } = body;
+		const there = { position: [2, 0.5, 0], rotation: [0, 1, 0], scale: [1, 2, 1] } as const;
+		const stats = representation.update(description(item('box-a', { transform: there }), item('box-b')));
+		expect(stats).toMatchObject({ built: 0, moved: 1, retained: 2, released: 0 });
+		expect(representation.objectOf('box-a')).toBe(root);
+		expect(bodyOf(representation, 'box-a')).toBe(body);
+		expect(body.material).toBe(material);
+		expect(root.position.toArray()).toEqual(there.position);
+		expect(root.rotation.toArray().slice(0, 3)).toEqual(there.rotation);
+		expect(root.scale.toArray()).toEqual(there.scale);
+		expect(store.stats()).toMatchObject({ created: 1 });
 		representation.dispose();
 	});
 
@@ -453,6 +472,31 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		expect(onItemDrawn).not.toHaveBeenCalled();
 		expect(onReflectionBound).toHaveBeenCalledWith('box-a');
 		representation.dispose();
+		store.dispose();
+		reflections.dispose();
+	});
+
+	it('keeps the name that a handed-over world gave a surface when it is drawn with another reflection', () => {
+		const store = createMaterialStore();
+		const reflections = createReflectionStore();
+		const brass = { ...SURFACE, metalness: 1, roughness: 0.2 } as const;
+		const [one, other] = [reflections.createHandle('analytic').binding, reflections.createHandle('analytic').binding];
+		const look = (reflection: typeof one) => store.acquire(brass, undefined, undefined, undefined, reflection);
+		// Two looks of one surface are alive, and only the first of them is drawn when the world changes hands.
+		const [drawn, spare] = [look(one), look(other)];
+		const steel = store.acquire({ ...brass, roughness: 0.3 }, undefined, undefined, undefined, one);
+		expect(spare.material).not.toBe(drawn.material);
+		const own = drawableIdOf(drawn.material);
+		nameDrawable(drawn.material, 'taken');
+		expect(drawableIdOf(spare.material)).toBe('taken');
+		// Another material keeps its own name, and so does what is made after.
+		expect(drawableIdOf(steel.material)).toBe(steel.material.uuid);
+		drawn.release();
+		const again = look(reflections.createHandle('analytic').binding);
+		expect(drawableIdOf(again.material)).toBe('taken');
+		// The other way as well: the one that was made last is renamed.
+		nameDrawable(again.material, own);
+		expect(drawableIdOf(spare.material)).toBe(own);
 		store.dispose();
 		reflections.dispose();
 	});

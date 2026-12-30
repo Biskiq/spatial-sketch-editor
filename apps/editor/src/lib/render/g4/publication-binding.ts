@@ -54,7 +54,19 @@ export type CausticStageSource = {
 	readonly read: () => CausticStageRequest | null;
 	/** True while an update runs, so any product `read` returns is about to be replaced. */
 	readonly updating?: () => boolean;
+	/** Told what became of a candidate that `read` gave: refused, or drawn in the view. */
+	readonly onOutcome?: (outcome: CausticConsumerOutcome) => void;
 };
+
+/** Admission alone is no outcome: a candidate may be admitted and replaced before anything shows it. */
+export type CausticConsumerOutcome = {
+	/** The very object that `read` gave. */
+	readonly candidate: CausticPublicationCandidateInput;
+	readonly labels: readonly string[];
+} & (
+	| { readonly status: 'drawn'; readonly version: string }
+	| { readonly status: 'refused'; readonly reason: string }
+);
 
 export type CausticPresentationConsumer = {
 	/** Called synchronously with a valid, newly versioned publication. */

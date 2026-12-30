@@ -1,4 +1,5 @@
 /** Plans two solves with budgeted paths and writes them down: `vite-node problem.ts <folder> <name>`. */
+import { PROFILE } from '../gpu-parity/profile';
 import { writeFileSync } from 'node:fs';
 import { BoxGeometry, DoubleSide, Mesh, MeshStandardMaterial, PlaneGeometry, SphereGeometry } from 'three';
 import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
@@ -40,8 +41,30 @@ type World = {
 	readonly job: CausticJob;
 };
 
-async function gallery(): Promise<World> {
-	const sources = await gallerySources();
+/** Mist over the floor, a bank of fog that stands askew before the windows, and a thin one far from all lamps. */
+const FOG = [
+	{ id: 'bank', center: [4, 1.4, 4.5], halfSize: [2.5, 1.2, 1.5], yaw: 0.6, density: 0.25 },
+	{ id: 'floor', center: [7, 0.2, 4.5], halfSize: [7, 0.4, 4.5], yaw: 0, density: 0.4 },
+	{ id: 'thin', center: [11, 1.5, 3], halfSize: [1, 1.5, 2], yaw: -0.3, density: 0.05 },
+].map((volume) => ({ ...volume, albedo: [0.9, 0.9, 0.9], g: 0.2 })) as unknown as NonNullable<DiffuseSources['fog']>;
+
+const CLOUDS = {
+	base: 900,
+	top: 1600,
+	coverage: 0.4,
+	opticalDepth: 6,
+	seed: 7,
+	originX: 0,
+	originZ: 0,
+	phaseX: 310,
+	phaseZ: -120,
+	precipitation: 0,
+};
+
+/** `misty`: with fog in its rooms and clouds before its sun. */
+async function gallery(misty = false): Promise<World> {
+	const sources = misty ? { ...(await gallerySources({ clouds: CLOUDS })), fog: FOG } : await gallerySources();
+	if (misty && !sources.sky?.field.weather?.bodies.length) throw new Error('The clouds stand before nothing.');
 	const { scene, host, epoch, d1Job, update, ...tables } = await buildExhibitionFull(true);
 	const matte = matteRows(tables.shading);
 	const shading = matte(tables.shading);
@@ -100,7 +123,8 @@ async function far(): Promise<World> {
 }
 
 /** Every kind of light and of surface that the kernels trace, in one small World. */
-async function* samples(): AsyncGenerator<World & { readonly name: string }> {
+/** `profiled`: its near lamps have a measured profile, one of them within a cone. */
+async function* samples(profiled = false): AsyncGenerator<World & { readonly name: string }> {
 	const surface = (over: Partial<SurfaceShading> = {}): SurfaceShading => ({
 		rho: [0, 0, 0],
 		f0: [0, 0, 0],
@@ -137,10 +161,11 @@ async function* samples(): AsyncGenerator<World & { readonly name: string }> {
 		sky: null,
 		lights: [
 			{ kind: 'distant', key: 'sun', direction: down, irradiance: [10, 9, 8] },
-			{ kind: 'point', key: 'bulb', position: [0.5, 1.8, 0.6], intensity: [5, 5, 5], range: 9 },
+			{ kind: 'point', key: 'bulb', position: [0.5, 1.8, 0.6], intensity: [5, 5, 5], range: 9, ...(profiled && { profile: PROFILE }) },
 			{
 				kind: 'point',
 				key: 'spot',
+				...(profiled && { profile: PROFILE }),
 				position: [-0.6, 1.8, 0.4],
 				intensity: [8, 7, 6],
 				cone: { axis: [0, -1, 0], cosOuter: 0.6, cosInner: 0.8 },
@@ -201,6 +226,34 @@ async function* samples(): AsyncGenerator<World & { readonly name: string }> {
 	const paint = shading.find(([id]) => id === idOf(wall))![1];
 	shading[1] = [idOf(wall), { ...paint, rho: [0.2, 0.3, 0.6] }];
 	yield now('a wall painted');
+	const rough = shading.find(([id]) => id === idOf(brushed))![1];
+	const at = shading.findIndex(([id]) => id === idOf(brushed));
+	shading[at] = [idOf(brushed), { ...rough, roughness: 0.35 }];
+	yield now('a ball rougher');
+	shading[at] = [idOf(brushed), rough];
+	yield now('a ball rougher, undone');
+	shading[at] = [idOf(brushed), { ...rough, roughness: rough.roughness + 0.01 }];
+	yield now('a ball a little rougher');
+	shading[at] = [idOf(brushed), rough];
+	// Two glasses that share a face, where the GPU cannot always tell which one light is in: it leaves
+	// such roots to the CPU.
+	const touching = new Mesh(new BoxGeometry(0.4, 0.4, 0.4), clear.material);
+	registerOpticalEntity(touching, 'sample:touching');
+	touching.position.set(0.9, 0.5, -0.4);
+	roots.push(touching);
+	yield now('a glass against a glass');
+	box.position.set(-1.5, 1.4, -1.2);
+	roots.push(box);
+	yield now('a box beside them');
+	roots.pop();
+	yield now('no box beside them');
+	box.position.set(-1.2, 0.15, 1.2);
+	box.rotation.y = 0.4;
+	roots.push(box);
+	yield now('a box set down');
+	box.position.y = 0.1;
+	box.rotation.x = 0.3;
+	yield now('a box sunk into the floor');
 }
 
 const designs = createDesignStore(createOpticalCapacity());
@@ -231,8 +284,12 @@ async function plan({ scene, host, epoch, update, job }: World): Promise<Planned
 const [first, ...edits] = await (async () => {
 	const states: (Planned & { name: string })[] = [];
 	if (name === 'gallery') return [{ name, ...(await plan(await gallery())) }];
+	if (name === 'misty') return [{ name, ...(await plan(await gallery(true))) }];
 	if (name === 'far') return [{ name, ...(await plan(await far())) }];
-	for await (const world of samples()) states.push({ name: world.name, ...(await plan(world)) });
+	for await (const world of samples(name === 'profiled')) {
+		states.push({ name: world.name, ...(await plan(world)) });
+		if (name === 'profiled') break;
+	}
 	return states;
 })();
 const problem: PhotonProblem = { ...first!, edits };

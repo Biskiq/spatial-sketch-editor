@@ -342,6 +342,11 @@ export type BasicMaterialDescriptor = {
 	/** Absent means `true`, as Three's default. */
 	readonly depthWrite?: boolean;
 	/**
+	 * For what only shadow maps see: it casts from the sides that face the light, not from those
+	 * behind, and from this far within them (m), so that they never shade themselves.
+	 */
+	readonly shade?: number;
+	/**
 	 * `false` exempts the surface from the Canvas's slice clipping planes.
 	 *
 	 * It exists for the environment ground, which is not part of the model a Slice

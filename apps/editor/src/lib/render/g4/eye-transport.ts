@@ -43,7 +43,16 @@ import {
 	scatterSurface,
 } from '../transport/surface';
 import { MAX_STACK } from '../transport/vertex';
-import { Band, dot, neg, toLocal, toWorld, type From, type StackEntry } from '../transport/context';
+import {
+	Band,
+	dot,
+	neg,
+	SPLIT_LOST_BREADTH,
+	toLocal,
+	toWorld,
+	type From,
+	type StackEntry,
+} from '../transport/context';
 import { fogDepth } from '../weather/bounds';
 import type { MediumWorld } from '../weather/media';
 import { freezeContract } from './contract';
@@ -1045,16 +1054,20 @@ export function traceEyePathSample(input: EyeTransportInput): EyePathSample {
 							labels.add('dispersive-eye-suffix-replay-invalid');
 						}
 					}
-					band.lambda =
+					const lambda =
 						drivenWavelength ?? sampleWavelength(input.rotation ?? 0, input.stratum ?? 0);
-					const spectralBeta = upsample(state.beta, band.lambda);
-					// Every contribution projects as if the wavelength were uniform; the
-					// quadrature's own density is corrected here once, for all of them.
-					const density = activeReplay ? activeReplay.estimatorWeight * LAMBDA_PDF : 1;
-					const weighted = spectralBeta * density;
-					state.beta = [weighted, weighted, weighted];
-					stats.spectral += 1;
-					labels.add('spectral-wavelength-sampled');
+					if (!activeReplay && bounce && bounce.breadth >= SPLIT_LOST_BREADTH) band.bend = lambda;
+					else {
+						band.lambda = lambda;
+						const spectralBeta = upsample(state.beta, lambda);
+						// Every contribution projects as if the wavelength were uniform; the
+						// quadrature's own density is corrected here once, for all of them.
+						const density = activeReplay ? activeReplay.estimatorWeight * LAMBDA_PDF : 1;
+						const weighted = spectralBeta * density;
+						state.beta = [weighted, weighted, weighted];
+						stats.spectral += 1;
+						labels.add('spectral-wavelength-sampled');
+					}
 				}
 				const inner = band.ior(medium);
 				const outer = band.ior(outside);

@@ -11,7 +11,7 @@ const OPTIONS = { ...DEFAULT_OPTIONS, patch: 1, rays: 16, maxRays: 16 };
 const guide = (key: string) => ({ key, streamDomain: '', propose: () => null }) as never;
 
 describe('I2 · exchange phase after a cancelled proposal change', () => {
-	it('recasts the emptied rows and reports the exchange changed under the previous proposal', async () => {
+	it('leaves a published solve as it was, whether the update is stopped or not', async () => {
 		const world = opticalWorld([sealedRoom([3, 2.5, 3], lambert([0.5, 0.5, 0.5]))]);
 		await world.install();
 		const { set } = buildPatchSet(world.scene, OPTIONS.patch, null);
@@ -35,16 +35,17 @@ describe('I2 · exchange phase after a cancelled proposal change', () => {
 		const previous = { set, rows: first.rows };
 		// Unchanged proposal, nothing moved: nothing changes.
 		expect((await run(previous, 'P')).exchangeChanged).toBe(false);
-		// A proposal change cancelled after two rows: those rows are emptied in place.
+		const was = structuredClone(first.rows);
+		// Stopped after two rows, stopped as the last are cast, and not stopped at all.
 		await expect(run(previous, 'Q', 2)).rejects.toThrow('cancelled');
-		expect(previous.rows.slice(0, 2).every((row) => row.cast === 0 && row.stored === 0)).toBe(true);
-		expect(previous.rows[2]!.cast).toBe(16);
-		// Back on the previous proposal with no moved boxes: the emptied rows are recast.
+		await expect(run(previous, 'Q', 2 * set.patches.length + 1)).rejects.toThrow('cancelled');
+		const other = await run(previous, 'Q');
+		expect(other.exchangeChanged).toBe(true);
+		expect(other.rows.every((row) => row.cast === 16 && row.proposal === 'Q')).toBe(true);
+		expect(previous.rows).toEqual(was);
+		// Back under the first proposal nothing is cast again.
 		const again = await run(previous, 'P');
-		expect(again.exchangeChanged).toBe(true);
-		expect(again.rows.every((row) => row.cast === 16 && row.proposal === 'P')).toBe(true);
-		const fresh = await run(null, 'P');
-		for (const [i, row] of again.rows.entries())
-			expect(Array.from(row.target.subarray(0, 16))).toEqual(Array.from(fresh.rows[i]!.target.subarray(0, 16)));
+		expect(again.exchangeChanged).toBe(false);
+		expect(again.rows).toEqual((await run(null, 'P')).rows);
 	});
 });

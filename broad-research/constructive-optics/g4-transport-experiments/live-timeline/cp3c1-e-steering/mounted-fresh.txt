@@ -1,0 +1,4 @@
+{"name":"cold","from":2.62,"first":18.03,"traced":19.32,"lit":20.73,"settled":23.23}
+{"name":"move","from":26.89,"first":15.49,"traced":16.65,"lit":18.22,"settled":18.33}
+{"name":"undo","from":46.25,"first":15.24,"traced":16.22,"lit":17.94,"settled":18.05}
+{"name":"hour","from":65.33,"first":13.34,"traced":14.46,"lit":15.99,"settled":18.21}

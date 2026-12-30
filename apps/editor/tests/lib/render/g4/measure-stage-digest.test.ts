@@ -158,18 +158,36 @@ describe('G4 measure-stage digests', () => {
 		expect(hashString128('a')).not.toBe(hashString128('a\u0000'));
 	});
 
-	it('digests rows in small steps exactly as the whole tuple', () => {
-		const rows = Array.from({ length: 700 }, (_, i) => [`cell-${i}`, i / 7, null]);
+	it('digests tables in small steps, and tells every cell, kind and boundary apart', () => {
+		type Rows = (string | number)[][];
+		const pauses: number[] = [];
+		const digest = (head: readonly unknown[], ...tables: Rows[]) => {
+			const steps = digestCanonicalTablesSteps(
+				head,
+				tables.map((rows) => ({ count: rows.length, row: (i) => rows[i]! })),
+			);
+			let paused = 0;
+			let step = steps.next();
+			for (; !step.done; step = steps.next()) paused += 1;
+			pauses.push(paused);
+			return step.value;
+		};
+		const rows: Rows = Array.from({ length: 2100 }, (_, i) => [`cell-${i}`, i / 7]);
 		const head = ['contract/v1', 3, { b: 1, a: [true] }];
-		const steps = digestCanonicalTablesSteps(head, [
-			{ count: rows.length, row: (i) => rows[i] },
-			{ count: 0, row: () => null },
-		]);
-		let pauses = 0;
-		let step = steps.next();
-		for (; !step.done; step = steps.next()) pauses += 1;
-		expect(step.value).toBe(hashString128(encodeCanonicalTuple([...head, rows, []])));
-		expect(pauses).toBeGreaterThan(1);
+		expect(digest(head, rows, [])).toBe(digest(head, rows, []));
+		expect(pauses[0]).toBeGreaterThan(1);
+		const last = (...row: (string | number)[]) => [...rows.slice(0, -1), row];
+		const all = [
+			digest(head, rows, []),
+			digest(head, rows),
+			digest(head, [], rows),
+			digest(['contract/v2', 3], rows, []),
+			digest(head, last('cell-2099', 2099 / 7 + 1e-13), []),
+			digest(head, last('cell-2099', String(2099 / 7)), []),
+			digest(head, last('cell-209', '9', 2099 / 7), []),
+			digest(head, rows.slice(0, -1), rows.slice(-1)),
+		];
+		expect(new Set(all).size).toBe(all.length);
 	});
 });
 

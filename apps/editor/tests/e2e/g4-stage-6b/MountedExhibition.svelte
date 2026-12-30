@@ -37,6 +37,7 @@
 		EXHIBITION_POSES,
 		exhibitionEnvelope,
 		exhibitionEvaluation,
+		exhibitionInstant,
 		type ExhibitionWorldOptions,
 	} from './exhibition';
 
@@ -135,6 +136,7 @@
 			if (options.variant === 'ws2') pose = EXHIBITION_POSES.ws2;
 			else if (options.variant === 'ws8U') pose = EXHIBITION_POSES.ws8U;
 			else if (options.variant === 'ws8Dielectric') pose = EXHIBITION_POSES.ws8Dielectric;
+			else if (options.variant === 'dynamic') { if (!options.edit) pose = EXHIBITION_POSES.dynamic; }
 			else if (options.variant === 'matteCourt') pose = EXHIBITION_POSES.matteCourt;
 			evaluationGeneration += 1;
 			evaluation = exhibitionEvaluation(pose, PANE, evaluationGeneration);
@@ -149,6 +151,21 @@
 	export function setTurn(next: typeof turn): void {
 		turn = next;
 		if (next === 'preview') preview = true;
+	}
+
+	/** A pointer that the Stage has captured, as while something is dragged. */
+	let held = $state(false);
+	/** The Sky while its hour is dragged; the accepted one stays what it is. */
+	let draft = $state.raw<SceneSkySource | null>(null);
+	export function hold(next: boolean): void {
+		held = next;
+	}
+	export function draftHour(localHour: number | null): void {
+		const sky = source?.sky;
+		draft =
+			localHour === null || !sky || !('instant' in sky)
+				? null
+				: { ...sky, instant: exhibitionInstant(localHour) };
 	}
 
 	export function setPose(next: PoseSpec): unknown {
@@ -201,8 +218,9 @@
 				scene={source.scene}
 				evaluation={evaluation}
 				{scenePick}
-				sky={source.sky}
+				sky={draft ?? source.sky}
 				acceptedSky={source.sky}
+				capturedPointers={() => (held ? [1] : [])}
 				snapshotBounds={source.geometry.bounds}
 				contentBounds={boundsRect}
 				datumMeters={physicalGroundDatum(source.geometry)}

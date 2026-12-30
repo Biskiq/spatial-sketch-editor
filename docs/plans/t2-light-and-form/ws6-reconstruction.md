@@ -54,8 +54,12 @@ The matrix is symmetric positive definite by the positive diagonal mass and nonn
 edge energy. Its inverse preserves nonnegativity by the minimum principle. Multiplication by
 one on the right and by the all-ones row on the left gives constant reproduction and
 component area conservation, respectively. This applies to the mathematical solve. For
-finite precision solve each connected component independently with Jacobi PCG,
-relative infinity tolerance 1e−12, absolute 1e−15,
+finite precision take the four steps on each connected component at once, as
+(I+D)⁻⁴ = Σ C(k+3,3) Bᵏ/(1+τ)^(k+4) with D = M⁻¹Lg/4, τ = max Dᵢᵢ and B = τI − D ≥ 0, cut where
+the proven rest leaves a residual below 1e−15. No term is negative, so nonnegative light stays
+nonnegative. Recompute the residual of the four steps explicitly for every lane and accept it at
+≤1e−12 times RHS infinity. Where that fails or the series needs more than 64 terms, solve each
+step with Jacobi PCG, relative infinity tolerance 1e−12, absolute 1e−15,
 iteration cap max(100,min(2000,4L)) per step and explicit recomputed residual infinity
 ≤1e−8 times RHS infinity per step. Normalize each nonzero RHS and equivalent initial
 guess by RHS infinity for the solve and undo the scaling before the next step. All-zero

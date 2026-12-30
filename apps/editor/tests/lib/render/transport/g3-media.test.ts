@@ -14,10 +14,11 @@ import {
 	CylinderGeometry,
 	Float32BufferAttribute,
 	MeshStandardMaterial,
+	PlaneGeometry,
 	TorusGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ggxAlpha, ggxD, ggxG2 } from '@portfolio/project-model/materials';
+import { ggxAlpha, ggxD, ggxG2, type OpticalSolidRecipe } from '@portfolio/project-model/materials';
 import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
 import type { DiffuseLight } from '$lib/render/diffuse/types';
 import type { SurfaceShading } from '$lib/render/optics/types';
@@ -26,7 +27,7 @@ import { sampleSolidExitTable } from '$lib/render/optics/solid-exit-table';
 import { mediumStackAt } from '$lib/render/transport/path';
 import { sampleWavelength } from '$lib/render/transport/spectrum';
 import { uniformSky } from '../diffuse/fixtures';
-import { context, estimate, glass, world, type Vec3 } from './fixtures';
+import { context, estimate, glass, panel, world, type Vec3 } from './fixtures';
 
 const L = 3;
 const sky = uniformSky(L);
@@ -286,6 +287,43 @@ describe('G3 dispersion through a prism', () => {
 		const atRed = read(red, 'red');
 		expect(atBlue[2]!).toBeGreaterThan(2 * atBlue[0]!);
 		expect(atRed[0]!).toBeGreaterThan(2 * atRed[2]!);
+	});
+	it('cannot be seen after a dull reflection: such a path keeps its colours, and the light is the same', async () => {
+		/** What a dull metal shows of a lamp behind a block of glass. */
+		const shown = async (roughness: number, refraction: OpticalSolidRecipe['refraction']) => {
+			const metal = new MeshStandardMaterial();
+			const { scene } = await world([
+				{ geometry: new PlaneGeometry(6, 6), material: metal, at: [0, 0, 0] },
+				{
+					geometry: new BoxGeometry(3, 3, 0.5),
+					material: createOpticalSolidMaterial(glass({ refraction })),
+					at: [1.5, 0, 1],
+				},
+			]);
+			const shading = new Map([
+				[metal.uuid, { rho: [0, 0, 0], f0: [0.9, 0.9, 0.9], roughness, metalness: 1, emission: [0, 0, 0], labels: [] } as SurfaceShading],
+			]);
+			// The lamp faces down, onto the glass.
+			const lamp = {
+				...panel(2, [1, 1, 1]),
+				emitter: { kind: 'rect' as const, center: [1.5, 0, 2] as Vec3, u: [1, 0, 0] as Vec3, v: [0, -1, 0] as Vec3 },
+			} as DiffuseLight;
+			const ctx = context(scene, [lamp], shading);
+			const direction: [number, number, number] = [Math.SQRT1_2, 0, -Math.SQRT1_2];
+			return { ...estimate(ctx, [-0.5, 0, 0.5], direction, 40_000), split: ctx.stats.spectral };
+		};
+		const cauchy = { kind: 'cauchy', a: 1.6, b: 0.012, unit: 'micrometre' } as const;
+		const dull = await shown(0.6, cauchy);
+		expect(dull.mean[0]).toBeGreaterThan(0.01);
+		expect(dull.split).toBe(0);
+		expect(dull.mean[1]).toBeCloseTo(dull.mean[0]!, 12);
+		expect(dull.mean[2]).toBeCloseTo(dull.mean[0]!, 12);
+		const plain = await shown(0.6, { kind: 'constant', ior: 1.6 + 0.012 / 0.5893 ** 2 });
+		expect(Math.abs(dull.mean[1]! - plain.mean[1]!)).toBeLessThan(
+			4 * Math.hypot(dull.sigma[1]!, plain.sigma[1]!),
+		);
+		// A sharper reflection still shows the split.
+		expect((await shown(0.3, cauchy)).split).toBeGreaterThan(0);
 	});
 	it('stratifies every progressive prefix of a pixel’s wavelengths', () => {
 		// A pass of 2ᵏ samples covers the spectrum, whatever the final count: a

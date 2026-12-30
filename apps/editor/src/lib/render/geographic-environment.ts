@@ -34,18 +34,20 @@ import {
 } from '@portfolio/project-model/units';
 import {
 	atmosphereValidity,
-	buildWorldAtmosphere,
+	finishAtmosphere,
 	horizontalDirection,
 	illuminatedFraction,
 	normalize,
 	rec709Luminance,
 	resolveCelestialBody,
 	siteFrame,
+	worldAtmosphereSteps,
 	worldColumnOptics,
 	worldDirectional,
 	worldRecipeTables,
 	worldTransmittance,
 	type AerialTable,
+	type AtmosphereSteps,
 	type AtmosphereValidity,
 	type CelestialBodyState,
 	type EarthRecipe,
@@ -454,6 +456,14 @@ export function resolveGeographicOpticalProduct(
 	sky: SceneGeographicSky,
 	quality: GeographicSkyQuality = 'full',
 ): GeographicOpticalProduct {
+	return finishAtmosphere(geographicOpticalSteps(sky, quality));
+}
+
+/** The same in steps, for whoever has the aerial table built elsewhere meanwhile. */
+export function* geographicOpticalSteps(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality,
+): AtmosphereSteps<GeographicOpticalProduct> {
 	const recipe = earthRecipeOf(sky);
 	const transport: Transport = worldDirectional(recipe) !== null ? 'directional' : 'preview';
 	const cacheKey = opticalCacheKeyOf(sky, quality, transport);
@@ -479,7 +489,7 @@ export function resolveGeographicOpticalProduct(
 	]
 		.map((value) => value.toPrecision(9))
 		.join(',');
-	const clear = buildWorldAtmosphere(
+	const clear = yield* worldAtmosphereSteps(
 		worldRecipeTables(recipe, quality),
 		frame,
 		{ direction: bodies.sun.geometricDirection, aboveLux: sunAboveLux },

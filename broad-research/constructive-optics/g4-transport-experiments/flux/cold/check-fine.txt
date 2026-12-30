@@ -1,0 +1,6 @@
+scale 2 variant 1 reps 32 task 840 bytes
+reference 61.79 ms, 659758 visits, 3836 cells
+lit 2125, flux 0.833962635 peak 0.001260576 at 1048
+repair draws 0 changed 35 cells
+repair draws 8 changed 35 cells
+independent directional mean error 0.14817% predicted 0.15084%

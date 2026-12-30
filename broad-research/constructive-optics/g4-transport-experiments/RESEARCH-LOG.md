@@ -1297,6 +1297,81 @@ A plan now owns its worker, and cancelling ends both. 30 edits at random moments
 
 **Lessons.** An average over all light hides an error at one pane. An error bar is worth what its random numbers are worth. And a cache that is "only a hint" must be shown to be one.
 
+## 53. A World nobody has solved, from the first second · `fa81539bb` to `7a0104c5d`, 25 December
+
+**Question.** What does a World wait for that has no kept light, no kept plan and no kept receivers? All times from the request, one gallery, 16 GB M2.
+
+| Seconds, cold | First light | Finished |
+| --- | ---: | ---: |
+| Merged in WS9–10 | 10.5–11.4 | 32.6–35.2 |
+| GPU casts the bounce, shadow and display rays | 8.0 | 27.2–27.6 |
+| One cell for each patch with nothing in front of it | 8.0 | 25.1–25.3 |
+| GPU names the backs of walls | 8.0 | 24.2 |
+| Receivers built while the sky is on its way | 7.2 | 22.6–23.1 |
+| Aerial table beside the sky field | **6.7–7.0** | **22.2–22.7** |
+
+Larger Worlds gained more: four galleries 77 to 59 s, the Hall 59 to 43 s.
+
+**What helped.**
+
+- **A third of the cells could never see light.** 21,780 of 62,982 lay on faces with the whole World behind them: the underside of the slab, the outside of outer walls. The plane of a face and the box around the World prove it. No Rooms
+  needed to be known. They have one cell for each patch now. The accuracy report is the same to the last digit.
+- **Two seconds of nothing.** Page, scene worker and helpers all waited for the sky, although receivers depend on geometry alone. All three sets are now built meanwhile, the last in moments when the thread has nothing else to do.
+- **Rays that hit a wall from behind** went back to JavaScript, 486,000 of 5.9 million. The GPU now answers them. My first version trusted one ray, and 47 of 901,632 points then differed for sure: 32-bit rays slip
+  through the edge between two triangles. A second ray, shifted by some 40 µm, has to agree, or JavaScript decides. Five points are left, with a limit of 18.
+- **Adding up 5.9 million display rays** took a generic loop with a table for each point. The plain case has its own now, bit for bit the same over 41 displays.
+
+**What did not.**
+
+- **Three or four helpers instead of two:** 0.3 s less, and first light up to 0.4 s later. What is left is serial work of one thread.
+- **Reusing the paths of the first look:** they are 3 % of the paths of the solve. Cold, that saves nothing worth having.
+- **Building the diffuse operator once:** it is built twice because glass colours one of them. Not a duplicate.
+
+**Corrected.** I had reported 31.0 s for a cold World once the GPU cast the rays. It was 33.9 s.
+
+**Lesson.** Every step so far was cold work found by asking who waits for whom, not by making the longest part faster.
+
+## 54. A World that comes back · `3d2b981b8`, 25 December
+
+**Question.** Undo returns to light that was finished once. Can it have exactly that light again?
+
+**Changed.** Light is kept by what the World *is*, not by when it was accepted: every object, mesh, place, material and source by content. The last three lights stay, with their receivers, while memory allows.
+
+| Seconds until finished | Before | Now |
+| --- | ---: | ---: |
+| Undo of a move | 16.5 | **4.8–5.0**, first light at 2.8–3.0 |
+| Move, for comparison | 25.4 | 17.2–17.7 |
+
+- The undone World equals the first solve cell by cell, bit for bit. A test holds it to that.
+- **Kept state, not speed.** None of it helps a World seen for the first time. Two Worlds take 1.46 GB of buffers in the worker, against 1.16 GB for one. All of it can go when room is needed.
+- Letting go of light did not free its receivers at first: the cache still held them. Memory that is given back has to be measured, not assumed.
+- 1.3 s of the rest is the diffuse solve, whose state for that World was also known. Its memory is not in the shared ledger, so keeping it is a decision and not a detail.
+
+## 55. What is left of a cold World, and what new numbers could take from it · 25 December
+
+**Question.** The two briefs propose a new receiver representation and new path estimators. How much of 22.2 s can each reach?
+
+| Critical path, cold | Seconds | Who could shorten it |
+| --- | ---: | --- |
+| Loading the World, its sky | 2.6 | neither brief |
+| First diffuse solve | 1.4 | neither |
+| First look at caustics | 2.6 | both |
+| Showing it, and the diffuse display | 2.8 | neither |
+| Receivers, rebuilt with the split cells | 1.3 | A |
+| Paths | 4.4 | B, and A by summing on the GPU |
+| Reconstruction | 5.1 | A |
+| Light on patches, last diffuse solve | 0.8 | A |
+| Last display | 1.2 | neither |
+
+- **Free paths would still leave 17.8 s.** A better estimator buys accuracy. It buys time only together with a representation that keeps up.
+- **Leaving out pilots saves less than it seems.** They run beside the first look and its display. On the critical path they are about 0.4 s cold and at most 1.4 s of a move.
+- **5.2 s belong to neither brief:** World and sky, first diffuse solve, last display. Below 10 s, all caustics have to fit into what is left.
+- **Four of seven sources bring 0.04 % of the light and take 57 % of the paths.** Without them a cold World is 5.0 s faster. Nothing was changed: that is a rule about accuracy. Fewer paths for them, by their
+  known strength, would keep the mean right.
+- **A move builds its receivers three times, 3.7 s,** for one object that changed. Kept for each object, most of that would go. That comes from knowing what a World is made of, not from numerics.
+
+The whole assessment: [findings](briefs/c-findings-from-production.md).
+
 ## Tried and rejected
 
 - Sampling panes by area instead of solid angle: noisy close to a pane.
@@ -1304,3 +1379,5 @@ A plan now owns its worker, and cancelling ends both. 30 edits at random moments
 - One radius three times wider for all light: keeps only 57–72 % of caustic peaks.
 - Keeping a design across edits that throw no light: fast, and wrong once something is uncovered.
 - Calling a caster dark after 300 paths without light: blind to gathered light.
+- Trusting one 32-bit ray to name the back of a wall: it slips through edges between triangles.
+- More than two helpers on the M2: the serial part decides.

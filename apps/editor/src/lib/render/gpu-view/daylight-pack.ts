@@ -33,7 +33,12 @@ export function packDaylight(
 		if (!(gain > 0)) continue;
 		const { direction, angularRadius } = source.cone;
 		const { value } = sampleDistant(source, [0, 0, 0], 0, 0)!;
-		rows.push(...direction, coneSolidAngle(angularRadius), ...value.map((v) => v * gain), 0);
+		rows.push(
+			...direction,
+			coneSolidAngle(angularRadius),
+			...value.map((v) => v * gain),
+			source.cloud ? 1 : 0,
+		);
 		suns++;
 	}
 	const groups = suns ? drainSteps(gatherSheetsSteps(scene)).groups : [];

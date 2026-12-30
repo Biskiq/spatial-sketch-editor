@@ -109,6 +109,40 @@ function stats(samples: readonly (readonly number[])[]) {
 	});
 }
 
+describe('points on a cell', () => {
+	it('fall on each of its triangles as often as it is large, also when only some are of one size', async () => {
+		const { scene, sun } = await skylight();
+		const sheets = drainSteps(gatherSheetsSteps(scene));
+		const areas = [0.5, 1, 1.5, 1].map((area) => area / 30);
+		// Side by side: the light of the pane falls on the first two, and beside the others.
+		const corners = areas.flatMap((area, i): [number, number, number][] => {
+			const x = [-0.65, -0.4, 0.1, 0.35][i]!;
+			return [[x, 0, -0.9], [x, 0, -0.9 + (2 * area) / 0.2], [x + 0.2, 0, -0.9]];
+		});
+		let total = 0;
+		const cell = {
+			normal: [0, 1, 0] as [number, number, number],
+			corners,
+			cumulativeArea: Float64Array.from(areas, (area) => (total += area)),
+		};
+		const arrives = (samples: number, runs: number) =>
+			stats(
+				Array.from({ length: runs }, (_, i) => {
+					const sum = [0, 0, 0];
+					gatherCell({ scene }, sheets, sun, cell, samples, gatherStream(3, i, 1, 0), newGatherWork(), (l) => {
+						const rgb = projectSpectralBundle(l.payload('basis', 'radiometric-extensive'));
+						for (let c = 0; c < 3; c++) sum[c]! += rgb[c]! / samples;
+					});
+					return sum;
+				}),
+			)[1]!;
+		// One point at a time has no grid to place it on.
+		const [one, grid] = [arrives(1, 24_000), arrives(16, 1500)];
+		expect(Math.abs(grid.mean / one.mean - 1)).toBeLessThan(4 * Math.sqrt(one.variance + grid.variance) / one.mean);
+		expect(Math.sqrt(one.variance + grid.variance) / one.mean).toBeLessThan(0.02);
+	});
+});
+
 describe('gathered daylight at seen points', () => {
 	it('averages to the mean of the cell, for whole paths and for single wavelengths', async () => {
 		const { scene, sun } = await skylight();

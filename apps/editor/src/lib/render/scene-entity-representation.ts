@@ -236,6 +236,12 @@ function setMaterial(
 	entry.reflection = reflection;
 }
 
+function place(group: Group, { position, rotation, scale }: SceneRenderItem['transform']): void {
+	group.position.set(...position);
+	group.rotation.set(...rotation);
+	group.scale.set(...scale);
+}
+
 function withOpticalRootRegistration(onRoot?: SceneRootRegistration): SceneRootRegistration {
 	return (id, root, acceptHit) => {
 		registerOpticalEntity(root, id);
@@ -412,9 +418,7 @@ export function createSceneEntityRepresentation(
 		countWork('representation:scene-entity-entry-test');
 		const group = new Group();
 		group.name = `SceneEntity:${item.id}`;
-		group.position.set(...item.transform.position);
-		group.rotation.set(...item.transform.rotation);
-		group.scale.set(...item.transform.scale);
+		place(group, item.transform);
 
 		const geometry = options.geometry.acquire(item.geometry);
 		const materialInputs: RetainedItem['materialInputs'] = [baseDescriptor(item.material)];
@@ -488,6 +492,7 @@ export function createSceneEntityRepresentation(
 			previousLayout = layout;
 			let built = 0;
 			let kept = 0;
+			let moved = 0;
 			let forms = 0;
 			let textured = 0;
 			const present = new Set<string>();
@@ -508,8 +513,12 @@ export function createSceneEntityRepresentation(
 							nextBase,
 						);
 					}
+					if (existing.item.placementKey !== item.placementKey) {
+						place(existing.group, item.transform);
+						moved += 1;
+					}
 					existing.item = item;
-					// With the same key only the glow can differ: arrived textures stay.
+					// With the same key only the glow and the place can differ: arrived textures stay.
 					existing.materialInputs = [
 						{
 							...existing.materialInputs[0],
@@ -552,6 +561,7 @@ export function createSceneEntityRepresentation(
 				items: retained.size,
 				built,
 				retained: kept,
+				moved,
 				released,
 				forms,
 				textured,

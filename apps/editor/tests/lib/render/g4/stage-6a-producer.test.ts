@@ -10,6 +10,7 @@ import {
 	type CausticOutcome,
 	type CausticReleaseState,
 } from '$lib/render/g4/caustic-producer';
+import { WS6_SOLVE_CELL_BYTES } from '$lib/render/g4/ws6-reconstruction';
 import type { DiffuseJob } from '$lib/render/diffuse/host';
 import { CAUSTIC_MODES, selectCausticModes } from '$lib/render/g4/caustic-modes';
 import { ANALYTIC_CAUSTIC_FLUX, mirrorScene, type MirrorSceneOptions } from './stage-6a-fixtures';
@@ -170,7 +171,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(memory.ledgerPeakLiveCpuBytes).toBeLessThanOrEqual(memory.ledgerCeilingCpuBytes);
 		expect(memory.capacityPeakCpuBytes).toBe(memory.rhsResidentBytes);
 		expect(memory.graphAdjacencyBytes).toBe(48 * memory.receiverFaceLinks);
-		expect(memory.cgTemporaryBytes).toBe(11 * memory.receiverLeaves * 8);
+		expect(memory.cgTemporaryBytes).toBe(WS6_SOLVE_CELL_BYTES * memory.receiverLeaves);
 		expect(memory.receiverMeshBytes).toBe(outcome.candidate.mesh.estimatedBytes);
 		expect(memory.receiverMeshBytes).toBeGreaterThan(0);
 		expect(memory.receiverWrapperBytes).toBeGreaterThan(0);
@@ -272,7 +273,7 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		expect(outcome.report.lifecycle.receiverGeometryKey).not.toBeNull();
 	});
 
-	it('replays an unchanged scene bit-identically and reseeds on a new epoch', async () => {
+	it('replays an unchanged scene bit-identically, on a new epoch too when its paths are budgeted', async () => {
 		const fixture = await settled();
 		const a = await run(fixture);
 		const b = await run(fixture);
@@ -284,8 +285,12 @@ describe('Stage 6a production caustic producer (real V1)', () => {
 		fixture.host.installed(fixture.world.take());
 		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 		const c = await run(fixture);
-		if (c.outcome.status !== 'published') throw new Error('reseeded update did not publish');
-		expect(c.outcome.report.variability!.meanFlux).not.toBe(a.outcome.report.variability!.meanFlux);
+		if (c.outcome.status !== 'published') throw new Error('later update did not publish');
+		expect(c.outcome.report.variability!.meanFlux).toBe(a.outcome.report.variability!.meanFlux);
+		// Without a budget the numbers drawn are named by the scene, and so by its epoch.
+		const d = await run(fixture, { ...SMALL, pathBudgets: false });
+		if (d.outcome.status !== 'published') throw new Error('reseeded update did not publish');
+		expect(d.outcome.report.variability!.meanFlux).not.toBe(a.outcome.report.variability!.meanFlux);
 	}, 60_000);
 
 	it('is superseded on an obsolete acceptance before reserving anything', async () => {

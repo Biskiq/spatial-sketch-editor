@@ -20,11 +20,14 @@
  *    and no stale `castShadow`. A frame therefore depends only on the scene in
  *    front of it, never on an earlier frame.
  * 4. `hidden` is derived from the final admitted set.
- * 5. Passes run: the mirror (which hides itself), each admitted pane's reflected
- *    view (which hides the admitted panes and the mirror), then one background
+ * 5. Passes run: the mirror (which hides itself), one reflected view for each
+ *    plane that holds admitted panes (which hides those panes and the mirror), then one background
  *    resolve from the primary camera (which hides only the admitted panes, so a
  *    pane in front of the mirror transmits the mirror's resolved image rather
  *    than what is behind the mirror).
+ *
+ * The passes for panes draw only the part of the picture that the panes cover: a pane
+ * reads them where it is drawn, and nowhere else.
  *
  * ## Bindings and ownership
  *
@@ -58,12 +61,14 @@
 import {
 	NoToneMapping,
 	Vector2,
+	Vector4,
 	type Camera,
 	type Mesh,
 	type Object3D,
 	type RenderTarget,
 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import { type PaneQualified, panesCoplanar, projectedPaneBounds } from './pane-admission';
 import { MAX_PANE_REFLECTIONS } from './sheet-optics';
 import {
 	discoverOpticalReceivers,
@@ -123,7 +128,7 @@ export type FrameOptics = {
 	sources(): {
 		readonly background: RenderTarget | null;
 		readonly reflections: readonly RenderTarget[];
-		/** Each adopted pane's own reflected view, keyed by occurrence mesh. */
+		/** The reflected view of each adopted pane; panes in one plane read the same one. */
 		readonly panes: readonly {
 			readonly meshUuid: string;
 			readonly reflection: RenderTarget | null;
@@ -131,6 +136,37 @@ export type FrameOptics = {
 	};
 	dispose(): void;
 };
+
+/** Pixels around a pane that its blurred reflection may still read; see the pane's material. */
+const PANE_MARGIN = 8;
+
+/** Whole pixels, from the top left, of clip-space `bounds` in the part that is drawn into. */
+function pixelsOf([left, bottom, right, top]: readonly number[], part: Vector4): Vector4 {
+	const x = Math.floor(part.x + ((left! + 1) / 2) * part.z);
+	const y = Math.floor(part.y + ((1 - top!) / 2) * part.w);
+	return new Vector4(
+		x,
+		y,
+		Math.ceil(part.x + ((right! + 1) / 2) * part.z) - x,
+		Math.ceil(part.y + ((1 - bottom!) / 2) * part.w) - y,
+	);
+}
+
+/** Grow a rectangle until it holds another one; an empty one becomes the other. */
+function cover(rect: Vector4, other: Vector4): void {
+	if (rect.z === 0) {
+		rect.copy(other);
+		return;
+	}
+	const [right, bottom] = [
+		Math.max(rect.x + rect.z, other.x + other.z),
+		Math.max(rect.y + rect.w, other.y + other.w),
+	];
+	rect.x = Math.min(rect.x, other.x);
+	rect.y = Math.min(rect.y, other.y);
+	rect.z = right - rect.x;
+	rect.w = bottom - rect.y;
+}
 
 export function createFrameOptics(options: {
 	readonly renderer: WebGPURenderer;
@@ -158,6 +194,8 @@ export function createFrameOptics(options: {
 		unsupported: [],
 	};
 	let lastReceivers: OpticalReceivers | null = null;
+	/** The reflected view each admitted pane reads this frame. */
+	let reflectionOf = new Map<Mesh, Target>();
 	let disposed = false;
 
 	function releasePane(binding: PaneBinding): void {
@@ -222,8 +260,8 @@ export function createFrameOptics(options: {
 	}
 
 	/**
-	 * One secondary pass into `target`, from `view`, with `hidden` out of the draw,
-	 * the ink layer excluded and the receiver plane clipped.
+	 * One secondary pass into `part` of `target`, from `view`, with `hidden` out of the draw,
+	 * the ink layer excluded and the receiver plane clipped. `only` is what is read of it.
 	 *
 	 * The renderer state this pass touches is restored before returning: target,
 	 * tone mapping, auto-clear and the camera's layer mask. Returns whether the
@@ -235,6 +273,8 @@ export function createFrameOptics(options: {
 		scene: Object3D,
 		view: Camera,
 		target: Target,
+		part: Vector4,
+		only: Vector4 | null,
 		hidden: readonly Object3D[],
 		inkLayer: number | null,
 		signal: { passes: number },
@@ -278,6 +318,9 @@ export function createFrameOptics(options: {
 				shadow.needsUpdate = false;
 			}
 			if (inkLayer !== null) view.layers.mask = mask & ~(1 << inkLayer);
+			target.target.viewport.copy(part);
+			target.target.scissorTest = only !== null;
+			if (only !== null) target.target.scissor.copy(only);
 			renderer.setRenderTarget(target.target);
 			renderer.toneMapping = NoToneMapping;
 			renderer.autoClear = true;
@@ -318,8 +361,10 @@ export function createFrameOptics(options: {
 		// reflected view would draw the half-space behind the receiver, so the
 		// stage keeps the authored response and says why, on both receiver kinds.
 		// The fallback owns no target and draws no pass.
+		// A Stage camera draws its plan with an orthographic matrix, whatever its class says.
 		const perspective =
-			(camera as Camera & { isPerspectiveCamera?: boolean }).isPerspectiveCamera === true;
+			(camera as Camera & { isPerspectiveCamera?: boolean }).isPerspectiveCamera === true &&
+			camera.projectionMatrix.elements[15] === 0;
 		if (!perspective) {
 			for (const binding of [...paneBindings.values()]) releasePane(binding);
 			releaseMirror();
@@ -352,6 +397,10 @@ export function createFrameOptics(options: {
 		const buffer = renderer.getDrawingBufferSize(new Vector2());
 		const width = Math.max(1, Math.round(buffer.x));
 		const height = Math.max(1, Math.round(buffer.y));
+		// The part of the picture that the World is drawn into: a pane reads its background at the
+		// place on the whole picture where it is drawn, and its mirror image at the mirrored place.
+		const part = renderer.getViewport(new Vector4()).multiplyScalar(renderer.getPixelRatio());
+		const mirrored = new Vector4(width - part.x - part.z, part.y, part.z, part.w);
 		const signal = { passes: 0 };
 		const used = new Set<string>();
 		const convention: ProjectionConvention = {
@@ -388,8 +437,21 @@ export function createFrameOptics(options: {
 		// Every pane is settled here, before any pass: an admitted pane owns a
 		// binding and a reflected view; every other pane is released to its
 		// authored lit fallback and reports why.
-		type Admitted = { pane: PaneReceiver; binding: PaneBinding; target: Target; view: Camera };
+		type Reflection = {
+			readonly of: PaneQualified;
+			readonly target: Target;
+			readonly view: Camera;
+			readonly part: Vector4;
+		};
+		type Admitted = { pane: PaneReceiver; binding: PaneBinding; reflection: Reflection };
 		const admitted: Admitted[] = [];
+		const seenIn: Reflection[] = [];
+		/** Where on the picture the panes are drawn. */
+		const behind = new Vector4();
+		let unseen = 0;
+		camera.updateMatrixWorld();
+		const viewProjection = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
+		const margin = [(2 * PANE_MARGIN) / part.z, (2 * PANE_MARGIN) / part.w] as const;
 		for (const pane of receivers.panes) {
 			if (pane.admission.status === 'refused' || pane.plane === null) {
 				const stale = paneBindings.get(pane.mesh);
@@ -402,22 +464,44 @@ export function createFrameOptics(options: {
 				continue;
 			}
 			binding.occurrence.setInactive();
-			if (admitted.length >= MAX_PANE_REFLECTIONS) {
+			const qualified = pane.admission;
+			const bounds = projectedPaneBounds(viewProjection.elements, qualified, margin);
+			if (bounds === null) {
+				// Its sphere touches the view and it does not: nobody sees how it is drawn.
 				releasePane(binding);
-				unsupported.push(`pane-reflection-cap:${pane.mesh.uuid}`);
+				unseen++;
 				continue;
 			}
-			const view = virtualCamera(camera, pane.plane, convention);
-			if (view === null) {
-				releasePane(binding);
-				unsupported.push(`pane-near-clip:${pane.mesh.uuid}`);
-				continue;
+			let reflection = seenIn.find(({ of }) => panesCoplanar(of, qualified));
+			if (reflection === undefined) {
+				if (seenIn.length >= MAX_PANE_REFLECTIONS) {
+					releasePane(binding);
+					unsupported.push(`pane-reflection-cap:${pane.mesh.uuid}`);
+					continue;
+				}
+				const view = virtualCamera(camera, pane.plane, convention);
+				if (view === null) {
+					releasePane(binding);
+					unsupported.push(`pane-near-clip:${pane.mesh.uuid}`);
+					continue;
+				}
+				const key = `pane:${pane.mesh.uuid}`;
+				used.add(key);
+				reflection = {
+					of: qualified,
+					target: reflectionTarget(key, width, height),
+					view,
+					part: new Vector4(),
+				};
+				seenIn.push(reflection);
 			}
-			const key = `pane:${pane.mesh.uuid}`;
-			const target = reflectionTarget(key, width, height);
-			used.add(key);
-			admitted.push({ pane, binding, target, view });
+			const at = pixelsOf(bounds, part);
+			cover(behind, at);
+			cover(reflection.part, new Vector4(width - at.x - at.z, at.y, at.z, at.w));
+			admitted.push({ pane, binding, reflection });
 		}
+
+		reflectionOf = new Map(admitted.map(({ pane, reflection }) => [pane.mesh, reflection.target]));
 
 		// The hidden set is the final admitted set, never an earlier guess.
 		const hidden: Object3D[] = admitted.map((entry) => entry.binding.mesh);
@@ -429,12 +513,14 @@ export function createFrameOptics(options: {
 		let suppressedDue = false;
 		if (mirrorView !== null && mirrorTarget !== null && mirrorBinding.current !== null) {
 			suppressedDue =
-				renderView(scene, mirrorView, mirrorTarget, withMirror, inkLayer, signal) || suppressedDue;
+				renderView(scene, mirrorView, mirrorTarget, mirrored, null, withMirror, inkLayer, signal) ||
+				suppressedDue;
 			mirrorBinding.current.radiance.setSource(mirrorTarget.target.texture);
 		}
-		for (const entry of admitted)
+		for (const { view, target, part: only } of seenIn)
 			suppressedDue =
-				renderView(scene, entry.view, entry.target, withMirror, inkLayer, signal) || suppressedDue;
+				renderView(scene, view, target, mirrored, only, withMirror, inkLayer, signal) ||
+				suppressedDue;
 
 		let resolved: Target | null = null;
 		if (admitted.length > 0) {
@@ -446,12 +532,13 @@ export function createFrameOptics(options: {
 			const resolveView = camera.clone() as Camera;
 			resolveView.layers.mask = camera.layers.mask;
 			suppressedDue =
-				renderView(scene, resolveView, resolved, hidden, inkLayer, signal) || suppressedDue;
+				renderView(scene, resolveView, resolved, part, behind, hidden, inkLayer, signal) ||
+				suppressedDue;
 			const resolution = new Vector2(width, height);
 			for (const entry of admitted)
 				entry.binding.occurrence.setSources(
 					resolved.target.texture,
-					entry.target.target.texture,
+					entry.reflection.target.target.texture,
 					resolution,
 				);
 		} else if (background !== null) {
@@ -489,9 +576,9 @@ export function createFrameOptics(options: {
 			panes: receivers.panes.length,
 			admittedPanes: admitted.length,
 			reflectedPanes: admitted.length,
-			fallbackPanes: receivers.panes.length - admitted.length,
+			fallbackPanes: receivers.panes.length - admitted.length - unseen,
 			mirror: mirror !== null && mirrorBinding.current !== null,
-			offscreenPanes,
+			offscreenPanes: offscreenPanes + unseen,
 			offscreenMirror,
 			passes: signal.passes,
 			// Colour bytes only; each target also owns a depth buffer.
@@ -512,7 +599,7 @@ export function createFrameOptics(options: {
 			reflections: [...reflections.values()].map((item) => item.target),
 			panes: [...paneBindings.values()].map((binding) => ({
 				meshUuid: binding.mesh.uuid,
-				reflection: reflections.get(`pane:${binding.mesh.uuid}`)?.target ?? null,
+				reflection: reflectionOf.get(binding.mesh)?.target ?? null,
 			})),
 		}),
 		dispose() {

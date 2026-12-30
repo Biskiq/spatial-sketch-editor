@@ -33,6 +33,8 @@ export function provideG3Stage(
 	onPassObserved?: (pass: TracePass, epoch: Epoch) => void,
 	shadingMemo?: TransportShadingMemo,
 	onCaustic?: (request: CausticStageRequest | null) => void,
+	drawnOnly?: () => boolean,
+	wantsReadback?: () => boolean,
 ) {
 	const { scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -71,6 +73,7 @@ export function provideG3Stage(
 	const stage = createG3Stage({
 		client,
 		scene: () => (paused() ? null : scene),
+		...(drawnOnly ? { drawnOnly } : {}),
 		camera: () => camera.current,
 		roots,
 		settled: resolveInputs,
@@ -81,6 +84,8 @@ export function provideG3Stage(
 			device: () => (rendererState?.renderer ? webgpuDevice(rendererState.renderer) : null),
 			capacity: () => rendererState?.opticalCapacity ?? null,
 			owner: `display-denoiser:${caustic?.surface ?? 'stage'}`,
+			...(client.gpuGroup ? { group: client.gpuGroup } : {}),
+			...(client.residentPass ? { residentTextures: client.residentPass } : {}),
 		}),
 		size: () => {
 			const renderer = rendererState?.renderer;
@@ -112,11 +117,13 @@ export function provideG3Stage(
 						...(rendererState?.opticalCapacity ? { capacity: rendererState.opticalCapacity } : {}),
 						read: caustic.read,
 						...(caustic.updating ? { updating: caustic.updating } : {}),
+						...(caustic.onOutcome ? { onOutcome: caustic.onOutcome } : {}),
 					},
 				}
 			: {}),
 		invalidate,
 		...(onCaustic ? { onCaustic } : {}),
+		...(wantsReadback ? { wantsReadback } : {}),
 	});
 	useTask(() => stage.frame(), { autoInvalidate: false });
 	onDestroy(() => stage.dispose());

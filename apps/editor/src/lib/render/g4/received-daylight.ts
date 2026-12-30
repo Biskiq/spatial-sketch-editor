@@ -15,7 +15,7 @@ import { toLocal } from '../transport/context';
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM } from '../transport/spectrum';
 import { drainSteps } from '../optics/cooperative';
 import { matteRadiance, matteResponseOf } from './matte-response';
-import { rowLookup } from './packed-views';
+import { lateOf, rowLookup } from './packed-views';
 import {
 	gatherAtPoint,
 	gatherSheetsSteps,
@@ -54,9 +54,28 @@ function total(field: ReconstructedReceiverField, part: 'irradiance' | 'shown'):
 	return sum;
 }
 
-const readerOf = (cellIds: readonly string[], values: Float64Array) => {
-	const rowOf = rowLookup(cellIds);
+/** Where a page has the two parts: `PAGE` of the kernels. */
+const IN_PAGE = { irradiance: 3, shown: 46 } as const;
+
+/** The values are added up when the first cell is read. While they are on the GPU, cells are asked for one by one. */
+const readerOf = (field: ReconstructedReceiverField, part: keyof typeof IN_PAGE) => {
+	const rowOf = rowLookup(field.cellIds);
+	const late = lateOf(field.daylight!.sources[0]);
+	let values: Float64Array | null = null;
 	return (cellId: string): Rgb | null => {
+		if (late && !late.filled) {
+			const row = rowOf(cellId);
+			if (row < 0) return null;
+			const cell = late.cell(row);
+			const sum: [number, number, number] = [0, 0, 0];
+			for (const { source } of field.daylight!.sources) {
+				const gain = field.sources[source.sourceId]?.gainFactor ?? 1;
+				for (let c = 0; c < 3; c++)
+					sum[c]! += gain * cell.get(source.sourceId)![IN_PAGE[part] + c]!;
+			}
+			return sum;
+		}
+		values ??= total(field, part);
 		const at = rowOf(cellId) * 3;
 		return at < 0 ? null : [values[at]!, values[at + 1]!, values[at + 2]!];
 	};
@@ -66,7 +85,7 @@ const readerOf = (cellIds: readonly string[], values: Float64Array) => {
 export function daylightIrradiance(
 	field: ReconstructedReceiverField,
 ): ((cellId: string) => Rgb | null) | null {
-	return field.daylight ? readerOf(field.cellIds, total(field, 'irradiance')) : null;
+	return field.daylight ? readerOf(field, 'irradiance') : null;
 }
 
 export type SeenPoint = {
@@ -159,8 +178,7 @@ export function createDaylightSampler(
 /** Mean radiance along the normal that gathered daylight has a cell show, or `null` without any. */
 export const daylightShown = (
 	field: ReconstructedReceiverField,
-): ((cellId: string) => Rgb | null) | null =>
-	field.daylight ? readerOf(field.cellIds, total(field, 'shown')) : null;
+): ((cellId: string) => Rgb | null) | null => (field.daylight ? readerOf(field, 'shown') : null);
 
 /** The mean over the cell that was hit, seen along its normal. */
 export function createDaylightMeans(

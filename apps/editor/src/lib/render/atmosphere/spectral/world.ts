@@ -256,13 +256,41 @@ export type WorldAtmosphereOptions = {
 	readonly sourcesKey: string;
 };
 
-export function buildWorldAtmosphere(
+/** All that the aerial table of a World is built from. */
+export type AerialWork = {
+	readonly tables: RecipeTables;
+	readonly sun: SpectralBody;
+	readonly moon: SpectralBody;
+	readonly options: AerialOptions;
+};
+
+/** Has each aerial table that the steps ask for built here. */
+export function finishAtmosphere<T>(steps: AtmosphereSteps<T>): T {
+	let step = steps.next();
+	let work: AerialWork | null = null;
+	while (!step.done) {
+		if (step.value) {
+			work = step.value;
+			step = steps.next();
+		} else step = steps.next(buildAerialTable(work!.tables, work!.sun, work!.moon, work!.options));
+	}
+	return step.value;
+}
+
+/** First gives the work of the aerial table, which may start at once, and later asks for it. */
+export type AtmosphereSteps<T> = Generator<AerialWork | null, T, AerialTable | undefined>;
+
+export const buildWorldAtmosphere = (
+	...input: Parameters<typeof worldAtmosphereSteps>
+): WorldAtmosphere => finishAtmosphere(worldAtmosphereSteps(...input));
+
+export function* worldAtmosphereSteps(
 	tables: RecipeTables,
 	frame: LocalFrame,
 	sunInput: WorldBodyInput,
 	moonInput: WorldBodyInput,
 	options: WorldAtmosphereOptions,
-): WorldAtmosphere {
+): AtmosphereSteps<WorldAtmosphere> {
 	const basis = tables.medium.basis;
 	const spec = WORLD_ATMOSPHERE_QUALITY[options.quality];
 	const height = WORLD_OBSERVER_HEIGHT_METERS;
@@ -272,12 +300,15 @@ export function buildWorldAtmosphere(
 	// sunlit after sunset, and the planet's shadow is the transport's own
 	// visibility test. Direct light is the resolved bodies' (`worldTransmittance`).
 	const sources = [sunBody, moonBody];
+	const aerialOptions = { ...spec.aerial, tint: options.tint };
+	yield { tables, sun: sunBody, moon: moonBody, options: aerialOptions };
 	const field = buildSkyField(tables, height, frame, sources, {
 		...spec.field,
 		tint: options.tint,
 		sourcesKey: options.sourcesKey,
 	});
 	const down: Vec3 = [-frame.up[0], -frame.up[1], -frame.up[2]];
+	const aerial = yield null;
 	return {
 		tables,
 		transport: recipeTransport(tables),
@@ -286,9 +317,6 @@ export function buildWorldAtmosphere(
 		skyIrradiance: fieldIrradiance(field, frame.up),
 		groundIrradiance: fieldIrradiance(field, down),
 		groundRadiance: groundRadianceRgb(tables, sources),
-		aerial: buildAerialTable(tables, sources[0]!, sources[1]!, {
-			...spec.aerial,
-			tint: options.tint,
-		}),
+		aerial: aerial!,
 	};
 }

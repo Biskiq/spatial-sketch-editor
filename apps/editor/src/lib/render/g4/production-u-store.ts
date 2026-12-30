@@ -21,6 +21,7 @@ import { prepareResponse, type PreparedResponse } from './matte-response';
 import { responseDescriptorKey, type Dir } from './response-eval';
 import { hashString128 } from './measure-stage';
 import type { SurfaceShading } from '../optics/types';
+import { lateTableOf, type LateSolve } from './resident-solve';
 import { createUReceiverStore, type UReceiverStore } from './u-receiver';
 import {
 	U_BAND_STRIDE,
@@ -118,6 +119,14 @@ export type ProductionUCollector = {
 	collect(root: CollectedRoot): void;
 	/** One sample of light gathered at a receiver, as spectral irradiance on its cell. */
 	collectGathered(deposit: GatheredDeposit): void;
+	/** Pre-reduced separable gathered moments + bands for one lit cell (from single-writer GPU gather). */
+	collectGatheredMoments(deposit: GatheredMomentsDeposit): void;
+	/** Pre-reduced separable photon moments + bands for one lit cell (from GPU-resident photons). */
+	collectTracedMoments(deposit: GatheredMomentsDeposit): void;
+	/** Take back all photons of a source, to collect them again from its first root. */
+	forgetTraced(sourceId: string): void;
+	/** One extensive deposit from the conditional planar integrator (`planar-integrator.ts`). */
+	collectPlanar(deposit: KeptDeposit): void;
 	/**
 	 * Build the store of everything collected so far; pauses between rows. The `last` build
 	 * frees the rows as it reads them, and nothing can be collected after it.
@@ -127,6 +136,8 @@ export type ProductionUCollector = {
 		readonly last?: boolean;
 		/** Samples gathered on every cell, for the sources that gather. */
 		readonly gatheredSamples?: Readonly<Record<string, number>>;
+		/** Total draws (replicates × drawsPerReplicate) per source for `collectPlanar`. */
+		readonly planarDraws?: Readonly<Record<string, number>>;
 		readonly smoother?: UFieldSmoother;
 		/**
 		 * Reconstruct the wavelength bands too. Only a view through dispersive glass reads them,
@@ -136,12 +147,40 @@ export type ProductionUCollector = {
 		/** Told the most bytes the rows and the new table will hold together; may refuse. */
 		readonly charge?: (peakBytes: number) => boolean;
 	}): Generator<void, ProductionUStoreOutcome, void>;
+	/**
+	 * Of light whose other rows are on the GPU: what was collected here of a source, at the cells of the
+	 * field. `null` when it is not of the kind that adds up there.
+	 */
+	collectedOf(input: {
+		readonly sourceId: string;
+		readonly roots: number;
+		readonly planarDraws: number;
+		readonly cellOf: (leafId: string) => number;
+	}): CollectedMoments | null;
+	/** The store of light that is on the GPU. The `last` one closes the collector. */
+	lateStore(input: {
+		readonly late: LateSolve;
+		readonly cellOf: (leafId: string) => number;
+		readonly last: boolean;
+	}): ProductionUStoreOutcome;
 };
+
+/** Moments that were collected here, as densities, for whoever has all the others. */
+export type CollectedMoments = { readonly cells: Uint32Array; readonly values: Float64Array };
 
 export type GatheredDeposit = Pick<
 	BoundIncidentDeposit,
 	'leafId' | 'sourceId' | 'payload' | 'incomingDirection'
 > & { readonly shadingNormal: Vec3 };
+
+export type GatheredMomentsDeposit = {
+	readonly leafId: string;
+	readonly sourceId: string;
+	/** `[momR, momG, momB, power]` summed over all gathered samples of this cell. */
+	readonly moments: readonly [number, number, number, number];
+	/** Optional 36-float (`U_BAND_STRIDE`) band projection summed over all gathered samples. */
+	readonly bands?: ArrayLike<number> | null;
+};
 
 const FRAME_GENERATION = 'production-frame-v1' as const;
 const ROWS_PER_PAGE = 1024;
@@ -196,6 +235,19 @@ class RowPages<T extends RowValues> {
 	clear(): void {
 		this.#pages.length = 0;
 		this.rows = 0;
+	}
+
+	/** Keep only `rows`, which are in rising order, and move them up. */
+	keep(rows: readonly number[]): void {
+		for (const [to, from] of rows.entries())
+			if (to !== from) {
+				const at = this.offset(from);
+				this.page(to).set(this.page(from).subarray(at, at + this.#stride), this.offset(to));
+			}
+		this.rows = rows.length;
+		this.#pages.length = Math.ceil(rows.length / ROWS_PER_PAGE);
+		// A row is zero until something is added to it.
+		if (this.rows % ROWS_PER_PAGE) this.page(this.rows).fill(0, this.offset(this.rows));
 	}
 
 	page(row: number): T {
@@ -368,9 +420,11 @@ export function* createProductionUCollectorSteps(
 	type RowSet = ReturnType<typeof rowSet>;
 	const traced = rowSet();
 	const gathered = rowSet();
-	const sets = [traced, gathered] as const;
+	const planar = rowSet();
+	const sets = [traced, gathered, planar] as const;
 	let closed = false;
 	let events = 0;
+	const tracedEvents = new Float64Array(sourceCount);
 
 	/** The moment row of `key`, made on first use, or −1 when memory was refused. */
 	const momentRow = ({ rowOf, moments, bands }: RowSet, key: number): number => {
@@ -458,6 +512,87 @@ export function* createProductionUCollectorSteps(
 		if (withheld) dropRows();
 	};
 
+	const addMoments = (set: RowSet, deposit: GatheredMomentsDeposit): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		if (!active || withheld) return;
+		const leaf = leafIndex.get(deposit.leafId);
+		if (leaf === undefined) return;
+		const source = sourceIndex.get(deposit.sourceId);
+		if (source === undefined) {
+			withheld = 'u-store-source-unknown';
+			dropRows();
+			return;
+		}
+		if (!(deposit.moments[3] > 0)) return;
+		const response = responses[leafResponse[leaf]!]!;
+		if (!response.separable) {
+			withheld = 'u-store-nonseparable-moments';
+			dropRows();
+			return;
+		}
+		const key = leaf * sourceCount + source;
+		const row = momentRow(set, key);
+		if (row < 0) {
+			withheld = 'u-store-capacity';
+			dropRows();
+			return;
+		}
+		events += 1;
+		if (set === traced) tracedEvents[source]! += 1;
+		const page = set.moments.page(row);
+		const at = set.moments.offset(row);
+		page[at]! += deposit.moments[0];
+		page[at + 1]! += deposit.moments[1];
+		page[at + 2]! += deposit.moments[2];
+		page[at + 3]! += deposit.moments[3];
+		if (keepSpectrum && deposit.bands) {
+			const bPage = set.bands.page(row);
+			const bAt = set.bands.offset(row);
+			for (let k = 0; k < U_BAND_STRIDE; k++) bPage[bAt + k]! += deposit.bands[k]!;
+		}
+	};
+
+	const collectGatheredMoments = (deposit: GatheredMomentsDeposit): void =>
+		addMoments(gathered, deposit);
+
+	const collectTracedMoments = (deposit: GatheredMomentsDeposit): void =>
+		addMoments(traced, deposit);
+
+	const forgetTraced = (sourceId: string): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		const source = sourceIndex.get(sourceId);
+		if (!active || withheld || source === undefined) return;
+		const { rowOf, moments, deposits, bands, lanes } = traced;
+		const indexBytes = () =>
+			Math.ceil(rowOf.size / ROWS_PER_PAGE) * ROWS_PER_PAGE * LEAF_INDEX_BYTES;
+		const pages = [moments, bands, deposits, lanes];
+		const held = () => indexBytes() + pages.reduce((sum, rows) => sum + rows.bytes, 0);
+		const before = held();
+		// Rows are numbered in the order their cells were first lit, which is the order of the map.
+		const lit = [...rowOf].filter(([key]) => key % sourceCount !== source);
+		rowOf.clear();
+		for (const [row, [key]] of lit.entries()) rowOf.set(key, row);
+		moments.keep(lit.map(([, row]) => row));
+		const single: number[] = [];
+		for (let row = 0; row < deposits.rows; row++)
+			if (deposits.page(row)[deposits.offset(row)]! % sourceCount !== source) single.push(row);
+		deposits.keep(single);
+		if (keepSpectrum) {
+			bands.keep(lit.map(([, row]) => row));
+			lanes.keep(single);
+		}
+		bytes -= before - held();
+		events -= tracedEvents[source]!;
+		tracedEvents[source] = 0;
+	};
+
+	const collectPlanar = (deposit: KeptDeposit): void => {
+		if (closed) throw new Error('The U collector is closed after its last build.');
+		if (!active || withheld) return;
+		add(planar, deposit, deposit.address.shadingNormal);
+		if (withheld) dropRows();
+	};
+
 	/** Partial light is never published, so nothing collected is worth its bytes. */
 	const dropRows = (): void => {
 		for (const set of sets)
@@ -492,6 +627,7 @@ export function* createProductionUCollectorSteps(
 		const key = leaf * sourceCount + source;
 		const response = responses[leafResponse[leaf]!]!;
 		events += 1;
+		if (set === traced) tracedEvents[source]! += 1;
 		if (response.separable) {
 			const row = momentRow(set, key);
 			if (row < 0) {
@@ -547,6 +683,7 @@ export function* createProductionUCollectorSteps(
 		totalRootsBySource,
 		last = false,
 		gatheredSamples = {},
+		planarDraws = {},
 		smoother,
 		smoothBands = true,
 		charge,
@@ -569,13 +706,18 @@ export function* createProductionUCollectorSteps(
 		if (!roots.every((count) => Number.isInteger(count) && count > 1))
 			return withheldOutcome('u-store-source-roots-unavailable', leaves.length, events);
 		const samples = input.sourceIds.map((id) => gatheredSamples[id] ?? 0);
+		const pDraws = input.sourceIds.map((id) => planarDraws[id] ?? 0);
 		/** Turns the sum of a row into the mean light of its cell. */
 		const scaleOf = (set: RowSet, key: number): number =>
 			set === traced
 				? 1 / (areas[Math.floor(key / sourceCount)]! * roots[key % sourceCount]!)
-				: 1 / samples[key % sourceCount]!;
+				: set === planar
+					? 1 / (areas[Math.floor(key / sourceCount)]! * pDraws[key % sourceCount]!)
+					: 1 / samples[key % sourceCount]!;
 		if ([...gathered.rowOf.keys()].some((key) => !(samples[key % sourceCount]! > 0)))
 			return withheldOutcome('u-store-gathered-samples-unavailable', leaves.length, events);
+		if ([...planar.rowOf.keys()].some((key) => !(pDraws[key % sourceCount]! > 0)))
+			return withheldOutcome('u-store-planar-draws-unavailable', leaves.length, events);
 		yield;
 
 		// Raw rows by source, with the cell each belongs to in the reconstruction's order.
@@ -832,8 +974,87 @@ export function* createProductionUCollectorSteps(
 		}
 	}
 
+	const collectedOf: ProductionUCollector['collectedOf'] = ({
+		sourceId,
+		roots,
+		planarDraws,
+		cellOf,
+	}) => {
+		const source = sourceIndex.get(sourceId);
+		if (withheld || source === undefined || sets.some((set) => set.deposits.rows > 0)) return null;
+		const stride = U_MOMENT_STRIDE + U_BAND_STRIDE;
+		const rows = new Map<number, Float64Array>();
+		for (const [set, count] of [
+			[traced, roots],
+			[planar, planarDraws],
+		] as const)
+			for (const [key, row] of set.rowOf) {
+				if (key % sourceCount !== source) continue;
+				const leaf = Math.floor(key / sourceCount);
+				const cell = cellOf(leafIds[leaf]!);
+				if (cell < 0 || !(count > 0)) return null;
+				const scale = 1 / (areas[leaf]! * count);
+				const into = rows.get(cell) ?? new Float64Array(stride);
+				rows.set(cell, into);
+				const [page, at] = [set.moments.page(row), set.moments.offset(row)];
+				for (let k = 0; k < U_MOMENT_STRIDE; k++) into[k]! += page[at + k]! * scale;
+				if (!keepSpectrum) continue;
+				const [bands, from] = [set.bands.page(row), set.bands.offset(row)];
+				for (let k = 0; k < U_BAND_STRIDE; k++)
+					into[U_MOMENT_STRIDE + k]! += bands[from + k]! * scale;
+			}
+		const values = new Float64Array(rows.size * stride);
+		for (const [i, own] of [...rows.values()].entries()) values.set(own, i * stride);
+		return { cells: Uint32Array.from(rows.keys()), values };
+	};
+
+	const lateStore: ProductionUCollector['lateStore'] = ({ late, cellOf, last }) => {
+		if (withheld) return withheldOutcome(withheld, leaves.length, events);
+		if (last) {
+			closed = true;
+			dropRows();
+		}
+		const store = createUReceiverStore({
+			contract: 'g4-u-receiver-store/v1',
+			identity,
+			entries: [],
+			table: lateTableOf({
+				late,
+				plain: {
+					responses: Object.freeze(responses.map((response) => response.descriptor)),
+					sourceIds: Object.freeze([...input.sourceIds]),
+					gains: Object.freeze(input.sourceIds.map(() => 1)),
+					leafIds,
+					leafResponse,
+					depositKeys: new Uint32Array(),
+					depositStarts: new Uint32Array(1),
+					deposits: new Float64Array(),
+					events,
+				},
+				cellOfLeaf: Int32Array.from(leafIds, cellOf),
+				spectrum: keepSpectrum
+					? {
+							laneCount: SPECTRAL_BUNDLE_LANES,
+							laneNodes: new Uint16Array(),
+							laneSizes: new Uint8Array(),
+							laneWeights: new Float32Array(),
+						}
+					: null,
+			}),
+		});
+		return {
+			store,
+			withheldReason: null,
+			entries: leaves.length,
+			events,
+			bytes: productionUStoreAccountedBytes(store),
+		};
+	};
+
 	return {
 		active,
+		collectedOf,
+		lateStore,
 		responseOf(cellId) {
 			const leaf = leafIndex.get(cellId);
 			return leaf !== undefined && responses[leafResponse[leaf]!]!.separable
@@ -851,6 +1072,10 @@ export function* createProductionUCollectorSteps(
 		},
 		collect,
 		collectGathered,
+		collectGatheredMoments,
+		collectTracedMoments,
+		forgetTraced,
+		collectPlanar,
 		buildSteps,
 	};
 }

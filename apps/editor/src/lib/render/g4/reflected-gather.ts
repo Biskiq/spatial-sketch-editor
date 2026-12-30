@@ -30,6 +30,7 @@ import {
 	sampleDistant,
 	sourceVisibility,
 	type DistantSource,
+	type GatherStream,
 	type GatherDeposit,
 	type GatheredSource,
 	type GatherPoint,
@@ -85,12 +86,36 @@ type LitPoint = {
 	readonly shading: SurfaceShading;
 	/** The way the photon travels. */
 	readonly direction: Vec3;
+	/** Occurrence path of the sheet this photon crossed. */
+	readonly sheetPath: string;
 	readonly light: SpectralLanes;
 	readonly mean: number;
 	/** Photons per unit area of the surface it lands on. */
 	readonly density: number;
 };
 export type LitPoints = { readonly points: readonly LitPoint[]; readonly traced: number };
+
+/** Words of a stream, and numbers of a way: the sheet, out into the room, how far, to the source. */
+const [MARK, WAY] = [4, 11];
+/**
+ * How each photon went. One whose rays kept clear of all that changed, and whose draws began alike,
+ * would land in the same place with the same light to the last digit.
+ */
+export type LitTrail = {
+	/** Where the draws stood before each photon, and after the last. */
+	readonly marks: Int32Array;
+	readonly ways: Float32Array;
+	/** Of each photon its point, or -1. */
+	readonly pointOf: Int32Array;
+};
+/** Bytes of the trail of `count` photons. */
+export const litTrailBytes = (count: number): number =>
+	4 * (MARK * (count + 1) + (WAY + 1) * count);
+export type LitBefore = LitPoints & {
+	readonly trail: LitTrail;
+	/** Whether nothing changed near this ray, which goes `far` along `direction`. */
+	readonly clear: (ways: Float32Array, origin: number, direction: number, far: number) => boolean;
+};
 
 /** Photons traced between two pauses, about 2 ms. */
 const TRACE_STEP = 64;
@@ -127,13 +152,40 @@ export function* litPointsSteps(
 	sheets: GatherSheets,
 	source: DistantSource,
 	count: number,
-	random: () => number,
+	random: GatherStream,
 	work: GatherWork,
-): Generator<void, LitPoints, void> {
+	before: LitBefore | null = null,
+	/** Whether to say how each photon went. */
+	trailed = true,
+): Generator<void, LitPoints & { readonly trail: LitTrail | null; readonly kept: number }, void> {
 	const points: LitPoint[] = [];
+	const marks = new Int32Array(trailed ? MARK * (count + 1) : 0);
+	const ways = new Float32Array(trailed ? WAY * count : 0);
+	const pointOf = new Int32Array(trailed ? count : 0).fill(-1);
+	let kept = 0;
+	const known = before?.traced === count ? before : null;
+	const isKnown = (i: number): boolean => {
+		if (!known?.trail || !random.isAt(known.trail.marks, MARK * i)) return false;
+		const own = known.trail.ways;
+		const at = WAY * i;
+		return (
+			(own[at + 6] === 0 || known.clear(own, at, at + 3, own[at + 6]!)) &&
+			(own[at + 10] === 0 || known.clear(own, at, at + 7, Number.POSITIVE_INFINITY))
+		);
+	};
 	const total = sheets.groups.reduce((sum, group) => sum + areaOf(group), 0);
 	for (let i = 0; i < count; i++) {
 		if (i % TRACE_STEP === 0) yield;
+		if (trailed) random.mark(marks, MARK * i);
+		if (isKnown(i)) {
+			const { trail } = known!;
+			const own = trail.pointOf[i]!;
+			if (trailed) ways.set(trail.ways.subarray(WAY * i, WAY * (i + 1)), WAY * i);
+			if (own >= 0) pointOf[i] = points.push(known!.points[own]!) - 1;
+			random.goTo(trail.marks, MARK * (i + 1));
+			kept++;
+			continue;
+		}
 		const hero = random();
 		let target = ((i + random()) / count) * total;
 		let group = sheets.groups[0]!;
@@ -166,6 +218,12 @@ export function* litPointsSteps(
 			ignoreRefusedDielectrics: true,
 			ray: { origin: at, direction, mip: 0, blockBackfaces: true, from },
 		});
+		const way = WAY * i;
+		if (trailed) {
+			ways.set(at, way);
+			ways.set(direction, way + 3);
+		}
+		ways[way + 6] = landed.status === 'hit' ? landed.hit.distance : Number.POSITIVE_INFINITY;
 		work.queries += 1;
 		work.triangles += landed.work.triangles;
 		if (landed.status === 'uncertain') work.unresolved += 1;
@@ -178,6 +236,8 @@ export function* litPointsSteps(
 		if (!(cos > 1e-9)) continue;
 		const air = airTransmission(ctx, at, direction, hit.distance);
 		if (!(air > 0)) continue;
+		if (trailed) ways.set(s.direction, way + 7);
+		ways[way + 10] = 1;
 		const through = sourceVisibility(ctx, from, s.direction, random, work);
 		if (!through) continue;
 		const cloud = source.cloud && ctx.weather ? cloudShadow(ctx.weather.layer, at, s.direction) : 1;
@@ -189,6 +249,7 @@ export function* litPointsSteps(
 		light.scale([k, k, k]);
 		if (!(light.mean > 0)) continue;
 		// The photon could have left any sheet of its group; the chance of that one is its area.
+		pointOf[i] = points.length;
 		points.push({
 			hit: {
 				position: hit.position,
@@ -199,12 +260,15 @@ export function* litPointsSteps(
 			},
 			shading,
 			direction,
+			sheetPath: sheet.path,
 			light,
 			mean: light.mean,
 			density: cos / (exit * total),
 		});
 	}
-	return { points, traced: count };
+	if (!trailed) return { points, traced: count, trail: null, kept };
+	random.mark(marks, MARK * count);
+	return { points, traced: count, trail: { marks, ways, pointOf }, kept };
 }
 
 /** Photons weighed for each one that is joined to the cell. */
@@ -276,7 +340,7 @@ export function gatherReflected(
 				const k = ((sum / (CANDIDATES * weight)) * lit.points.length * air) / lit.traced;
 				const light = p.light.clone();
 				light.scale([value[0] * k, value[1] * k, value[2] * k]);
-				if (light.mean > 0) deposit(light, to);
+				if (light.mean > 0) deposit(light, to, p.sheetPath);
 			}
 		}
 	}
@@ -314,7 +378,7 @@ export function gatherReflected(
 		() => new SpectralLanes(SPECTRAL_BUNDLE_LANES, hero),
 		random,
 		work,
-		(light) => deposit(light, to),
+		(light, _dir, sheetPath) => deposit(light, to, sheetPath),
 		(towardsSheet, exit) => {
 			const f = reflection(hit, shading, neg(towardsSheet), out);
 			if (!f) return null;

@@ -42,6 +42,7 @@ import {
 	type ReceiverMesh,
 } from './receiver-coverage';
 import type { BandwidthPlan } from './receiver-bandwidth';
+import type { ResidentPhotonSourceResult } from './solve-help';
 import type { SourceUnits, QualifiedUnitConversion } from './units';
 import type { SpectralDualMapper } from './measure-types';
 
@@ -237,6 +238,13 @@ export type ScalingCheckOptions = {
 	readonly absoluteTolerance?: number;
 	/** Light the receivers gathered on a cell of `field`; the raw field holds only photons. */
 	readonly gatheredDensity?: (sourceId: string, row: number, channel: number) => number;
+	/** Optional GPU-resident per-source photon results (verified directly without placeholder raw cells). */
+	readonly resident?: ReadonlyMap<
+		string,
+		Pick<ResidentPhotonSourceResult, 'meanExtensive' | 'totalRoots' | 'replicateSums'>
+	>;
+	/** Covered area per leaf cell (required when `resident` is supplied). */
+	readonly leafAreasM2?: ReadonlyMap<string, number>;
 };
 
 /**
@@ -270,40 +278,55 @@ export function* verifyReconstructedFieldScalingSteps(
 		issues.push(`dimension-mismatch:${rawField.dimension}:${dimension}`);
 	for (const sourceId of Object.keys(field.sources).sort(compareCodeUnits)) {
 		const source = field.sources[sourceId];
+		const resEntry = options.resident?.get(sourceId);
 		const rawSource = rawField.sources[sourceId];
-		if (!rawSource) {
+		if (!resEntry && !rawSource) {
 			issues.push(`unknown-raw-source:${sourceId}`);
 			continue;
 		}
-		if (source.roots !== rawSource.roots) issues.push(`roots-mismatch:${sourceId}`);
+		const expectedRoots = resEntry ? resEntry.totalRoots : rawSource!.roots;
+		if (source.roots !== expectedRoots) issues.push(`roots-mismatch:${sourceId}`);
 		const rawMean = zeroVector(dimension);
 		const rawCumulative = zeroVector(dimension);
 		const reconstructedMean = zeroVector(dimension);
 		const valueAt = sourceValueReader(field, sourceId);
-		for (let row = 0; row < field.cellIds.length; row++) {
+		const repCount = resEntry ? resEntry.replicateSums.roots.length : 0;
+		const cellCount = field.cellIds.length;
+		const stride = cellCount * dimension;
+		for (let row = 0; row < cellCount; row++) {
 			const cellId = field.cellIds[row]!;
-			const rawCell = rawField.cells[cellId];
-			if (!rawCell) {
+			const rawCell = resEntry ? null : rawField.cells[cellId];
+			const area = resEntry
+				? (options.leafAreasM2?.get(cellId) ?? rawField.cells[cellId]?.coveredAreaM2)
+				: rawCell?.coveredAreaM2;
+			if (area === undefined || (!resEntry && !rawCell)) {
 				issues.push(`missing-cell:${cellId}`);
 				continue;
 			}
 			checkedCells += 1;
 			if (checkedCells % SCALING_STEP_CELLS === 0) yield;
-			const rawEntry = rawCell.perSource[sourceId];
-			if (!rawEntry || valueAt(row, 0) === undefined) {
+			const rawEntry = resEntry ? null : rawCell!.perSource[sourceId];
+			if ((!resEntry && !rawEntry) || valueAt(row, 0) === undefined) {
 				issues.push(`missing-cell-source:${cellId}:${sourceId}`);
 				continue;
 			}
 			for (let channel = 0; channel < dimension; channel++) {
 				checkedChannels += 1;
-				const gathered =
-					rawCell.coveredAreaM2 * (options.gatheredDensity?.(sourceId, row, channel) ?? 0);
-				rawMean[channel] =
-					rawMean[channel]! + rawCell.coveredAreaM2 * rawEntry.densityBase[channel]! + gathered;
-				rawCumulative[channel] =
-					rawCumulative[channel]! + rawEntry.fluxBase[channel]! + rawSource.roots * gathered;
-				reconstructedMean[channel] =
-					reconstructedMean[channel]! + rawCell.coveredAreaM2 * valueAt(row, channel)!;
+				const gathered = area * (options.gatheredDensity?.(sourceId, row, channel) ?? 0);
+				if (resEntry) {
+					const meanExt = resEntry.meanExtensive[row * dimension + channel] ?? 0;
+					let cumExt = 0;
+					for (let r = 0; r < repCount; r++) {
+						cumExt += resEntry.replicateSums.sums[r * stride + row * dimension + channel] ?? 0;
+					}
+					rawMean[channel] = rawMean[channel]! + meanExt + gathered;
+					rawCumulative[channel] = rawCumulative[channel]! + cumExt + expectedRoots * gathered;
+				} else {
+					rawMean[channel] = rawMean[channel]! + area * rawEntry!.densityBase[channel]! + gathered;
+					rawCumulative[channel] =
+						rawCumulative[channel]! + rawEntry!.fluxBase[channel]! + expectedRoots * gathered;
+				}
+				reconstructedMean[channel] = reconstructedMean[channel]! + area * valueAt(row, channel)!;
 			}
 		}
 		for (let channel = 0; channel < dimension; channel++) {
@@ -317,7 +340,7 @@ export function* verifyReconstructedFieldScalingSteps(
 			);
 			if (Math.abs(declaredBase - rawMean[channel]!) > tolBase)
 				issues.push(`total-flux-base-mismatch:${sourceId}:${channel}`);
-			const expectedCumulative = rawSource.roots * rawMean[channel]!;
+			const expectedCumulative = expectedRoots * rawMean[channel]!;
 			const errCumulative = relativeError(rawCumulative[channel]!, expectedCumulative);
 			maxRelativeError = Math.max(maxRelativeError, errCumulative);
 			const tolCumulative = Math.max(

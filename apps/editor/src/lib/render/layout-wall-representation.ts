@@ -24,7 +24,7 @@ import type { SurfaceReflection } from './reflection-bindings';
  * What it deliberately does not own: Room floors and ceilings
  * (`layout-room-representation.ts`), door portals and Scene entities.
  */
-import { setOpticalPresentationHidden } from './render-layers';
+import { setOpticalPresentationHidden, SHADE_RENDER_LAYER } from './render-layers';
 import { BoxGeometry, Group, Mesh, type Material, type Object3D } from 'three';
 import { legJoinsByWall } from '@portfolio/layout-core/wall';
 import {
@@ -90,6 +90,15 @@ export type WallRepresentationStats = {
 export type WallRepresentation = {
 	/** The subtree to mount; it is never replaced, only reconciled. */
 	readonly object3d: Group;
+	/**
+	 * The sides of the same Walls that face the light, a little within them, for the shadow maps of the Sun and the Moon alone
+	 * (`SHADE_RENDER_LAYER`). Shadow maps hold the sides of a Wall that face away from the
+	 * light; those meet in the inner corners of a Room, where a softened shadow leaks.
+	 * Mounted next to `object3d`, and never part of a capture.
+	 */
+	readonly shades: Group;
+	/** Whether the shades cast, as the lids of Rooms do. Returns whether that changed. */
+	setShaded(shaded: boolean): boolean;
 	update(geometry: CompiledLayoutGeometry): WallRepresentationStats;
 	/** Re-resolve every Wall surface after the producer's selection changed. */
 	refreshReflection(): boolean;
@@ -132,6 +141,7 @@ export type WallRepresentation = {
 const MAGENTA = 0xff2fd4;
 /** The explicit failure surface the shell has always drawn: a magenta wireframe box. */
 const FAILURE_SURFACE: BasicMaterialDescriptor = { kind: 'basic', color: MAGENTA, wireframe: true };
+const SHADE: BasicMaterialDescriptor = { kind: 'basic', color: 0, shade: 0.05 };
 
 /**
  * Attach `object` to `parent` at `index`.
@@ -226,6 +236,11 @@ export function createWallRepresentation(
 ): WallRepresentation {
 	const object3d = new Group();
 	object3d.name = 'VisitorLayoutWalls';
+	const shades = new Group();
+	shades.name = 'VisitorLayoutWallShades';
+	shades.visible = false;
+	const shadeOf = new Map<string, Mesh>();
+	const shadeLease = store.acquire(SHADE);
 	const retained = new Map<string, RetainedWall>();
 	// Every distinct material the representation has created: one per tint, which
 	// is what makes "materials created per edit = 0" a fact rather than a hope.
@@ -289,6 +304,27 @@ export function createWallRepresentation(
 
 	function factoryFor(wallId: string): WallMaterialFactory {
 		return cutaway.has(wallId) ? twinFactory().factory : factory.factory;
+	}
+
+	/** Brings the shade of one Wall in line with what is drawn of it. */
+	function shadeWall(wallId: string): void {
+		const entry = retained.get(wallId);
+		let shade = shadeOf.get(wallId);
+		if (!entry?.rematerialize) {
+			shade?.removeFromParent();
+			shadeOf.delete(wallId);
+			return;
+		}
+		if (shade === undefined) {
+			shade = new Mesh((entry.object as Mesh).geometry, shadeLease.material);
+			shade.name = `VisitorShade:${wallId}`;
+			shade.castShadow = true;
+			shade.layers.set(SHADE_RENDER_LAYER);
+			shadeOf.set(wallId, shade);
+			shades.add(shade);
+		}
+		shade.geometry = (entry.object as Mesh).geometry;
+		shade.visible = !hidden.has(wallId);
 	}
 
 	function buildWall(
@@ -395,6 +431,7 @@ export function createWallRepresentation(
 					release: next.release,
 					rematerialize: next.rematerialize,
 				});
+				shadeWall(patch.wall.wallId);
 				built += 1;
 			}
 			if (reflectionChanged) refreshMaterials();
@@ -447,6 +484,7 @@ export function createWallRepresentation(
 				object3d.add(next.object);
 			}
 			retained.set(wall.wallId, entry);
+			shadeWall(wall.wallId);
 			built += 1;
 		}
 
@@ -457,6 +495,7 @@ export function createWallRepresentation(
 			entry.object.removeFromParent();
 			entry.release();
 			retained.delete(wallId);
+			shadeWall(wallId);
 			released += 1;
 		}
 
@@ -472,6 +511,7 @@ export function createWallRepresentation(
 
 	return {
 		object3d,
+		shades,
 
 		update(geometry) {
 			return update(geometry);
@@ -574,7 +614,15 @@ export function createWallRepresentation(
 				countWork('representation:visibility-write');
 				const entry = retained.get(wallId);
 				if (entry !== undefined) setOpticalPresentationHidden(entry.object, isHidden);
+				const shade = shadeOf.get(wallId);
+				if (shade !== undefined) shade.visible = !isHidden;
 			});
+		},
+
+		setShaded(shaded) {
+			if (shades.visible === shaded) return false;
+			shades.visible = shaded;
+			return true;
 		},
 
 		dispose() {
@@ -588,6 +636,9 @@ export function createWallRepresentation(
 				entry.release();
 			}
 			retained.clear();
+			shades.clear();
+			shadeOf.clear();
+			shadeLease.release();
 			factory.dispose();
 			cutawayFactory?.dispose();
 			cutawayFactory = null;

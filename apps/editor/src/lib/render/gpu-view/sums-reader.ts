@@ -16,15 +16,18 @@ const BANDED_LABELS = [
 	'single-dual-projection',
 ];
 
-export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
-	/** Surface names as `transport/vertex.ts` and `g4/eye-transport.ts` give them. */
+/** Surface names as `transport/vertex.ts` and `g4/eye-transport.ts` give them. */
+export function surfaceNames(entries: readonly PackedEntry[]) {
 	const named = (lobes: readonly [string, string]) =>
 		entries.flatMap(({ path, material }) =>
 			lobes.map((lobe) => `${path}|${material.drawableId ?? material.id}|${lobe}`),
 		);
-	const plain = named(['diffuse', 'specular']);
+	return { plain: named(['diffuse', 'specular']), caustic: named(['D', 'S']) };
+}
+
+export function sumsReader(entries: readonly PackedEntry[], caustic: boolean) {
+	const { plain, caustic: causticNames } = surfaceNames(entries);
 	const ordinaryNames = [...plain, ...plain.map((name) => `1#${name}`)];
-	const causticNames = named(['D', 'S']);
 
 	/** `only`: pixels that only the caustic light brings in. */
 	return (pixels: Uint32Array, sums: Float32Array, samples: number, only: ReadonlySet<number>) => {

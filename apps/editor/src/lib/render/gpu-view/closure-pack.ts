@@ -21,6 +21,16 @@ export type PackedClosure = {
 };
 
 export function packClosure(scene: PackedScene, state: ClosureState): PackedClosure {
+	return {
+		references: packPatchReferences(scene, state.occurrences),
+		light: packPatchLight(state),
+	};
+}
+
+export function packPatchReferences(
+	scene: PackedScene,
+	occurrences: ClosureState['occurrences'],
+): Uint32Array {
 	let count = 0;
 	for (const entry of scene.entries) count += entry.occurrence.exact ? EXACT_PARTS : entry.count;
 	const pairs = new Uint32Array(Math.ceil(count / 2) * 4).fill(NONE);
@@ -60,7 +70,7 @@ export function packClosure(scene: PackedScene, state: ClosureState): PackedClos
 
 	let first = 0;
 	for (const entry of scene.entries) {
-		const occurrence = state.occurrences.get(entry.path);
+		const occurrence = occurrences.get(entry.path);
 		const { exact } = entry.occurrence;
 		const parts = exact ? EXACT_PARTS : entry.count;
 		if (occurrence) {
@@ -91,7 +101,7 @@ export function packClosure(scene: PackedScene, state: ClosureState): PackedClos
 	const references = new Uint32Array(pairs.length + records.length);
 	references.set(pairs);
 	references.set(records, pairs.length);
-	return { references, light: packPatchLight(state) };
+	return references;
 }
 
 /** The part of a packed closure that a change of the light alone replaces. */

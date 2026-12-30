@@ -1,9 +1,11 @@
 import { AIM_LISTS_WGSL, AIM_WGSL } from './aim';
 import { BINDINGS_WGSL } from './bindings';
 import { CAUSTIC_WGSL } from './caustic';
+import { FOG_WGSL } from './fog';
 import { INTERSECT_WGSL } from './intersect';
 import { MATERIALS_WGSL } from './materials';
 import { ORDINARY_WGSL } from './ordinary';
+import { PATCH_AT_WGSL } from './patch-at';
 import { PATCHES_WGSL } from './patches';
 import { PROBES_WGSL } from './probes';
 import { RANDOM_WGSL } from './random';
@@ -21,6 +23,8 @@ const COMMON = [
 	SPECTRUM_WGSL,
 	SCATTER_WGSL,
 	WORLD_WGSL,
+	FOG_WGSL,
+	PATCH_AT_WGSL,
 	AIM_WGSL,
 ];
 

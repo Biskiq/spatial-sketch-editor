@@ -11,7 +11,7 @@ import type { ForwardTransportContext } from '../g4/forward-transport';
 import type { OrderedRootRange } from '../g4/measure-types';
 import { ROOT, ROOT_WORDS } from '../g4/photon-records';
 import { ValueHasher } from '../g4/value-hasher';
-import { worldObjects, type WorldObjects } from '../g4/world-objects';
+import { nearOf, reachOf, worldObjects, type WorldObjects } from '../g4/world-objects';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { OpticalScene } from '../optics/scene';
 import { packLaunch, type NoteGrid } from './photon-pack';
@@ -32,20 +32,20 @@ const CACHE = 'kept-paths';
 const PATHS_COST_MS = 4000;
 /** Room is asked for in pieces of this size. */
 const CHUNK_BYTES = 8 * 2 ** 20;
-/** Metres around a box that count as its own. */
-const NEAR_M = 1e-3;
 
 const ALL: Note = [0xffffffff, 0xffffffff];
 const nameOf = ({ sourceId, replicateId, firstOrdinal, count }: OrderedRootRange) =>
 	JSON.stringify([sourceId, replicateId, firstOrdinal, count]);
 
 /** The cells of the grid that a box reaches. */
-export function noteOfBox({ from, scale, cells }: NoteGrid, min: Vec3, max: Vec3): Note {
+export function noteOfBox(grid: NoteGrid, min: Vec3, max: Vec3): Note {
+	const { from, scale, cells } = grid;
+	const near = nearOf(reachOf(grid, min, max));
 	const note: [number, number] = [0, 0];
 	const cell = (c: number, at: number) =>
 		Math.min(cells[c]! - 1, Math.max(0, Math.floor((at - from[c]!) * scale[c]!)));
-	const lo = min.map((v, c) => cell(c, v - NEAR_M));
-	const hi = max.map((v, c) => cell(c, v + NEAR_M));
+	const lo = min.map((v, c) => cell(c, v - near));
+	const hi = max.map((v, c) => cell(c, v + near));
 	for (let z = lo[2]!; z <= hi[2]!; z++)
 		for (let y = lo[1]!; y <= hi[1]!; y++)
 			for (let x = lo[0]!; x <= hi[0]!; x++) {
@@ -83,6 +83,7 @@ function keyOf(ctx: ForwardTransportContext, grid: NoteGrid): string {
 			ctx.launchGuide!.boxes.map(({ occurrencePath }) => occurrencePath),
 			[...(ctx.casterOccurrencePaths ?? [])].sort(),
 			[...(ctx.gatheredSheets ?? [])].sort(),
+			[...(ctx.ownedPlanarWords ?? [])].map((w) => `${w.sheetPath ?? ''}\0${w.solidPath}`).sort(),
 			ctx.spectral,
 			grid,
 		]),

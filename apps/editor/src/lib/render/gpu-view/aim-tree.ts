@@ -10,7 +10,7 @@ import type { PatchGeometry } from '../diffuse/patches';
 import { drainSteps } from '../optics/cooperative';
 import type { FlatSheet } from '../optics/flat-sheet';
 import type { GuideTargets } from '../transport/broad-guide';
-import { ENTRY_WORDS, type PackedScene } from './scene-pack';
+import { NONE, type PackedScene } from './scene-pack';
 
 /** Groups of four floats of one node. */
 export const NODE_ROWS = 5;
@@ -227,7 +227,10 @@ export function packAimTargets(
 	panes: readonly FlatSheet[],
 ) {
 	const triangles = patches.reduce((sum, patch) => sum + patch.cdf.length, 0);
-	const buffer = new ArrayBuffer((2 * patches.length + 3 * triangles + 4 * panes.length) * 16);
+	const buffer = new ArrayBuffer(
+		(2 * patches.length + 3 * triangles + 4 * panes.length) * 16 +
+			16 * Math.ceil(scene.entries.length / 4),
+	);
 	const words = new Uint32Array(buffer);
 	const floats = new Float32Array(buffer);
 	let at = patches.length * 8;
@@ -243,11 +246,13 @@ export function packAimTargets(
 		});
 	});
 	const panesAt = at / 4;
+	// Behind the panes stands which of them each entry of the geometry is.
+	const paneOf = words.subarray(at + 16 * panes.length).fill(NONE);
 	panes.forEach(({ path, centre, normal, u, v }, i) => {
 		floats.set([...centre, 0, ...normal, 0, ...u, 0, ...v, 0], at);
 		at += 16;
 		scene.entries.forEach((entry, e) => {
-			if (entry.path === path) scene.geometry[scene.at.entries * 4 + ENTRY_WORDS * e + 32] = i + 1;
+			if (entry.path === path) paneOf[e] = i + 1;
 		});
 	});
 	return { words, panesAt };

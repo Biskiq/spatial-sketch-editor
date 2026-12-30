@@ -221,6 +221,39 @@ and independent affected audit streams. Report prior results and all changes.
   screens, never proof that unseen contributions vanish. No clipping or post-hoc
   removal of failed runs.
 
+## Goal support in one solve
+
+A solve tells a goal `met` when its largest standard error is within target and every
+source that lights it is supported. A source supports a goal when every replicate counted
+at least one root on every cell of it that the source lit. A cell lit in some replicates
+and not in others, or light that the pilots saw and no root reached, leaves the goal
+`unsupported` (`unproven`). Over target stays `missed`. No target moves.
+
+This detects collapse only. It is not a certificate of convergence, and it does not
+replace the sparse screens above, which keep the 32-root flag for required strata and for
+cause diagnostics.
+
+**Empirical validity (CP3, 2026-12-30, one Apple M2).** Eight salts on the Gallery and
+Hall with the Recovery CP3 estimator (about 5.7M and 6.6M roots per solve), judged against
+the pooled 63-df standard error. Share of goals told `met` among the pooled failures:
+
+| Subset | Gallery | Hall |
+| --- | ---: | ---: |
+| Severe (`SE_pool > 2T`) or collapsed | 0.44% of 19,533 | 0.23% of 69,808 |
+| Collapsed (no light seen) | 0% of 317 | 0.85% of 1,770 |
+| Severe with light, some support under 32 roots | 0.44% of 19,137 | 0.21% of 68,024 |
+| Boundary `1 < SE_pool/T <= 1.5` (reported, no gate) | 1.67% of 13,808 | 0.98% of 28,720 |
+
+Per solve, Gallery told 613–944 `met`, 4,403–4,716 `missed`, 132,706–133,339
+`unsupported` and 57–66 `limited` of 138,432; Hall told 2,359–2,907, 12,226–12,771,
+259,862–260,743 and 87–99 of 275,421.
+
+**Limitations.** Under 1% of goals can be told `met`: at receiver resolution some source
+lights most cells with so few roots that a replicate misses them, so `unsupported` mostly
+means "not shown", not "wrong". The rates hold for these Worlds, budgets and estimator;
+requalify when any of them changes. What support a single solve would need to certify a
+goal is open and belongs to the next architecture synthesis.
+
 ## Discriminating evidence and limits
 
 Run `node docs/qa/g4-stage-6b/ws6-correct/statistics.mjs` with Node 26. The

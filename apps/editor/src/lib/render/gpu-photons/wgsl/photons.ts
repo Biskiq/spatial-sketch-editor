@@ -4,6 +4,7 @@
  * A path that these kernels cannot settle says so and is traced again by the CPU, all of it. What
  * it left behind until then does not count.
  */
+import { FOLDED, PLACE } from '../../gpu-view/folding';
 import { HASH_WGSL } from '../../gpu-view/wgsl/random';
 import { INTERSECT_WGSL } from '../../gpu-view/wgsl/intersect';
 import { MATERIALS_WGSL } from '../../gpu-view/wgsl/materials';
@@ -15,7 +16,10 @@ import {
 	ROOT_BITS,
 	ROOT_STATE,
 	ROOT_WORDS,
+	ROULETTE_POWER,
 } from '../../g4/photon-records';
+import { airWgsl } from '../../gpu-view/wgsl/air';
+import { profileWgsl } from '../../gpu-view/wgsl/profile';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE, TABLES_WGSL } from './lanes';
 import { SHEET_WGSL } from './sheet';
@@ -31,9 +35,26 @@ export const SURFACE_LABELS = 24;
 /** What a source says of an occurrence. */
 export const OCCURRENCE = { caster: 1, gathered: 2 } as const;
 /** Bits of a source's second word. */
-export const SOURCE_FLAG = { shadow: 1, gathers: 2, reflects: 4 } as const;
+export const SOURCE_FLAG = { shadow: 1, gathers: 2, reflects: 4, cloud: 8 } as const;
 /** Bounces from which a path may be ended early, as `makeTransport` has it. */
 export const ROULETTE_START = 4;
+
+/** What fog leaves of a path on its way through the open. */
+export const FOGGED_WGSL = /* wgsl */ `
+fn crossFog(o: vec3f, d: vec3f, far: f32) {
+	let left = throughFog(o, d, far);
+	if (left >= 1.) { return; }
+	let before = power();
+	scaleBy(vec3f(left));
+	absorbed += max(0., before - power());
+}
+/** What the clouds take from the light of a body, where it first lands. */
+fn crossCloud(at_: vec3f, toward: vec3f) {
+	let before = power();
+	scaleBy(vec3f(throughCloud(at_, toward)));
+	absorbed += max(0., before - power());
+}
+`;
 
 export const BINDINGS_WGSL = /* wgsl */ `
 struct Uniforms {
@@ -53,6 +74,7 @@ const G_OFF = 0u; const G_CLEAR = 1u; const G_GATHERED = 2u; const G_REFLECTED =
 struct Place {
 	from_: Start, direction: vec3f, top: u32, last: u32, launched: bool, seenSpecular: bool,
 	step: u32, lane: u32, depth: u32, share: f32,
+	pwStage: u32, pwSheet: u32, pwSolid: u32,
 }
 var<private> at: Place;
 var<private> parted: Place;
@@ -68,6 +90,8 @@ var<private> partedInside: array<vec2u, 8>;
 
 var<private> gathering: u32;
 var<private> occurrences: u32;
+var<private> ownedWordCount: u32;
+var<private> ownedWordsRow: u32;
 var<private> sourceFlags: u32;
 var<private> branch: bool;
 var<private> fold: bool;
@@ -102,6 +126,23 @@ fn spareDraw() -> f32 {
 
 fn occurrenceOf(entry: u32) -> u32 { return entryInfo(entry).z; }
 fn occurrenceFlags(o: u32) -> u32 { return bitcast<vec4u>(launch[occurrences + (o >> 2u)])[o & 3u]; }
+fn hasOwnedSheet(sheetOcc: u32) -> bool {
+	for (var i = 0u; i < ownedWordCount; i++) {
+		let pairWord = i * 2u;
+		let s = bitcast<vec4u>(launch[ownedWordsRow + (pairWord >> 2u)])[pairWord & 3u];
+		if (s == sheetOcc) { return true; }
+	}
+	return false;
+}
+fn hasOwnedPair(sheetOcc: u32, solidOcc: u32) -> bool {
+	for (var i = 0u; i < ownedWordCount; i++) {
+		let pairWord = i * 2u;
+		let row = bitcast<vec4u>(launch[ownedWordsRow + (pairWord >> 2u)]);
+		let off = pairWord & 3u;
+		if (row[off] == sheetOcc && row[off + 1u] == solidOcc) { return true; }
+	}
+	return false;
+}
 fn insideAt(o: u32) -> i32 {
 	for (var i = i32(at.top) - 1; i >= 0; i--) { if (inside[i].x == o) { return i; } }
 	return -1;
@@ -167,7 +208,9 @@ fn mark(o: vec3f, d: vec3f, t: f32) {
 	}
 }
 
-fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
+/** How far off the nearest area light is, or less than nothing. */
+fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> f32 {
+	var nearest = -1.;
 	for (var i = 0u; i < u.rectCount; i++) {
 		let row = u.rects + 3u * i;
 		let a = launch[row + 1u].xyz;
@@ -178,16 +221,18 @@ fn meetEmitter(o: vec3f, d: vec3f, most: f32) -> bool {
 		let t = dot(n, launch[row].xyz - o) / -c;
 		if (!(t > 0.) || !(t < most)) { continue; }
 		let p = o + t * d - launch[row].xyz;
-		if (abs(dot(p, a)) <= dot(a, a) && abs(dot(p, b)) <= dot(b, b)) { return true; }
+		if (abs(dot(p, a)) <= dot(a, a) && abs(dot(p, b)) <= dot(b, b)) {
+			if (nearest < 0. || t < nearest) { nearest = t; }
+		}
 	}
-	return false;
+	return nearest;
 }
 
 /** Ends few of the paths that still carry much, and most that carry little. */
 fn survives() -> bool {
 	if (at.depth + 1u < ${ROULETTE_START}u) { return true; }
 	let now = power();
-	let q = clamp(now / max(1e-12, launchPower * at.share), 0.05, 0.95);
+	let q = clamp(now / max(1e-12, ${ROULETTE_POWER} * launchPower * at.share), 0.05, 0.95);
 	if (drawAt(5u) >= q) {
 		kills++;
 		residual += now;
@@ -252,8 +297,10 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	let total = albedo.x + albedo.y;
 	if (!(total <= 1. + 1e-5)) { return giveUp(); }
 	let crossed = gathering == G_GATHERED;
-	let deposits_ = at.seenSpecular && !crossed && gathering != G_REFLECTED;
+	let ownedByPlanar = at.pwStage == 2u || at.pwStage == 3u || at.pwStage == 5u;
+	let deposits_ = at.seenSpecular && !crossed && gathering != G_REFLECTED && !ownedByPlanar;
 	gathering = G_OFF;
+	at.pwStage = 4u;
 	let side = select(-s.normal, s.normal, h.front);
 	if (deposits_) {
 		if (!(dot(side, wo) > 0.)) { return giveUp(); }
@@ -262,7 +309,7 @@ fn meetOpaque(h: Hit, s: SurfacePoint) -> bool {
 	diffuse += arrived * albedo.x;
 	absorbed += arrived * max(0., 1. - total);
 	let mirrored = arrived * albedo.y;
-	let l = lobesOf(m, local, false);
+	let l = lobesOf(m, local, true);
 	if (any(l.f0 > vec3f(0.)) && local.z > 0.) {
 		let sample = sampleSurface(l, local, drawAt(0u), drawAt(1u), drawAt(2u), drawAt(3u));
 		if (sample.valid && sample.specular) {
@@ -316,6 +363,17 @@ fn meetSheet(h: Hit, s: SurfacePoint) -> bool {
 		let gathers = rough && gathering == G_CLEAR && (occurrenceFlags(occurrenceOf(h.entry)) & ${OCCURRENCE.gathered}u) != 0u;
 		gathering = select(G_OFF, G_GATHERED, gathers);
 	} else if (gathering != G_CLEAR) { gathering = G_OFF; }
+	if (at.pwStage == 0u) {
+		let sheetOcc = occurrenceOf(h.entry);
+		if (way.kind == S_THROUGH && sheetRoughness(m) <= 0.045 && hasOwnedSheet(sheetOcc)) {
+			at.pwStage = 1u;
+			at.pwSheet = sheetOcc;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else {
+		at.pwStage = 4u;
+	}
 	if (!filtered) { labels |= 1u << 30u; }
 	scaleBy(way.weight);
 	absorbed += before * kept;
@@ -392,6 +450,51 @@ fn meetGlass(h: Hit, s: SurfacePoint) -> bool {
 	scaleBy(vec3f(kept * turn / abs(sample.wi.z)));
 	absorbed += max(0., before - power());
 	goOn(h, s, wi);
+	if (at.pwStage == 0u) {
+		if (h.front && hasOwnedPair(NONE, o)) {
+			if (sample.transmitted) {
+				at.pwStage = 2u;
+				at.pwSolid = o;
+			} else if (isSmooth(g)) {
+				at.pwStage = 3u;
+				at.pwSolid = o;
+			} else {
+				at.pwStage = 4u;
+			}
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 1u) {
+		if (h.front && hasOwnedPair(at.pwSheet, o)) {
+			if (sample.transmitted) {
+				at.pwStage = 2u;
+				at.pwSolid = o;
+			} else if (isSmooth(g)) {
+				at.pwStage = 3u;
+				at.pwSolid = o;
+			} else {
+				at.pwStage = 4u;
+			}
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 2u) {
+		if (sample.transmitted && !h.front && at.pwSolid == o) {
+			at.pwStage = 3u;
+		} else if (!sample.transmitted && isSmooth(g) && at.pwSolid == o && insideAt(o) >= 0) {
+			at.pwStage = 5u;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else if (at.pwStage == 5u) {
+		if (sample.transmitted && !h.front && at.pwSolid == o) {
+			at.pwStage = 3u;
+		} else {
+			at.pwStage = 4u;
+		}
+	} else {
+		at.pwStage = 4u;
+	}
 	fold = !sample.transmitted && insideAt(o) >= 0;
 	// Light that stays inside goes on within one event, unless that event is the launch.
 	if (!fold || at.launched) { grow(); }
@@ -452,11 +555,14 @@ fn step() -> bool {
 	if (met && caster == ${NO_CASTER}u && (occurrenceFlags(occurrenceOf(h.entry)) & ${OCCURRENCE.caster}u) != 0u) {
 		caster = occurrenceOf(h.entry);
 	}
-	if (at.top == 0u && meetEmitter(origin, at.direction, h.t)) {
-		intercepted += power();
-		return finish();
-	}
-	if (at.top > 0u) {
+	if (at.top == 0u) {
+		let lamp = meetEmitter(origin, at.direction, h.t);
+		crossFog(origin, at.direction, select(h.t, lamp, lamp >= 0.));
+		if (lamp >= 0.) {
+			intercepted += power();
+			return finish();
+		}
+	} else {
 		if (!met) { return giveUp(); }
 		let before = power();
 		let m = inside[at.top - 1u].y;
@@ -471,6 +577,9 @@ fn step() -> bool {
 		escaped += power();
 		if (at.step == 0u) { state |= ${ROOT_STATE.missed}u; }
 		return finish();
+	}
+	if (at.step == 0u && at.lane == 0u && (sourceFlags & ${SOURCE_FLAG.cloud}u) != 0u) {
+		crossCloud(origin + h.t * at.direction, -at.direction);
 	}
 	if (queries == 1u && source.kind == ${SOURCE_KIND.point}u) {
 		var falloff = 1. / max(select(pow(h.t, source.decay), h.t * h.t, source.decay == 2.), 0.01);
@@ -495,7 +604,8 @@ fn step() -> bool {
 	return meet(h, s);
 }
 
-@compute @workgroup_size(64) fn tracePhotons(@builtin(global_invocation_id) g: vec3u) {
+@compute @workgroup_size(64) fn tracePhotons(${FOLDED}) {
+	let g = vec2u(${PLACE}, 0u);
 	if (g.x >= u.count) { return; }
 	root = u.first + g.x;
 	let ask = asked[root];
@@ -504,9 +614,13 @@ fn step() -> bool {
 	backsBlock = true;
 	let flags = numbers(ask.w);
 	sourceFlags = flags.y;
-	occurrences = numbers(ask.w + 1u).x;
+	let row1 = numbers(ask.w + 1u);
+	occurrences = row1.x;
+	ownedWordCount = row1.y;
+	ownedWordsRow = row1.z;
 	caster = ${NO_CASTER}u;
-	at = Place(Start(vec3f(0.), vec3f(0.), NONE, 0u), vec3f(0.), 0u, NONE, true, false, 0u, 0u, 0u, 1.);
+	let initPwStage = select(4u, 0u, ownedWordCount > 0u && (sourceFlags & ${SOURCE_FLAG.shadow}u) != 0u);
+	at = Place(Start(vec3f(0.), vec3f(0.), NONE, 0u), vec3f(0.), 0u, NONE, true, false, 0u, 0u, 0u, 1., initPwStage, NONE, NONE);
 	pathNodes = 1u;
 	setOut(wordOf(4u, 0u));
 	gathering = select(G_OFF, G_CLEAR, (sourceFlags & ${SOURCE_FLAG.gathers}u) != 0u);
@@ -548,6 +662,9 @@ export const PHOTON_PROGRAM = [
 	SCATTER_WGSL,
 	LANES_WGSL,
 	SHEET_WGSL,
+	profileWgsl('launch'),
 	LAUNCH_WGSL,
+	airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 	WALK_WGSL,
+	FOGGED_WGSL,
 ].join('\n');

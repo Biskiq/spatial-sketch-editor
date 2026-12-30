@@ -17,7 +17,7 @@ import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
 import { preflightDiffuseEnvelope, type MemoryLedger } from '../diffuse/memory';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { DiffuseJob, DiffuseOutcome, LiveKitOutcome, LiveKitRequest } from '../diffuse/host';
 import type { DiffuseOptions } from '../diffuse/types';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import type { Site } from './atlas';
@@ -28,9 +28,13 @@ import type { SurfaceLayout } from './surface-layout';
 import type { Vec3 } from '../atmosphere/types';
 import { fieldFromDisplay } from '../illumination/display-field';
 import type { IlluminationField } from '../illumination/field';
+import type { LiveLight, LiveScene } from '../live-light/stage';
+import { surfacesOf } from '../live-light/surfaces';
 
 export type DiffuseClient = {
 	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
+	/** The solve on screen, packed so that the page can follow its lamps. */
+	liveKit?(job: LiveKitRequest, signal?: AbortSignal): Promise<LiveKitOutcome>;
 	/** Accepted World epoch, when the client exposes one; D1 settles bind to it. */
 	epoch?(): unknown;
 };
@@ -120,6 +124,26 @@ export function d1InputsFrom(
 			: null,
 	};
 }
+
+/** Names the places that a display has light for. Another sky often leaves them as they are. */
+const layoutKey = ({
+	grid,
+	sites,
+	charts,
+}: Pick<ReturnType<typeof d1Inputs>, 'grid' | 'sites' | 'charts'>): string =>
+	JSON.stringify([
+		grid && [grid.origin, grid.dimensions, grid.spacing],
+		sites.map((site) => (site ? 1 : 0)).join(''),
+		charts && [
+			charts.samples,
+			charts.capacity,
+			charts.omitted,
+			charts.trimmed,
+			charts.coarseLevel,
+			charts.pages,
+			[...charts.ranges],
+		],
+	]);
 
 export function d1Inputs(
 	world: Scene,
@@ -258,6 +282,12 @@ export type D1StageOptions = {
 	readonly publish: () => void;
 	readonly request: () => void;
 	readonly optical: DiffuseClient;
+	/** Of each mesh that charts are laid out for: its occurrence, or `null` for one that repeats. */
+	readonly chartOwners?: () => readonly (string | null)[];
+	/** Called right before a new display is shown: surfaces that waited for it are put there now. */
+	readonly land?: () => void;
+	/** Follows edits from the solve on screen until the next one is there. */
+	readonly live?: LiveLight | null;
 	/** I2: the owner's meter of the worker's retained transport bytes. */
 	readonly meter?: TransportMeter;
 };
@@ -458,6 +488,58 @@ export function createD1Stage(options: D1StageOptions) {
 		return `${JSON.stringify(weatherScenes.get(world)?.volumes)}#${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
 	}
 
+	let paints: { readonly key: string; readonly table: LiveScene['reflectance'] } | null = null;
+	/** The World as it is now under a sky, for the light that follows its edits. */
+	const liveScene = (
+		world: Scene,
+		entries: Entries,
+		{ field: { sample: _sample, ...field } }: GeographicOpticalProduct,
+	): LiveScene => {
+		const { key, table } = participantReflectance(entries);
+		if (paints?.key !== key) paints = { key, table: new Map(table) };
+		return {
+			air: JSON.stringify(weatherScenes.get(world)?.volumes ?? null),
+			surfaces: surfacesOf(entries),
+			lights: punctualSources(world).lights,
+			sky: { field },
+			reflectance: paints.table,
+		};
+	};
+	/** The sky of the display on screen, also while that follows an edit; null without one. */
+	let shownSky: GeographicOpticalProduct | null = null;
+	/** The lamps that it was solved for, or follows since. */
+	let followedLamps = '';
+	/**
+	 * Whether the light on screen is right for the World as it stands, so that nothing but the solve
+	 * for `direct` takes its place: it follows an edit, or only its places are laid out for another view.
+	 */
+	const holds = (direct: string): boolean =>
+		shownSky !== null && (options.live?.following() === true || settledFor === direct);
+	/** Goes on with the display on screen under this sky; else takes it away, or `keep`s it as it is. */
+	function follow(
+		entries: Entries,
+		product: GeographicOpticalProduct | null,
+		keep = false,
+	): boolean {
+		const world = scene();
+		const followed =
+			world !== null &&
+			shownSky !== null &&
+			product !== null &&
+			options.live?.follow(liveScene(world, entries, product)) === true;
+		if (!followed && keep) return false;
+		installed = null;
+		provisional = false;
+		// What is on screen follows, but the light that others were given is that before the edit.
+		if (followed) {
+			activeField = null;
+			shownSky = product;
+			followedLamps = punctualSources(world).key;
+		} else show(null);
+		options.publish();
+		return followed;
+	}
+
 	/** Publication serial for the read-only illumination field of this stage. */
 	let fieldGeneration = 0;
 	/** WS2 · layout of the display bank on screen, or null when none is installed. */
@@ -476,6 +558,8 @@ export function createD1Stage(options: D1StageOptions) {
 		if (display === null) {
 			settled = null;
 			shownLayout = null;
+			shownSky = null;
+			options.live?.drop();
 		} else {
 			shownLayout = layout
 				? {
@@ -527,7 +611,8 @@ export function createD1Stage(options: D1StageOptions) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct, grid);
 		const epochKey = options.optical.epoch ? JSON.stringify(options.optical.epoch()) : null;
 		let coarseCertified = false; // The coarse product on screen in this run converged.
-		for (const level of ['coarse', 'fine'] as const) {
+		// What is on screen already is closer to the solve than its first draft would be.
+		for (const level of holds(direct) ? (['fine'] as const) : (['coarse', 'fine'] as const)) {
 			if (level === 'fine' && options.meter?.shed()) return options.publish(); // Layout replaced.
 			const solved = await solveLevel(optical, inputs, level, signal, options.meter);
 			signal.throwIfAborted();
@@ -557,7 +642,10 @@ export function createD1Stage(options: D1StageOptions) {
 			if (decision === 'keep-coarse' || decision === 'fallback') {
 				failed = solved.status === 'invalid' ? solved.reason : 'unconverged';
 				stats.rejected += 1;
-				if (decision === 'fallback') show(null);
+				if (decision === 'fallback') {
+					options.land?.();
+					show(null);
+				}
 				provisional = false;
 				installed = key;
 				return options.publish();
@@ -569,6 +657,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (solved.status === 'withheld') {
 				failed = solved.reason;
 				provisional = false;
+				options.land?.();
 				show(null);
 				return options.publish();
 			}
@@ -580,6 +669,35 @@ export function createD1Stage(options: D1StageOptions) {
 						Math.round(inputs.grid.spacing * 1e6) / 1e6,
 					].join('|')
 				: 'no-grid';
+			// Whoever traces with these sources goes on when only the display is another.
+			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
+				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
+				settledLight = `${direct}#${radiance}`;
+				settledFor = direct;
+			}
+			const basis = {
+				scene: liveScene(world, entries, product),
+				layout: layoutKey(inputs),
+				sources: inputs.sources,
+				request: {
+					level,
+					sites: inputs.sites,
+					charts: inputs.charts,
+					chartOwners: options.chartOwners?.() ?? [],
+				},
+				display: solved.display,
+			};
+			if (level === 'fine' && options.live && holds(direct)) {
+				// The light on screen stays; what follows this solve is made ready behind it.
+				options.publish();
+				await options.live.prepare(basis, signal);
+				signal.throwIfAborted();
+				if (radianceKey() !== radiance || !options.current(direct)) {
+					stats.superseded += 1;
+					return options.request();
+				}
+			}
+			options.land?.();
 			show(
 				solved.display,
 				fieldFromDisplay({
@@ -599,16 +717,20 @@ export function createD1Stage(options: D1StageOptions) {
 				}),
 				{ level, sites: inputs.sites, charts: inputs.charts },
 			);
-			// Whoever traces with these sources goes on when only the display is another.
-			if (!settled || !solved.stats.reused || settled.epochKey !== epochKey) {
-				settled = level === 'fine' ? settledOf(inputs, solved.stats, epochKey) : null;
-				settledLight = `${direct}#${radiance}`;
-				settledFor = direct;
-			}
 			stats[level] += 1;
 			provisional = level === 'coarse';
-			if (level === 'coarse') coarseCertified = solved.certified;
-			if (level === 'fine') installed = key;
+			if (level === 'coarse') {
+				coarseCertified = solved.certified;
+				shownSky = null;
+				options.live?.drop();
+			}
+			if (level === 'fine') {
+				installed = key;
+				shownSky = product;
+				// Solved under these lamps: until its first picture this light only seems to follow others.
+				followedLamps = punctualSources(world).key;
+				options.live?.settled(basis);
+			}
 			Object.assign(stats, {
 				settledMs: performance.now() - options.acceptedAt(),
 				publications: stats.publications + 1,
@@ -646,7 +768,8 @@ export function createD1Stage(options: D1StageOptions) {
 				.then((solved) => {
 					// G3 and G4 need this light and not its display, which takes seconds more.
 					if (!solved || serial !== lightSerial || epochKey !== epochOf()) return;
-					if (settled || radianceKey() !== radiance) return;
+					// After an edit the light from before it is still here, and is no light of this World.
+					if (settled?.epochKey === epochKey || radianceKey() !== radiance) return;
 					settled = settledOf(inputs, solved, epochKey);
 					settledLight = `${direct}#${radiance}`;
 					settledFor = direct;
@@ -707,13 +830,20 @@ export function createD1Stage(options: D1StageOptions) {
 			lastRadiance = radiance;
 			settled = null;
 			lightSerial++;
-			if (installed !== null || provisional) {
-				installed = null;
-				provisional = false;
-				show(null);
-				options.publish();
-			}
+			// A display that follows its lamps is another's by now, and still on screen.
+			if (installed !== null || provisional || shownSky !== null) follow(entries, shownSky);
 			return true;
+		},
+		/** Surfaces were moved or made anew; true when the display on screen shows their light. */
+		surfacesChanged(entries: Entries): boolean {
+			return shownSky !== null && follow(entries, shownSky);
+		},
+		/**
+		 * Another sky; true when the display on screen shows its light already. One that cannot be
+		 * followed changes nothing: the World shows the old sky until the new one is solved.
+		 */
+		sourceChanged(entries: Entries, product: GeographicOpticalProduct): boolean {
+			return shownSky !== null && follow(entries, product, true);
 		},
 		/** The display is gone; the light too, unless it is that of `direct`. */
 		forget(direct?: string) {
@@ -723,7 +853,21 @@ export function createD1Stage(options: D1StageOptions) {
 			if (direct === undefined) lightSerial++;
 			activeField = null;
 			shownLayout = null;
+			shownSky = null;
+			options.live?.drop();
 		},
+		/**
+		 * Before a picture: a World shows the sun of another sky only once that sky is on screen, so
+		 * its lamps may be others than when it was followed.
+		 */
+		refresh(): void {
+			const world = scene();
+			if (!world || !shownSky || options.live?.following() !== true) return;
+			if (punctualSources(world).key !== followedLamps) follow(readParticipants(roots()), shownSky);
+		},
+		/** Whether an edit is followed while the solve on screen is that before it. */
+		following: () => options.live?.following() === true,
+		holds,
 		/** WS2 · the display layout on screen, or null when no D1 display is installed. */
 		displayLayout: () => shownLayout,
 		illumination: () => activeField,
@@ -739,6 +883,7 @@ export function createD1Stage(options: D1StageOptions) {
 		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
 		dispose() {
 			ends.abort();
+			options.live?.drop();
 			options.meter?.release();
 		},
 	};

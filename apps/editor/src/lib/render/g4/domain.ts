@@ -14,6 +14,7 @@ import { drainSteps } from '../optics/cooperative';
 import {
 	chartKeyOfLeaf,
 	DOMAIN_STEP_LEAVES,
+	freezeDomainLeaf,
 	validateDomainPartition,
 	validateDomainPartitionSteps,
 } from './domain-validation';
@@ -39,7 +40,7 @@ import {
 	type SurfaceSide,
 } from './surface-address';
 import {
-	getSupportIndexBoundPartition,
+	servesPartition,
 	isRegisteredSupportIndex,
 	type SupportIndex,
 	type SupportIndexQuery,
@@ -310,7 +311,7 @@ export function* acceptedDomainSteps(
 	);
 	const leaves: DomainLeaf[] = [];
 	for (const leaf of validated.leaves) {
-		leaves.push(freezeContract(leaf));
+		leaves.push(freezeDomainLeaf(leaf));
 		if (leaves.length % DOMAIN_STEP_LEAVES === 0) yield;
 	}
 	// The leaves are frozen above. Freezing the list again would copy all of them in one step.
@@ -595,12 +596,11 @@ function* domainSupportSteps(
 			);
 			continue;
 		}
-		const boundPartition = getSupportIndexBoundPartition(index) ?? index.partitionGeneration;
-		if (boundPartition !== domain.partitionGeneration) {
+		if (!servesPartition(index, domain.partitionGeneration)) {
 			diagnostics.push(
 				Object.freeze({
 					reason: 'stale-partition-generation',
-					message: `Support index partition ${boundPartition} disagrees with domain ${domain.partitionGeneration}.`,
+					message: `Support index of partition ${index.partitionGeneration} does not serve domain ${domain.partitionGeneration}.`,
 				}),
 			);
 			continue;

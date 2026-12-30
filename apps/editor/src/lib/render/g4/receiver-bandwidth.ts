@@ -10,8 +10,8 @@
  * moment is calibrated as h²/4 for a uniform 2D interior disk.
  */
 import { receiverNeighbors } from './receiver-links';
-import { compareCodeUnits, freezeContract } from './contract';
-import { digestCanonicalTablesSteps } from './measure-stage';
+import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { digestCanonicalTablesSteps, hashString128 } from './measure-stage';
 
 import { drainSteps, type SliceClock } from '../optics/cooperative';
 import type { ReceiverMesh } from './receiver-coverage';
@@ -628,7 +628,7 @@ export type Ws6BandwidthCell = {
 export type Ws6BandwidthResult =
 	| {
 			readonly ok: true;
-			readonly contract: 'g4-ws6-bandwidth/v1';
+			readonly contract: 'g4-ws6-bandwidth/v2';
 			readonly recipe: Ws6NeumannRecipe;
 			readonly minimumCumulativeRoots: number;
 			readonly decayFactor: number;
@@ -662,7 +662,7 @@ export function projectWs6TwoOneRadii(
 }
 
 /** Neighbour order and repeats do not matter: the minorant is unique. */
-function* projectWs6TwoOneRadiiSteps(
+export function* projectWs6TwoOneRadiiSteps(
 	cellIds: readonly string[],
 	sByIndex: Float64Array,
 	adjacency: readonly (readonly number[])[],
@@ -770,6 +770,148 @@ export function computeWs6BandwidthRadii(input: Ws6BandwidthInput): Ws6Bandwidth
 	return drainSteps(ws6BandwidthRadiiSteps(input));
 }
 
+/** What the radii of any root count follow from: each is `b` times the decay of that count. */
+export type Ws6BandwidthTopology = {
+	readonly ok: true;
+	/** Ascending ids; `s` and `b` follow this order. */
+	readonly cells: readonly Ws6BandwidthCellInput[];
+	readonly s: Float64Array;
+	readonly b: Float64Array;
+	readonly digest: string;
+};
+
+type Ws6BandwidthRevisions = Pick<
+	Ws6BandwidthInput,
+	'topologyRevision' | 'metricRevision' | 'barrierRevision'
+>;
+
+/** Checks cells and faces and projects `b`, paused between its stages. */
+export function* ws6BandwidthTopologySteps(
+	input: Pick<Ws6BandwidthInput, 'cells' | 'faces'>,
+): Generator<void, Ws6BandwidthTopology | Exclude<Ws6BandwidthResult, { ok: true }>, void> {
+	const fail = (reason: string, message: string) =>
+		freezeContract({ ok: false as const, reason, message });
+	const cells = [...input.cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
+	yield;
+	const indexById = new Map<string, number>();
+	const s = new Float64Array(cells.length);
+	for (let i = 0; i < cells.length; i++) {
+		if (i % 8192 === 8191) yield;
+		const cell = cells[i]!;
+		if (typeof cell.cellId !== 'string' || cell.cellId.length === 0)
+			return fail('invalid-cell', 'WS6 bandwidth cellId must be nonempty.');
+		if (indexById.has(cell.cellId))
+			return fail('duplicate-cell', `Duplicate WS6 bandwidth cell ${cell.cellId}.`);
+		if (!(Number.isFinite(cell.areaM2) && cell.areaM2 > 0))
+			return fail(
+				'invalid-area',
+				`WS6 bandwidth area for ${cell.cellId} must be finite and positive.`,
+			);
+		if (!(Number.isFinite(cell.nominalSideM) && cell.nominalSideM > 0))
+			return fail(
+				'invalid-nominal-side',
+				`WS6 bandwidth nominalSideM for ${cell.cellId} must be finite and positive.`,
+			);
+		indexById.set(cell.cellId, i);
+		s[i] = Math.min(cell.nominalSideM, Math.sqrt(cell.areaM2));
+	}
+	yield;
+	const adjacency: number[][] = cells.map(() => []);
+	let linked = 0;
+	for (const face of input.faces) {
+		if (++linked % 1024 === 0) yield;
+		const ia = indexById.get(face.cellA);
+		const ib = indexById.get(face.cellB);
+		if (ia === undefined || ib === undefined)
+			return fail(
+				'unknown-face-cell',
+				`WS6 bandwidth face references unknown cell ${face.cellA}/${face.cellB}.`,
+			);
+		if (ia === ib) continue;
+		adjacency[ia]!.push(ib);
+		adjacency[ib]!.push(ia);
+	}
+	yield;
+	return yield* ws6BandwidthTopologyOfSteps(cells, s, adjacency);
+}
+
+/** The same for checked cells in ascending order and the neighbours of each. */
+export function* ws6BandwidthTopologyOfSteps(
+	cells: readonly Ws6BandwidthCellInput[],
+	s: Float64Array,
+	adjacency: readonly (readonly number[])[],
+): Generator<void, Ws6BandwidthTopology, void> {
+	const b = yield* projectWs6TwoOneRadiiSteps(
+		cells.map((cell) => cell.cellId),
+		s,
+		adjacency,
+	);
+	yield;
+	const digest = yield* digestCanonicalTablesSteps(
+		['g4-ws6-bandwidth-topology/v2'],
+		[
+			{
+				count: cells.length,
+				row: (i) => {
+					const cell = cells[i]!;
+					return [cell.cellId, cell.areaM2, cell.nominalSideM, b[i]!];
+				},
+			},
+		],
+	);
+	return { ok: true, cells, s, b, digest };
+}
+
+/** The radii of one root count, by cell, or why there are none; and what names them. */
+export function ws6BandwidthOf(
+	{ cells, b, digest }: Ws6BandwidthTopology,
+	minimumCumulativeRoots: number,
+	revisions: Ws6BandwidthRevisions,
+) {
+	const N = minimumCumulativeRoots;
+	const fail = (reason: string, message: string) =>
+		freezeContract({ ok: false as const, reason, message });
+	if (!Number.isSafeInteger(N) || N <= 0)
+		return fail(
+			'invalid-root-count',
+			'WS6 bandwidth requires a positive safe integer minimum cumulative root count.',
+		);
+	const decayFactor = ws6BandwidthDecayFactor(N);
+	const radii = new Float64Array(cells.length);
+	for (let i = 0; i < cells.length; i++) {
+		const radiusM = b[i]! * decayFactor;
+		if (!(Number.isFinite(radiusM) && radiusM > 0))
+			return fail(
+				'invalid-radius',
+				`Decayed WS6 bandwidth radius for ${cells[i]!.cellId} is not finite and positive.`,
+			);
+		radii[i] = radiusM;
+	}
+	const topologyRevision = revisions.topologyRevision ?? 'ws6-topology/default';
+	const metricRevision = revisions.metricRevision ?? 'ws6-metric/default';
+	const barrierRevision = revisions.barrierRevision ?? 'ws6-barrier/default';
+	const content = hashString128(
+		encodeCanonicalTuple([
+			'g4-ws6-bandwidth/v2',
+			WS6_NEUMANN_RECIPE,
+			N,
+			topologyRevision,
+			metricRevision,
+			barrierRevision,
+			digest,
+		]),
+	);
+	return {
+		ok: true as const,
+		decayFactor,
+		radii,
+		topologyRevision,
+		metricRevision,
+		barrierRevision,
+		bandwidthKey: `g4-ws6-bandwidth/v2:${WS6_NEUMANN_RECIPE}:${content}`,
+	};
+}
+
 /** The same computation, paused between its stages. */
 export function* ws6BandwidthRadiiSteps(
 	input: Ws6BandwidthInput,
@@ -785,122 +927,40 @@ export function* ws6BandwidthRadiiSteps(
 			'invalid-root-count',
 			'WS6 bandwidth requires a positive safe integer minimum cumulative root count.',
 		);
-	const sorted = [...input.cells].sort((a, b) => compareCodeUnits(a.cellId, b.cellId));
-	yield;
-	const indexById = new Map<string, number>();
-	const sByIndex = new Float64Array(sorted.length);
-	for (let i = 0; i < sorted.length; i++) {
-		if (i % 8192 === 8191) yield;
-		const cell = sorted[i]!;
-		if (typeof cell.cellId !== 'string' || cell.cellId.length === 0)
-			return ws6BandwidthFailure('invalid-cell', 'WS6 bandwidth cellId must be nonempty.');
-		if (indexById.has(cell.cellId))
-			return ws6BandwidthFailure('duplicate-cell', `Duplicate WS6 bandwidth cell ${cell.cellId}.`);
-		if (!(Number.isFinite(cell.areaM2) && cell.areaM2 > 0))
-			return ws6BandwidthFailure(
-				'invalid-area',
-				`WS6 bandwidth area for ${cell.cellId} must be finite and positive.`,
-			);
-		if (!(Number.isFinite(cell.nominalSideM) && cell.nominalSideM > 0))
-			return ws6BandwidthFailure(
-				'invalid-nominal-side',
-				`WS6 bandwidth nominalSideM for ${cell.cellId} must be finite and positive.`,
-			);
-		indexById.set(cell.cellId, i);
-		sByIndex[i] = Math.min(cell.nominalSideM, Math.sqrt(cell.areaM2));
-	}
-	yield;
-	const adjacency: number[][] = sorted.map(() => []);
-	let linked = 0;
-	for (const face of input.faces) {
-		if (++linked % 1024 === 0) yield;
-		const ia = indexById.get(face.cellA);
-		const ib = indexById.get(face.cellB);
-		if (ia === undefined || ib === undefined)
-			return ws6BandwidthFailure(
-				'unknown-face-cell',
-				`WS6 bandwidth face references unknown cell ${face.cellA}/${face.cellB}.`,
-			);
-		if (ia === ib) continue;
-		adjacency[ia]!.push(ib);
-		adjacency[ib]!.push(ia);
-	}
-	yield;
-	const b = yield* projectWs6TwoOneRadiiSteps(
-		sorted.map((cell) => cell.cellId),
-		sByIndex,
-		adjacency,
-	);
-	yield;
-	const decayFactor = ws6BandwidthDecayFactor(N);
+	const topology = yield* ws6BandwidthTopologySteps(input);
+	if (!topology.ok) return topology;
+	const own = ws6BandwidthOf(topology, N, input);
+	if (!own.ok) return own;
 	const cells: Ws6BandwidthCell[] = [];
 	const radiiByCell: Record<string, number> = {};
-	for (let i = 0; i < sorted.length; i++) {
+	for (const [i, { cellId, areaM2, nominalSideM }] of topology.cells.entries()) {
 		if (i % 512 === 0) yield;
-		const cell = sorted[i]!;
-		const bi = b[i]!;
-		if (!(Number.isFinite(bi) && bi > 0))
-			return ws6BandwidthFailure(
-				'invalid-radius',
-				`Projected WS6 bandwidth radius for ${cell.cellId} is not finite and positive.`,
-			);
-		const radiusM = bi * decayFactor;
-		if (!(Number.isFinite(radiusM) && radiusM > 0))
-			return ws6BandwidthFailure(
-				'invalid-radius',
-				`Decayed WS6 bandwidth radius for ${cell.cellId} is not finite and positive.`,
-			);
-		const supportAreaM2 = Math.PI * radiusM * radiusM;
-		const secondMomentM2 = (radiusM * radiusM) / 4;
-		const entry: Ws6BandwidthCell = Object.freeze({
-			cellId: cell.cellId,
-			areaM2: cell.areaM2,
-			nominalSideM: cell.nominalSideM,
-			sM: sByIndex[i]!,
-			bM: bi,
-			radiusM,
-			supportAreaM2,
-			secondMomentM2,
-		});
-		cells.push(entry);
-		radiiByCell[cell.cellId] = radiusM;
+		const radiusM = own.radii[i]!;
+		cells.push(
+			Object.freeze({
+				cellId,
+				areaM2,
+				nominalSideM,
+				sM: topology.s[i]!,
+				bM: topology.b[i]!,
+				radiusM,
+				supportAreaM2: Math.PI * radiusM * radiusM,
+				secondMomentM2: (radiusM * radiusM) / 4,
+			}),
+		);
+		radiiByCell[cellId] = radiusM;
 	}
-	const topologyRevision = input.topologyRevision ?? 'ws6-topology/default';
-	const metricRevision = input.metricRevision ?? 'ws6-metric/default';
-	const barrierRevision = input.barrierRevision ?? 'ws6-barrier/default';
-	yield;
-	const contentDigest = yield* digestCanonicalTablesSteps(
-		[
-			'g4-ws6-bandwidth/v1',
-			WS6_NEUMANN_RECIPE,
-			N,
-			topologyRevision,
-			metricRevision,
-			barrierRevision,
-		],
-		[
-			{
-				count: cells.length,
-				row: (i) => {
-					const cell = cells[i]!;
-					return [cell.cellId, cell.areaM2, cell.nominalSideM, cell.radiusM];
-				},
-			},
-		],
-	);
-	const bandwidthKey = `g4-ws6-bandwidth/v1:${WS6_NEUMANN_RECIPE}:${contentDigest}`;
-	yield;
 	return Object.freeze({
 		ok: true as const,
-		contract: 'g4-ws6-bandwidth/v1' as const,
+		contract: 'g4-ws6-bandwidth/v2' as const,
 		recipe: WS6_NEUMANN_RECIPE,
 		minimumCumulativeRoots: N,
-		decayFactor,
+		decayFactor: own.decayFactor,
 		cells: Object.freeze(cells),
 		radiiByCell: Object.freeze(radiiByCell),
-		topologyRevision,
-		metricRevision,
-		barrierRevision,
-		bandwidthKey,
+		topologyRevision: own.topologyRevision,
+		metricRevision: own.metricRevision,
+		barrierRevision: own.barrierRevision,
+		bandwidthKey: own.bandwidthKey,
 	});
 }

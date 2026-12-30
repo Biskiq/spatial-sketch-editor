@@ -27,7 +27,7 @@ import {
 	type LaunchTrace,
 } from './launch-guide';
 
-type PointProposalTable = {
+export type PointProposalTable = {
 	readonly cosMin: number;
 	readonly omegaDomain: number;
 	readonly rows: number;
@@ -42,8 +42,8 @@ type PointProposalTable = {
 	readonly bitangent: Vec3;
 };
 
-const TYPE_C_ROWS = 32;
-const TYPE_C_COLS = 64;
+export const TYPE_C_ROWS = 32;
+export const TYPE_C_COLS = 64;
 const TYPE_C_UNIFORM_SHARE = 0.05;
 
 const lum = (c: readonly [number, number, number]): number =>
@@ -156,7 +156,8 @@ function buildPointProposalTable(
 
 const POINT_PROPOSALS = new WeakMap<AdmittedForwardSource, PointProposalTable | null>();
 
-function pointProposalFor(
+/** How the paths of a light with a measured profile choose their way; no other light has one. */
+export function pointProposalFor(
 	source: Extract<AdmittedForwardSource, { kind: 'point' }>,
 ): PointProposalTable | null {
 	const cached = POINT_PROPOSALS.get(source);

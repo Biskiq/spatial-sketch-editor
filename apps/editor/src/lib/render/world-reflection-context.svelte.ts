@@ -33,6 +33,8 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { pageWorldShelf, tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
+import type { GpuDevice } from './gpu-view/device';
+import { webgpuDevice } from './renderer-backend';
 import { createOpticalCoordinator, type OpticalCoordinatorEvent } from './optics/coordinator';
 import type { OpticalCapacityEvent } from './optics/capacity';
 import { epochKey, type Epoch } from './optics/types';
@@ -77,6 +79,8 @@ import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
 const FALLBACK_WAIT_MS = 1_000;
+/** How long an edited World rests before the Room is captured anew for what mirrors it. */
+const CAPTURE_REST_MS = 120;
 const TELEMETRY_LIMIT = 4_000;
 
 export type WorldTelemetryLog = {
@@ -128,9 +132,20 @@ export function provideWorldReflections(
 			geographicProductRevision += 1;
 		}),
 	);
-	const sources = $derived.by(() => {
+	const resolvedSources = $derived.by(() => {
 		void geographicProductRevision;
 		return worldReflectionSources(acceptedSky, undefined, { allowSyncGeographic: false });
+	});
+	const skyPending = $derived(
+		resolvedSources === null && acceptedSky !== null && isGeographicSky(acceptedSky),
+	);
+	/** Set once there is a skylight; read when the Sky changes. */
+	let lightFollows = (): boolean => false;
+	let lastSources: ReturnType<typeof worldReflectionSources> = null;
+	/** While an accepted Sky is worked out, light that will follow it shows the one before, and so do mirrors. */
+	const sources = $derived.by(() => {
+		if (!skyPending || !lightFollows()) lastSources = resolvedSources;
+		return lastSources;
 	});
 	// E2 clouds make the exterior field depend on the receiver's footprint.
 	const weathered = $derived(
@@ -213,6 +228,14 @@ export function provideWorldReflections(
 			opticalQueriesRef?.setDeviceGeneration(generation);
 		},
 	});
+	/** The device of this Canvas once its renderer stands; `null` without WebGPU. */
+	async function canvasDevice(): Promise<GpuDevice | null> {
+		while (!rendererState?.renderer) {
+			if (rendererState === null || disposed) return null;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		return webgpuDevice(rendererState.renderer) as GpuDevice | null;
+	}
 	if (rendererState !== null) {
 		opticalCoordinator.setDeviceGeneration(rendererState.generation);
 		rendererState.opticalCoordinator = opticalCoordinator;
@@ -227,6 +250,7 @@ export function provideWorldReflections(
 		undefined,
 		rendererState?.opticalCapacity,
 		pageWorldShelf(),
+		canvasDevice,
 	);
 	opticalQueriesRef = opticalQueries;
 	let skylightIllumination = $state.raw<IlluminationField | null>(null);
@@ -273,6 +297,8 @@ export function provideWorldReflections(
 		{ autoInvalidate: false },
 	);
 
+	/** Only a comparison hides the traced picture. */
+	let tracedHidden = false;
 	const skylight = provideSpatialSkylight(
 		() => (void geographicProductRevision, acceptedSky),
 		() => captureSuspended,
@@ -323,9 +349,15 @@ export function provideWorldReflections(
 						reattachCausticTelemetry?.();
 					},
 					causticGate: () => causticQualificationEnabled,
+					wantsReadback: () => capturePasses,
 				}
 			: undefined,
+		{
+			drawnOnly: () => tracedHidden || options.drawnOnly?.() === true,
+			...(options.draftSky ? { draft: options.draftSky } : {}),
+		},
 	);
+	lightFollows = () => skylight?.followsEdits() === true;
 
 	/**
 	 * Bounded, cancellable probe lifecycle. One probe job at a time, keyed by
@@ -604,16 +636,24 @@ export function provideWorldReflections(
 		fallbackTimer = null;
 	}
 
+	/** Whether metal mirrors the Room of a moment ago until it is captured as it is now. */
+	let keepsCapture = false;
 	function requestCapture(retry = false): void {
 		if (
 			disposed ||
 			captureSuspended ||
-			skylight?.blocksReflectionCapture() ||
 			pendingPlan === null ||
 			captureRequestedKey === pendingPlan.key
 		)
 			return;
-		if (installedLocal !== null && installedLocal.local !== undefined) return;
+		const follows = lightFollows();
+		if (skylight?.blocksReflectionCapture() && !follows) {
+			// The light no longer follows, so what is mirrored has become the past.
+			if (keepsCapture) requestFallback();
+			keepsCapture = false;
+			return;
+		}
+		if (installedLocal !== null && installedLocal.local !== undefined && !keepsCapture) return;
 		captureRequestedKey = pendingPlan.key;
 		clearFallbackTimer();
 		const request = capture.request(pendingPlan);
@@ -622,6 +662,7 @@ export function provideWorldReflections(
 
 	const unsubscribeLocal = handles.local.binding.subscribe((installed) => {
 		installedLocal = installed;
+		if (installed?.local?.contentKey === pendingPlan?.contentKey) keepsCapture = false;
 		if (installed !== null && installed.local !== undefined) {
 			localPhase = 'local';
 		} else {
@@ -660,6 +701,7 @@ export function provideWorldReflections(
 
 	function refreshLocal(): void {
 		if (disposed || captureSuspended) return;
+		if (skyPending && sources !== null && installedLocal?.local !== undefined) return;
 		if (!localEnabled) {
 			detachLocal();
 			return;
@@ -703,12 +745,27 @@ export function provideWorldReflections(
 		if (roomChanged) selectionRevision += 1;
 		pendingPlan = plan;
 		captureRequestedKey = null;
+		clearFallbackTimer();
+		const mirrored = installedLocal?.local;
+		keepsCapture =
+			mirrored !== undefined &&
+			!roomChanged &&
+			boxKey(mirrored.box) === boxKey(room.box) &&
+			lightFollows();
+		if (keepsCapture) {
+			fallbackTimer = setTimeout(() => {
+				fallbackTimer = null;
+				requestCapture();
+			}, CAPTURE_REST_MS);
+			invalidate();
+			publish();
+			return;
+		}
 		localPhase = 'fallback';
 		// The fallback is requested first and the capture follows its install, so an
 		// already-admitted metal keeps P5's field instead of blinking to none.
 		requestFallback();
 		if (installedLocal !== null && installedLocal.local === undefined) requestCapture();
-		clearFallbackTimer();
 		fallbackTimer = setTimeout(() => {
 			fallbackTimer = null;
 			requestCapture();
@@ -735,7 +792,7 @@ export function provideWorldReflections(
 		}
 		skylight?.resume();
 		scheduleProbe();
-		if (pendingPlan !== null && installedLocal?.local === undefined) {
+		if (pendingPlan !== null && (installedLocal?.local === undefined || keepsCapture)) {
 			clearFallbackTimer();
 			requestCapture(true);
 		}
@@ -753,15 +810,16 @@ export function provideWorldReflections(
 		if (suspended) {
 			cancelProbe();
 			clearFallbackTimer();
-			if (installedLocal?.local === undefined) {
+			const waits = installedLocal?.local === undefined;
+			if (waits || keepsCapture) {
 				epoch += 1;
 				pendingPlan = null;
 				captureRequestedKey = null;
-				if (sources !== null && rendererState?.renderer !== null) requestFallback();
+				if (waits && sources !== null && rendererState?.renderer !== null) requestFallback();
 			}
 		} else {
 			scheduleProbe();
-			if (installedLocal?.local === undefined) scheduleRefresh();
+			if (installedLocal?.local === undefined || keepsCapture) scheduleRefresh();
 		}
 	});
 
@@ -810,7 +868,8 @@ export function provideWorldReflections(
 			);
 		}
 		if (next !== null && renderer !== null) {
-			requestFallback();
+			// Where light follows the new Sky, what is mirrored stays until it is captured anew.
+			if (installedLocal?.local === undefined || !lightFollows()) requestFallback();
 			epoch += 1;
 			scheduleRefresh();
 		} else {
@@ -1473,6 +1532,7 @@ export function provideWorldReflections(
 					capacity: rendererState?.opticalCapacity.stats() ?? null,
 					coordinator: opticalCoordinator.stats(),
 					optical: opticalQueries.stats(),
+					device: opticalQueries.deviceStats(),
 					solidNavigation: solidNavigation.stats(),
 					store: store.stats(),
 					receivers: receivers.stats(),
@@ -1502,6 +1562,8 @@ export function provideWorldReflections(
 				};
 			},
 			sampleIllumination,
+			/** Which places the display on screen has light for. */
+			displayLayout: () => skylight?.displayLayout() ?? null,
 			setPassCapture(enabled: boolean): unknown {
 				capturePasses = enabled;
 				if (!enabled) lastG3Pass = null;
@@ -1582,11 +1644,16 @@ export function provideWorldReflections(
 				return { updated, materials };
 			},
 			/** DEV-only live-pixel A/B gate for the raster navigation term. */
-			setCausticNavigationPresentation(enabled: boolean): unknown {
+			setCausticNavigationPresentation(enabled: boolean, returned = enabled): unknown {
 				const changed =
-					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled) ?? null;
+					renderResources?.skylight?.setCausticNavigationPresentation?.(enabled, returned) ?? null;
 				invalidate();
 				return { enabled: changed, inspect: this.causticNavigationInspection?.() ?? null };
+			},
+			/** DEV-only: the traced picture steps aside, so what is drawn can be compared by itself. */
+			setTracedPresentation(enabled: boolean): void {
+				tracedHidden = !enabled;
+				invalidate();
 			},
 			/** DEV-only read-only summary of the receiver's caustic navigation banks. */
 			causticNavigationInspection(): unknown {

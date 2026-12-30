@@ -167,6 +167,76 @@ describe('G3 navigation stage lifecycle', () => {
 		stage.dispose();
 	});
 
+	describe('between two installs', () => {
+		const NAVIGATION = 'biskiq.optical-solid.navigation';
+		async function bound() {
+			const a = solidMesh();
+			const root = new Group();
+			root.add(a);
+			const install = installWith([[occurrencePath(a).path, admissionFor('mesh-a')]]);
+			const made = makeStage({ roots: [root], install: () => install, table: async () => ({ status: 'ready', table }) });
+			made.stage.frame();
+			await settle();
+			made.stage.frame();
+			expect((a.material as MeshPhysicalNodeMaterial).name).toBe(NAVIGATION);
+			const frame = (next: Install | null = null) => {
+				made.setInstall(next);
+				root.updateMatrixWorld(true);
+				made.stage.frame();
+				return (a.material as MeshPhysicalNodeMaterial).name === NAVIGATION;
+			};
+			return { ...made, a, root, install, frame };
+		}
+
+		it('holds what an object is drawn with while it is moved, turned or scaled as a whole', async () => {
+			const { a, stage, frame, install } = await bound();
+			const { material } = a;
+			for (const x of [0.1, 0.2, 0.3]) {
+				a.position.x = x;
+				a.rotation.y = x;
+				a.scale.setScalar(1 + x);
+				expect(frame()).toBe(true);
+			}
+			expect(frame({ ...install, epoch: { ...epoch, source: 1 } } as Install)).toBe(true);
+			expect(frame(install)).toBe(true);
+			expect(a.material).toBe(material);
+			stage.dispose();
+		});
+
+		it('withdraws it for another shape or scale, and for a mesh that is gone', async () => {
+			for (const edit of [
+				(a: Mesh) => (a.geometry = new BoxGeometry(2, 1, 1)),
+				(a: Mesh) => (a.geometry.attributes.position!.needsUpdate = true),
+				(a: Mesh) => a.scale.set(1, 2, 1),
+				(a: Mesh) => a.removeFromParent(),
+			]) {
+				const { a, stage, frame } = await bound();
+				edit(a);
+				expect(frame()).toBe(false);
+				expect(stage.stats().bindings).toBe(0);
+				stage.dispose();
+			}
+		});
+
+		it('withdraws it where one solid comes to lie within another', async () => {
+			const { root, stage, frame } = await bound();
+			const small = solidMesh();
+			small.scale.setScalar(0.2);
+			small.position.x = 3;
+			root.add(small);
+			expect(frame()).toBe(true);
+			small.position.x = 0.1;
+			expect(frame()).toBe(false);
+			stage.dispose();
+		});
+
+		it('withdraws it when the next install refuses the World', async () => {
+			const { stage, frame } = await bound();
+			expect(frame({ status: 'refused', epoch, reason: 'test' } as unknown as Install)).toBe(false);
+			stage.dispose();
+		});
+	});
+
 	it('reuses the immutable table key for material-range selection', () => {
 		expect(solidTableKey('mesh-a', testMedium.key, [2, 0, 2])).toBe(
 			`mesh-a|0,2|${testMedium.key}`,

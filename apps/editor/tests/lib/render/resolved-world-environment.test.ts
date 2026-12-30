@@ -10,6 +10,7 @@ import {
 	getGeographicProducerStats,
 	resolveGeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
+import { sunShadowKey, type WorldEnvironmentFrame } from '$lib/render/world-environment';
 import { skylightAdmit } from '$lib/render/skylight/publication.svelte';
 import { harness } from './__fixtures__/resolved-environment-root.svelte';
 
@@ -103,6 +104,36 @@ describe('resolved World environment', { timeout: 30_000 }, () => {
 		expect(h.resolved.pending).toBe(true);
 		h.present(resolveGeographicOpticalProduct(at(21) as never, 'full').opticalKey);
 		expect(h.resolved.pending).toBe(false);
+		h.destroy();
+	});
+
+	it('names the product on screen as a draft only while the Sky is dragged', async () => {
+		const shown = (hour: number) => resolveGeographicOpticalProduct(at(hour) as never, 'full').opticalKey;
+		const h = harness(at(16), { gated: true });
+		await h.deliver();
+		expect(h.resolved.draft).toBeNull();
+		h.setSky(at(17), { preview: true });
+		// Until the first draft is worked out, light keeps to the Sky on screen.
+		expect(h.resolved.draft?.opticalKey).toBe(shown(16));
+		await h.deliver();
+		expect(h.resolved.draft?.opticalKey).toBe(shown(17));
+		h.setSky(at(17));
+		expect(h.resolved.draft).toBeNull();
+		h.destroy();
+	});
+
+	it('moves the shadow of the Sun with the Sun on screen, not with the one asked for', async () => {
+		const bounds = { min: [-4, 0, -4], max: [4, 4, 4] } as const;
+		const frame = { bounds, shadowBounds: bounds, groundY: 0, flatGround: true } as unknown as WorldEnvironmentFrame;
+		const h = harness(at(16), { gated: true });
+		await h.deliver();
+		const key = () => sunShadowKey(h.resolved.look, frame);
+		const noon = key();
+		h.setSky(at(19));
+		await h.deliver();
+		expect(key()).toBe(noon);
+		h.present(resolveGeographicOpticalProduct(at(19) as never, 'full').opticalKey);
+		expect(key()).not.toBe(noon);
 		h.destroy();
 	});
 

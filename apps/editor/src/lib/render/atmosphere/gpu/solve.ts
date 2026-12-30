@@ -8,7 +8,7 @@
  * Anything out of the ordinary (no device, no room, an error, a number that is none) gives `null`,
  * and the CPU solves the table.
  */
-import { COMPUTE, hasRoom, MAP_READ, openDevice, USAGE } from '../../gpu-view/device';
+import { COMPUTE, hasRoom, MAP_READ, USAGE } from '../../gpu-view/device';
 import type { GpuBuffer, GpuDevice, GpuEncoder, GpuPipeline } from '../../gpu-view/device';
 import type { ColumnTable } from '../spectral/columns';
 import type { SpectralMedium } from '../spectral/medium';
@@ -36,21 +36,30 @@ const AHEAD = 3;
 /** Distance of the uniforms of two dispatches: every device takes it. */
 const STRIDE = 256;
 
+/** A recipe beyond the bytes a solve may hold: the CPU's, and no trouble of the device. */
+export const TOO_LARGE = 'too-large';
+
 export type DirectionalGpu = {
-	solve(medium: SpectralMedium, columns: ColumnTable): Promise<MsBandSolution[] | null>;
+	/** Whether the device went, which says nothing about the machine. */
+	lost(): boolean;
+	solve(
+		medium: SpectralMedium,
+		columns: ColumnTable,
+	): Promise<MsBandSolution[] | typeof TOO_LARGE | null>;
 	close(): void;
 };
 
 export async function openDirectionalGpu(
-	open: () => Promise<GpuDevice | null> = openDevice,
+	open: () => Promise<GpuDevice | null>,
 ): Promise<DirectionalGpu | null> {
-	const device = await open().catch(() => null);
+	const device = await open();
 	if (!device) return null;
 	let lost = false;
-	device.lost.then(
-		() => (lost = true),
-		() => (lost = true),
-	);
+	let gone = false;
+	const went = () => {
+		lost = gone = true;
+	};
+	device.lost.then(went, went);
 	device.addEventListener('uncapturederror', () => (lost = true));
 	const kinds = (read: number) =>
 		Array.from({ length: 10 }, (_, binding) => ({
@@ -121,10 +130,10 @@ export async function openDirectionalGpu(
 		];
 		const buffers: GpuBuffer[] = [];
 		let bytes = 0;
-		const make = (size: number, usage: number) => {
+		const make = (size: number, usage: number, label?: string) => {
 			bytes += size;
 			if (bytes > DIRECTIONAL_GPU_BYTES) throw new RangeError('directional-gpu-bytes');
-			const buffer = device!.createBuffer({ size, usage });
+			const buffer = device!.createBuffer({ size, usage, ...(label ? { label } : {}) });
 			buffers.push(buffer);
 			return buffer;
 		};
@@ -160,7 +169,8 @@ export async function openDirectionalGpu(
 				steps: make(64 * geometry.steps, into),
 				columns: make(16 * table.width * table.height, into),
 			};
-			for (let i = 0; i < AHEAD; i += 1) answers.push(make(answerBytes, USAGE.read | USAGE.to));
+			for (let i = 0; i < AHEAD; i += 1)
+				answers.push(make(answerBytes, USAGE.read | USAGE.to, 'gpu-atmosphere:lut-readback'));
 		});
 		try {
 			if (!room) return null;
@@ -296,7 +306,9 @@ export async function openDirectionalGpu(
 	}
 
 	return {
-		solve: (medium, columns) => solve(medium, columns).catch(() => null),
+		solve: (medium, columns) =>
+			solve(medium, columns).catch((error) => (error instanceof RangeError ? TOO_LARGE : null)),
+		lost: () => gone,
 		close: () => device.destroy(),
 	};
 }

@@ -189,11 +189,14 @@ describe('G4 WS5 receiver compaction, accounting and lifecycle invariants', () =
 		const sharedChart: LeafChart = { kind: 's1-chart', chartId: 'accounted-chart' };
 		const shared = twoCellMesh(sharedChart, false);
 		const distinct = twoCellMesh(sharedChart, true);
-		expect(shared.estimatedBytes).toBe(receiverMeshAccountedBytes(shared));
-		expect(distinct.estimatedBytes).toBe(receiverMeshAccountedBytes(distinct));
-		expect(receiverMeshAccountedBytes(shared)).toBe(receiverMeshAccountedBytes(shared));
-		// One shared chart object (24 B header + two slots) versus two clones: 40 B.
-		expect(distinct.estimatedBytes - shared.estimatedBytes).toBe(40);
+		// Clones of a chart count alike: which cells an earlier mesh lent must not show.
+		expect(distinct.estimatedBytes).toBe(shared.estimatedBytes);
+		for (const mesh of [shared, distinct]) {
+			const walked = receiverMeshAccountedBytes(mesh);
+			expect(mesh.estimatedBytes).toBeGreaterThanOrEqual(walked);
+			// The list of the cells of each chart, a chart per cell, and names once per chart.
+			expect(mesh.estimatedBytes).toBeLessThan(walked + 200);
+		}
 
 		const repeat = twoCellMesh(sharedChart, false);
 		expect(repeat.estimatedBytes).toBe(shared.estimatedBytes);

@@ -501,7 +501,7 @@ export function scatterForwardOpaqueSpecular(
 	u1: number,
 	u2: number,
 	u3: number,
-	proposalMode: OpaqueProposalMode = 'label-after-direction',
+	proposalMode: OpaqueProposalMode = 's-only-proposal',
 ): OpaqueSpecularResult {
 	if (!hasSpecularLobe(shading)) {
 		return { outcome: 'stop-diffuse-or-absorbed', reason: 'no-specular-lobe' };

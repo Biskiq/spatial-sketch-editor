@@ -37,6 +37,7 @@ import {
 	spectralBundlePower,
 	type SpectralBundlePayload,
 } from './wavelength-lanes';
+import { markRayInNoteGrid, type SpatialNoteGrid } from './pilot-repair';
 import { ws6PilotDepositScores, type PilotRoot } from './ws6-pilots';
 
 type Vec3 = [number, number, number];
@@ -208,9 +209,10 @@ export function* recordedPilotSteps(input: {
 	readonly binding: ProducerBindingCheck;
 	readonly range: OrderedRootRange;
 	readonly records: PhotonRecords;
+	readonly noteGrid?: SpatialNoteGrid | undefined;
 	readonly onRoot: (root: PilotRoot, index: number) => void;
 }): Generator<void, void, void> {
-	const { ctx, binding, range, records, onRoot } = input;
+	const { ctx, binding, range, records, noteGrid, onRoot } = input;
 	const read = depositReader(ctx, records);
 	const starts = depositStarts(records, range.count);
 	const rootOf = (index: number): PilotRoot | null => {
@@ -231,15 +233,27 @@ export function* recordedPilotSteps(input: {
 			...(caster === NO_CASTER ? {} : { firstCasterOccurrencePath: records.paths[caster]! }),
 			closedRoot: { deposits },
 			stats: { queries: records.roots[at + ROOT.queries]! },
+			note: [records.roots[at + ROOT.note]!, records.roots[at + ROOT.note + 1]!],
 		};
 	};
 	for (let index = 0; index < range.count; index++) {
 		if (index % ROOTS_A_STEP === 0) yield;
-		onRoot(
-			rootOf(index) ??
-				traceForwardRoot(ctx, range.replicateId, range.firstOrdinal + index, binding),
-			index,
-		);
+		const settled = rootOf(index);
+		if (settled) {
+			onRoot(settled, index);
+		} else if (noteGrid) {
+			const notePair: [number, number] = [0, 0];
+			const traced = traceForwardRoot(
+				ctx,
+				range.replicateId,
+				range.firstOrdinal + index,
+				binding,
+				(o, d, t) => markRayInNoteGrid(noteGrid, o, d, t, notePair),
+			);
+			onRoot({ ...traced, note: notePair }, index);
+		} else {
+			onRoot(traceForwardRoot(ctx, range.replicateId, range.firstOrdinal + index, binding), index);
+		}
 	}
 }
 

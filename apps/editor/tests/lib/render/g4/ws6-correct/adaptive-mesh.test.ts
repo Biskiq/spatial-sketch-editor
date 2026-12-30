@@ -12,8 +12,8 @@ import {
 import {
 	WS6_FIELD_NOISE_TARGET,
 	ws6FieldTargets,
-} from '$lib/render/g4/ws6-validation-allocation';
-import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+} from '$lib/render/g4/ws6-field-targets';
+import { createWs6ProductionPlan, ws6PlanKey, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createPilotEpochRegistry } from '$lib/render/g4/receiver-epochs';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import {
@@ -470,7 +470,8 @@ describe('WS6 adaptive transport mesh selection', () => {
 				target: 3,
 			},
 		]);
-		expect(progressFlags?.unsupportedUncertainty).toBeUndefined();
+		// Nobody counted the goals, so nobody can call them met.
+		expect(progressFlags?.unsupportedUncertainty).toBe(true);
 		// Production casters outrank what a pilot could not see.
 		const seen = (sparse: boolean) =>
 			ws6PublishedReplyFlags({
@@ -533,15 +534,16 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(refinement).toBeDefined();
 		if (!refinement) return;
 		expect(refinement.splitRounds.length).toBeGreaterThan(0);
-		const plan = {
+		const unnamed = {
 			contract: 'g4-ws6-production-plan/v1',
-			planKey: 'adaptive-replay-plan',
 			replicateCount: 2,
+			workRoots: 512,
 			sources: [
 				{
 					sourceId: 'sun',
 					targetRoots: 512,
 					targetPerReplicate: 256,
+					capRoots: 512,
 					exponent: 0,
 					sparse: false,
 					unresolvedFlags: [],
@@ -584,6 +586,7 @@ describe('WS6 adaptive transport mesh selection', () => {
 			deterministicZeroSources: [],
 			partitionRefinement: refinement,
 		} as unknown as Ws6ProductionPlan;
+		const plan = { ...unnamed, planKey: ws6PlanKey(unnamed) };
 		const opened = await openCausticContinuation({
 			scene: fixture.world.scene,
 			d1: fixture.host,

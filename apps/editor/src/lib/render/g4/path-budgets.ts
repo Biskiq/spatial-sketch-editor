@@ -138,8 +138,12 @@ export function choosePathBudget(input: {
 	readonly evidence: readonly AimEvidence[];
 	/** The budget of the solve before. Its paths need no tracing where nothing changed. */
 	readonly before?: PathBudget | null;
+	/** Boxes whose primary light is already gathered or analytically excluded (keep >0 MIS floor). */
+	readonly deprioritized?: readonly boolean[];
+	/** Boxes whose caster was sparse in the pilot and benefit from additional aimed slots. */
+	readonly sparse?: readonly boolean[];
 }): { readonly budget: PathBudget; readonly noiseRatio: number } | null {
-	const { stream, pilot, evidence } = input;
+	const { stream, pilot, evidence, deprioritized, sparse } = input;
 	const boxes = pilot.aimed.length;
 	const even = evenPathBudget(stream, PATH_CYCLE, boxes);
 	if (!even || evidence.length !== boxes + 1) return null;
@@ -148,8 +152,33 @@ export function choosePathBudget(input: {
 	const load = evidence.map(
 		({ noise }, i) => noise * (i ? pilot.aimed[i - 1]! : pilot.general) * scale,
 	);
-	const slots = evidence.map((_, i) => (i ? even.aimed[i - 1]! : even.general));
+	const slots = evidence.map((_, i) => {
+		if (i === 0) return even.general;
+		const base = even.aimed[i - 1]!;
+		return deprioritized?.[i - 1] ? Math.min(base, 32) : base;
+	});
 	let free = PATH_CYCLE - slots.reduce((sum, count) => sum + count, 0);
+	// Phase 1: reinforce pilot-sparse active casters (smallest slot count first, up to 1024/cycle)
+	// before purely noise-driven allocation, while keeping every box a power of two.
+	if (sparse) {
+		for (;;) {
+			let next = -1;
+			let minSlots = Infinity;
+			for (let i = 1; i < slots.length; i++) {
+				if (!sparse[i - 1] || deprioritized?.[i - 1]) continue;
+				const s = slots[i]!;
+				if (s >= 1024 || s > free) continue;
+				if (s < minSlots) {
+					minSlots = s;
+					next = i;
+				}
+			}
+			if (next < 0) break;
+			free -= slots[next]!;
+			slots[next]! *= 2;
+		}
+	}
+	// Phase 2: allocate remaining slots where they remove the most field noise per unit work.
 	for (;;) {
 		let next = -1;
 		let bestRate = 0;

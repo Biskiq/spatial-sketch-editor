@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, geographicSkyFrom, type SceneSkySource } from '@portfolio/project-model/units';
 
-const { captureStarts, currentEpochRef } = vi.hoisted(() => ({
+const { captureStarts, currentEpochRef, solved } = vi.hoisted(() => ({
+	/** The World's solved light, where a test needs one. */
+	solved: { light: null as null | { follows: boolean; settled: boolean } },
 	captureStarts: [] as Array<{
 		readonly key: string;
 		readonly contentKey: string;
@@ -26,6 +28,18 @@ vi.mock('@threlte/core', async () => {
 		useTask: vi.fn(),
 	};
 });
+
+vi.mock('$lib/render/skylight/world-skylight.svelte', () => ({
+	provideSpatialSkylight: () => {
+		const { light } = solved;
+		if (light === null) return null;
+		const known: Record<string, unknown> = {
+			followsEdits: () => light.follows,
+			blocksReflectionCapture: () => !light.settled,
+		};
+		return new Proxy(known, { get: (own, name) => own[name as string] ?? (() => null) });
+	},
+}));
 
 vi.mock('$lib/render/renderer-context', async () => {
 	const { createWorldShelf } = await import('$lib/render/optics/world-shelf');
@@ -301,6 +315,196 @@ describe('LF3 local reflection capture during geographic dial preview, commit an
 			unsub();
 			unregister();
 		} finally {
+			unmount(mounted);
+		}
+	});
+
+	it('keeps what metal mirrors when light follows an accepted Sky, until the Room is captured under it', async () => {
+		captureStarts.length = 0;
+		const light = { follows: true, settled: true };
+		solved.light = light;
+		vi.useFakeTimers();
+		const sky = (seconds: number) =>
+			geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + seconds, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky(2222), 'full'));
+		const layout = makeLayout();
+		const props = $state({ sky: sky(2222) as SceneSkySource });
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout,
+				get sky() {
+					return props.sky;
+				},
+				previewing: false,
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const phases: string[] = [];
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => phases.push(reflections.localPhase));
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			const before = captureStarts.length;
+			phases.length = 0;
+
+			props.sky = sky(6666);
+			flushSync();
+			await vi.advanceTimersByTimeAsync(300);
+			expect(reflections.localPhase).toBe('local');
+			expect(captureStarts).toHaveLength(before);
+
+			light.settled = false;
+			installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky(6666), 'full'));
+			flushSync();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			await vi.advanceTimersByTimeAsync(300);
+			expect(captureStarts).toHaveLength(before + 1);
+			expect(captureStarts[before]!.contentKey).not.toBe(captureStarts[before - 1]!.contentKey);
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			expect(phases).not.toContain('fallback');
+			unsub();
+		} finally {
+			solved.light = null;
+			vi.useRealTimers();
+			unmount(mounted);
+		}
+	});
+
+	it('keeps what metal mirrors while edits are followed, and captures the Room anew once they rest', async () => {
+		captureStarts.length = 0;
+		const light = { follows: true, settled: true };
+		solved.light = light;
+		vi.useFakeTimers();
+		const sky = geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + 1111, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky, 'full'));
+		const layout = makeLayout();
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout,
+				sky,
+				previewing: false,
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => {});
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			const before = captureStarts.length;
+
+			// A drag: an edit every 50 ms, and light that is solved only later.
+			light.settled = false;
+			for (let step = 0; step < 10; step++) {
+				reflections.markWorldChanged('source');
+				await flushMicrotasks();
+				await vi.advanceTimersByTimeAsync(50);
+				expect(reflections.localPhase).toBe('local');
+			}
+			expect(captureStarts).toHaveLength(before);
+
+			// It rests: one capture of the World as it is now, before the solve is done.
+			await vi.advanceTimersByTimeAsync(200);
+			expect(captureStarts).toHaveLength(before + 1);
+			expect(captureStarts[before]!.startEpoch).toBe(currentEpochRef.read());
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+
+			// Light that cannot follow an edit leaves nothing of the past in a mirror.
+			light.follows = false;
+			reflections.markWorldChanged('source');
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(10);
+			expect(reflections.localPhase).toBe('fallback');
+			unsub();
+		} finally {
+			solved.light = null;
+			vi.useRealTimers();
+			unmount(mounted);
+		}
+	});
+
+	it.each(['the page is hidden', 'the view is suspended'])('captures the Room after an edit also when %s meanwhile', async (how) => {
+		captureStarts.length = 0;
+		solved.light = { follows: true, settled: true };
+		vi.useFakeTimers();
+		const sky = geographicSkyFrom({ site: TORONTO, instant: { utcSeconds: BASE_UTC + 3333, offsetMinutes: -240 } });
+		installGeographicOpticalProduct(resolveGeographicOpticalProduct(sky, 'full'));
+		const layout = makeLayout();
+		const props = $state({ suspended: false });
+		let scope: ReturnType<typeof useWorldReflections>;
+		const mounted = mount(WorldReflectionScope, {
+			target: document.createElement('div'),
+			props: {
+				layout, sky,
+				get previewing() {
+					return props.suspended;
+				},
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+		let hidden = false;
+		const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
+		const away = async (is: boolean) => {
+			if (how === 'the page is hidden') {
+				hidden = is;
+				document.dispatchEvent(new Event('visibilitychange'));
+			} else props.suspended = is;
+			flushSync();
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(500);
+		};
+		try {
+			flushSync();
+			const reflections = scope!;
+			reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			const unsub = reflections.at([0, 1, 0], layout)!.subscribe(() => {});
+			await flushMicrotasks();
+			captureStarts.at(-1)!.resolve();
+			await flushMicrotasks();
+			const before = captureStarts.length;
+			reflections.markWorldChanged('source');
+			await flushMicrotasks();
+			await vi.advanceTimersByTimeAsync(20);
+			await away(true);
+			expect(captureStarts).toHaveLength(before);
+			await away(false);
+			expect(captureStarts).toHaveLength(before + 1);
+			captureStarts[before]!.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			// What is mirrored is the Room as it is, so nothing is captured again.
+			await away(true);
+			await away(false);
+			expect(captureStarts).toHaveLength(before + 1);
+			unsub();
+		} finally {
+			visibility.mockRestore();
+			solved.light = null;
+			vi.useRealTimers();
 			unmount(mounted);
 		}
 	});

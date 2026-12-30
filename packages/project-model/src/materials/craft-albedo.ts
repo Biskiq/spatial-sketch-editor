@@ -154,20 +154,24 @@ function* ggxTableSteps(
 ): AlbedoSteps {
 	const values = new Float64Array(MU_CELLS * PHI_CELLS);
 	const axis = axisOf(alpha);
+	// A lobe without an axis looks the same from every azimuth: one, sampled twice as finely, is
+	// faster and closer than all of them.
+	const azimuths = axis === null ? 1 : PHI_CELLS;
+	const samples = axis === null ? 2 * SAMPLES : SAMPLES;
 	for (let i = 0; i < MU_CELLS; i += 1) {
-		for (let j = 0; j < PHI_CELLS; j += 1) {
+		for (let j = 0; j < azimuths; j += 1) {
 			const wo = directionOf(muAt(i), phiOfPsi(axis, j / (PHI_CELLS - 1)));
 			const g1 = ggxG1(wo, alpha);
 			let sum = 0;
-			for (let s = 0; s < SAMPLES; s += 1) {
-				const h = sampleGgxVndf(wo, alpha, (s + 0.5) / SAMPLES, radicalInverse(s));
+			for (let s = 0; s < samples; s += 1) {
+				const h = sampleGgxVndf(wo, alpha, (s + 0.5) / samples, radicalInverse(s));
 				const wi = reflect(wo, h);
 				if (wi[2] <= 0) continue;
 				const cosVH = wo[0] * h[0] + wo[1] * h[1] + wo[2] * h[2];
 				// f·cos/pdf for VNDF sampling = F · G2 / G1(wo).
 				sum += (fresnel(cosVH) * ggxG2(wi, wo, alpha)) / g1;
 			}
-			values[i * PHI_CELLS + j] = sum / SAMPLES;
+			values.fill(sum / samples, i * PHI_CELLS + j, (i + 1) * PHI_CELLS);
 		}
 		yield;
 	}

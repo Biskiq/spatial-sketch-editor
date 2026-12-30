@@ -61,7 +61,7 @@ export const CAPTURE_NORMAL_BIAS = 0.02;
 
 /** Swap participants to their variants and reveal presentation-hidden walls. */
 export function beginBounceScene(options: BounceCaptureOptions): () => void {
-	const restoreScene = beginCaptureScene(options.scene, options.roots);
+	const restoreScene = beginCaptureScene(options.scene, options.roots, { shadowless: true });
 	const materials: [Mesh, Mesh['material']][] = [];
 	const shown: Object3D[] = [];
 	const fills: [Object3D, number][] = [];

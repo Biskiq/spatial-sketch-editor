@@ -17,6 +17,11 @@ var<private> aimTree: u32;
 var<private> aimKind: u32;
 
 struct View { eye: vec3f, up: vec3f, pane: u32 }
+/** Which pane an entry is, from one; \`NONE\` when it is none to aim by. */
+fn paneAt(entry: u32) -> u32 {
+	if (u.paneCount == 0u) { return NONE; }
+	return patches[u.panes + 4u * u.paneCount + (entry >> 2u)][entry & 3u];
+}
 fn paneRow(pane: u32, row: u32) -> vec3f { return bitcast<vec3f>(patches[u.panes + 4u * (pane - 1u) + row].xyz); }
 /** A point as a pane shows it. Pane 0 is none. */
 fn mirrored(x: vec3f, pane: u32) -> vec3f {

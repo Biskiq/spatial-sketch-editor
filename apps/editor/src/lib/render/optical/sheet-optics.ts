@@ -33,7 +33,7 @@ export const SHEET_IOR = 1.5;
 /** The qualified pane roughness ceiling (`[0, 0.2]` by the family grammar). */
 export const SHEET_MAX_ROUGHNESS = 0.2;
 
-/** The most reflected secondary views one frame adds for panes. */
+/** The most reflected views one frame adds for panes; panes in one plane share theirs. */
 export const MAX_PANE_REFLECTIONS = 2;
 
 export type Rgb = [number, number, number];

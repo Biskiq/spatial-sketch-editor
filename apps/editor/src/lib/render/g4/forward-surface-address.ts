@@ -2,6 +2,7 @@
  * G4 Stage 2a · Forward transport types, producer identity binding, V1 hit ->
  * SurfaceAddress adapter, independent-power payload builder and walk helpers.
  */
+import { ROULETTE_POWER } from './photon-records';
 import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
@@ -54,6 +55,7 @@ import { EMPTY_PREFIX_FLAGS, advancePrefixFlags } from './path';
 import type { SamplingPlan } from './sampling-plan';
 import type { QualifiedUnitConversion } from './units';
 import { dispersive, SPECTRAL_BUNDLE_LANES, type SpectralLanes } from './wavelength-lanes';
+import type { PlanarWalkDiagnosticEvent } from './planar-ownership';
 
 export type ForwardSpectralConfig =
 	| {
@@ -131,6 +133,16 @@ export type ForwardTransportContext = {
 	readonly gatheredSheets?: readonly string[];
 	/** Receivers also gather that light after one broad reflection (`reflected-gather.ts`). */
 	readonly gathersReflected?: boolean;
+	/**
+	 * Frozen `(sheetPath, solidPath)` planar words owned by the conditional planar integrator
+	 * (`planar-integrator.ts`). The point tracer suppresses ONLY the exact
+	 * `L -> sheet(T) -> solid(front T) -> [solid(back T) ->] opaque` incident deposit while
+	 * retaining all reflections, internal bounces, and subsequent bounces in the point complement.
+	 */
+	readonly ownedPlanarWords?: readonly {
+		readonly sheetPath: string | null;
+		readonly solidPath: string;
+	}[];
 	readonly opaqueProposalMode?: OpaqueProposalMode;
 	readonly proposalId?: string;
 	/** Optional registered WS6 launch guide; its key enters the proposal identity. */
@@ -378,6 +390,10 @@ export function deriveForwardProducerRecipe(input: {
 	readonly pathBudget?: PathBudget;
 	readonly gatheredSheets?: readonly string[];
 	readonly gathersReflected?: boolean;
+	readonly ownedPlanarWords?: readonly {
+		readonly sheetPath: string | null;
+		readonly solidPath: string;
+	}[];
 	readonly limits?: Partial<ForwardTransportLimits>;
 }): ForwardProducerRecipe {
 	if (input.launchGuide !== undefined) {
@@ -416,7 +432,7 @@ export function deriveForwardProducerRecipe(input: {
 		);
 	}
 	const limits: ForwardTransportLimits = { ...DEFAULT_FORWARD_LIMITS, ...input.limits };
-	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 'label-after-direction';
+	const opaqueMode: OpaqueProposalMode = input.opaqueProposalMode ?? 's-only-proposal';
 	const physicalRecipeKey = recipeKey('g4-forward-physical/v2', [
 		input.source.sourceId,
 		input.source.storedGain,
@@ -433,6 +449,11 @@ export function deriveForwardProducerRecipe(input: {
 				]
 			: []),
 	]);
+	// `ownedPlanarWords` is an estimator partition, not a sampling or physical law
+	// change. Keeping it out of the recipe key lets the guarded complement and the
+	// unguarded resident points use identical rows/draws for matched comparisons and
+	// for exact per-root conservation. Repair keys still include ownership explicitly
+	// (`kept-paths.ts`, `pilot-repair.ts`) so changed ownership never reuses raw roots.
 	const proposalKey = recipeKey('g4-forward-proposal/v2', [
 		sourceProposalFamily(input.source),
 		opaqueMode,
@@ -473,6 +494,7 @@ export function deriveForwardProducerRecipe(input: {
 		limits.maxBounces,
 		limits.maxTrianglesPerRoot,
 		limits.rouletteStartBounce,
+		ROULETTE_POWER,
 		limits.allowBoundedTruncation,
 		limits.maxMediumProbeSteps,
 	]);
@@ -624,7 +646,17 @@ export type WaitingBranch = {
 	readonly physicalDepth: number;
 	readonly at: Pick<
 		ForwardWalkState,
-		'currentNode' | 'stack' | 'flags' | 'origin' | 'direction' | 'from' | 'lastPath' | 'branchShare'
+		| 'currentNode'
+		| 'stack'
+		| 'flags'
+		| 'origin'
+		| 'direction'
+		| 'from'
+		| 'lastPath'
+		| 'branchShare'
+		| 'planarWordStage'
+		| 'planarWordSheet'
+		| 'planarWordSolid'
 	>;
 };
 
@@ -656,6 +688,17 @@ export type ForwardWalkState = {
 	 * `reflected` straight after one broad reflection that followed it.
 	 */
 	gathering: 'off' | 'clear' | 'gathered' | 'reflected';
+	/**
+	 * Disjoint planar-word state machine for `ownedPlanarWords`:
+	 * `0` = launch (ready for owned sheet), `1` = crossed owned sheet(T),
+	 * `2` = entered matched solid(front T, 0 internal bounces),
+	 * `5` = inside matched solid after 1 internal reflection (smooth-delta solids only),
+	 * `3` = exited matched solid(back T, after 0 or 1 internal bounce),
+	 * `4` = off (point complement owns all subsequent deposits).
+	 */
+	planarWordStage: 0 | 1 | 2 | 3 | 4 | 5;
+	planarWordSheet: string | null;
+	planarWordSolid: string | null;
 	throughput: Rgb;
 	/** Independent scalar power (mean conditional integrand of the lanes in spectral mode, or explicit power in rgb-control). */
 	scalarPower: number | null;
@@ -681,6 +724,10 @@ export type ForwardWalkState = {
 	interceptedPower: number;
 	omittedMassBound: number;
 	rouletteResidual: number;
+	/** Optional per-call ray observer for conservative spatial note marking. */
+	readonly onRay?: (origin: Vec3, direction: Vec3, distance: number) => void;
+	/** Optional physical-event observer for exact planar ownership attribution. */
+	readonly onPhysicalEvent?: (event: PlanarWalkDiagnosticEvent) => void;
 	passivityExcess: number;
 	nonPassiveEvents: number;
 };
