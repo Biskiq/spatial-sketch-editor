@@ -811,14 +811,12 @@ export function createCausticController(options: {
 			return 'ws6-allocation-pilot-missing';
 		const replicates = budget.replicates ?? DEFAULT_CAUSTIC_BUDGET.replicates;
 		const rootsPerReplicate = budget.rootsPerReplicate ?? DEFAULT_CAUSTIC_BUDGET.rootsPerReplicate;
-		const cap = replicates * rootsPerReplicate;
-		const most = ws6MostRoots({ ...DEFAULT_CAUSTIC_BUDGET, ...budget });
+		const cap = ws6MostRoots({ replicates, rootsPerReplicate });
 		if (plan.sources.length === 0) return 'ws6-allocation-empty-plan';
 		for (const source of plan.sources) {
 			if (typeof source.sourceId !== 'string' || !isCanonicalWs6TargetRoots(source.targetRoots))
 				return `ws6-allocation-target:${source.sourceId}`;
-			// Sources may have more where their pilots ask for it, never above the headroom of one.
-			if (source.targetRoots > most) return `ws6-allocation-cap:${source.sourceId}`;
+			if (source.targetRoots > cap) return `ws6-allocation-cap:${source.sourceId}`;
 			if (source.targetRoots % replicates !== 0) return `ws6-allocation-target:${source.sourceId}`;
 			const allocated = allocation.sources.find((entry) => entry.sourceId === source.sourceId);
 			if (!allocated) return `ws6-allocation-source-missing:${source.sourceId}`;

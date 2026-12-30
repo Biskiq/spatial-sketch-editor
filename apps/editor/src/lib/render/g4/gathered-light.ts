@@ -31,7 +31,6 @@ import {
 	type GatherSetup,
 } from './gather-block';
 import { resolveG4ExecutionMode } from './execution-mode';
-import { ws6GatherGoals, ws6GatherPilotSteps } from './ws6-gather-pilot';
 import { freezeReverseGatherSteps } from './reverse-gather-dispatch';
 import { openReverseGather } from './reverse-planar-gather';
 import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
@@ -90,20 +89,6 @@ export type GatheredField = {
 };
 
 /** Someone else who computes blocks. */
-/** Samples that a cell takes of a source in each batch, of light that comes straight. */
-export function gatherDirectSamples(
-	source: GatheredSource,
-	samples: number,
-	distantSamples?: number,
-): number {
-	if (source.kind === 'distant' && distantSamples !== undefined) {
-		const irradiance = Math.max(...source.irradiance.slice(0, 3).map(Math.abs), 0);
-		// A dim disc, as the moon, needs next to none.
-		return irradiance < 1 ? Math.min(distantSamples, 2) : distantSamples;
-	}
-	return source.kind === 'sky' && source.field.kind === 'uniform' && samples > 16 ? 16 : samples;
-}
-
 export type GatherHelper = {
 	/** How many more blocks it can take now. */
 	readonly room: number;
@@ -188,8 +173,6 @@ export function* createGatheredLightSteps(input: {
 	};
 	/** The GPU gathers: see `device-gather` in `reverse-gather-dispatch.ts`. */
 	readonly deviceGather?: boolean;
-	/** A GPU may give a cell fewer samples than are asked for: see `GatherSetup.goals`. */
-	readonly adaptive?: boolean;
 	/** Kinds of source whose certified cells the reverse integral may own; else what production admits. */
 	readonly reverseAdmitted?: ReadonlySet<GatheredSource['kind']>;
 	/** Told every sample of light that stays with the cells. */
@@ -230,25 +213,7 @@ export function* createGatheredLightSteps(input: {
 		open: () => openReverseGather(input.ctx, input.sheets),
 		...(input.reverseAdmitted ? { admitted: input.reverseAdmitted } : {}),
 	});
-	const sky = input.sources.filter((source) => source.kind === 'sky');
-	const goals = input.adaptive
-		? ws6GatherGoals(
-				leaves,
-				yield* ws6GatherPilotSteps({
-					ctx: input.ctx,
-					mesh: input.mesh,
-					bindings: input.bindings,
-					leafPatchKeys: input.leafPatchKeys,
-					sheets: input.sheets,
-					sources: sky,
-					// Apart from the streams of this run.
-					seed: (input.seed ^ 0x9e3779b9) >>> 0,
-					shadingByMaterialId: input.shadingByMaterialId,
-				}),
-			)
-		: undefined;
 	const setup: GatherSetup = {
-		...(goals ? { goals } : {}),
 		cells,
 		reverse,
 		sources: input.sources,
@@ -657,7 +622,22 @@ export function* createGatheredLightSteps(input: {
 					});
 			};
 			for (const entry of entries) {
-				const directSamples = gatherDirectSamples(entry.source, samples, options?.distantSamples);
+				const distantIrradiance =
+					entry.source.kind === 'distant'
+						? Math.max(
+								Math.abs(entry.source.irradiance[0] ?? 0),
+								Math.abs(entry.source.irradiance[1] ?? 0),
+								Math.abs(entry.source.irradiance[2] ?? 0),
+							)
+						: 0;
+				const directSamples =
+					entry.source.kind === 'distant' && options?.distantSamples !== undefined
+						? distantIrradiance < 1
+							? Math.min(options.distantSamples, 2)
+							: options.distantSamples
+						: entry.source.kind === 'sky' && entry.source.field.kind === 'uniform' && samples > 16
+							? 16
+							: samples;
 				const reflectedSamples = options?.reflectedSamples ?? samples;
 				entry.lastDirectSamples = directSamples;
 				entry.lastReflectedSamples = entry.reflected ? reflectedSamples : 0;

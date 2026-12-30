@@ -79,15 +79,11 @@ function fieldRoots(
 	}
 }
 
-/** Most roots that a budget ever gives one source. */
+/** Most roots that a budget gives one source: the same for each. */
 export const ws6MostRoots = (budget: {
 	readonly replicates: number;
 	readonly rootsPerReplicate: number;
-	readonly sourceHeadroom?: number;
-}): number =>
-	budget.replicates *
-	budget.rootsPerReplicate *
-	Math.max(1, Math.floor(budget.sourceHeadroom ?? 1));
+}): number => budget.replicates * budget.rootsPerReplicate;
 
 export type Ws6FieldPilot = {
 	readonly sources: readonly {

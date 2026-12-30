@@ -1,22 +1,39 @@
 /**
- * Where the gather's points fall on a cell of unlike triangles, by the shader's own functions: the
- * share of each triangle, and the mean place, against its area. The control takes the triangle and
- * the place within it from one word cut in equal parts, which is uneven unless the triangles are.
+ * Where the gather's points fall on a cell, by the shader's own functions: the share of each
+ * triangle, and the mean place, against its area. The control takes the triangle and the place
+ * within it from one word cut in equal parts, which is uneven unless the triangles are.
  */
 import { COMPUTE, MAP_READ, openDevice, USAGE } from '$lib/render/gpu-view/device';
+import { LATTICE } from '$lib/render/g4/receiver-gather';
 import { gatherPointsWgsl } from '$lib/render/gpu-photons/wgsl/gather-points';
 
-const POINTS = 1 << 14;
+const POINTS = 1 << 18;
 const SALTS = 8;
+/** Samples of one call, as the gather asks for them. */
+const CALL = 16;
 
 /** Triangles of one plane, `[ax, ay, bx, by, cx, cy]`: a square's half, a sliver and a mote. */
-const CELL = [
+const UNLIKE = [
 	[0, 0, 1, 0, 0, 1],
 	[1, 0, 9, 0, 1, 0.01],
 	[2, 2, 2.1, 2, 2, 2.1],
 ];
+/** Two of one size, which take the grid of the gather instead. */
+const ALIKE = [
+	[0, 0, 1, 0, 0, 1],
+	[2, 0, 3, 0, 2, 1],
+];
 
 export async function samplePoints() {
+	const [unlike, alike] = [await pointsOf(UNLIKE), await pointsOf(ALIKE)];
+	return [
+		{ name: 'unlike', ...unlike.gather },
+		{ name: 'alike', ...alike.gather },
+		{ name: 'legacy', ...unlike.legacy },
+	];
+}
+
+async function pointsOf(CELL: readonly number[][]) {
 	const areas = CELL.map(([ax, ay, bx, by, cx, cy]) => Math.abs((bx! - ax!) * (cy! - ay!) - (cx! - ax!) * (by! - ay!)) / 2);
 	const total = areas.reduce((a, b) => a + b, 0);
 	const rows = new Float32Array(12 * CELL.length);
@@ -28,17 +45,27 @@ export async function samplePoints() {
 const ANON = 0xfffffffeu;
 @group(0) @binding(0) var<storage, read> launch: array<vec4f>;
 @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
-${gatherPointsWgsl()}
+var<private> state: u32;
+fn next() -> f32 {
+	state = state * 747796405u + 2891336453u;
+	let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return f32(((word >> 22u) ^ word) >> 8u) / 16777216.;
+}
+${gatherPointsWgsl(3)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-	let k = id.x % ${POINTS}u;
-	let seed = mixed(id.x / ${POINTS}u + 1u);
+	let k = id.x % ${CALL}u;
 	let header = vec4f(0., 0., 1., bitcast<f32>(0u));
-	let u0 = f32(sobolWord(k, seed, 0u) >> 8u) / 16777216.;
-	let u1 = f32(sobolWord(k, seed, 1u) >> 8u) / 16777216.;
-	let inside = pointInside(header, ${CELL.length}u, u0, u1).position;
-	let whole = u0 * ${CELL.length}.;
-	let legacy = pointOn(header, ${CELL.length}u, u0, fract(whole), u1).position;
-	out[id.x] = vec4f(inside.xy, legacy.xy);
+	// One shift to a call, and draws of its own to each sample, as the gather has them.
+	state = (id.x / ${CALL}u) * 0x9e3779b9u + 0x51ed270bu;
+	next();
+	let shift = vec2f(next(), next());
+	state = id.x * 0x85ebca6bu + 0x27d4eb2fu;
+	next();
+	let spread = fract(shift + f32(k) * vec2f(${LATTICE[0]}, ${LATTICE[1]}));
+	let gather = pointOnStratified(header, ${CELL.length}u, k, ${CALL}u, spread).position;
+	let u0 = next();
+	let legacy = pointOn(header, ${CELL.length}u, u0, fract(u0 * ${CELL.length}.), next()).position;
+	out[id.x] = vec4f(gather.xy, legacy.xy);
 }`,
 	});
 	const layout = device.createBindGroupLayout({
@@ -72,7 +99,7 @@ ${gatherPointsWgsl()}
 		const all = [side(ax!, ay!, bx!, by!), side(bx!, by!, cx!, cy!), side(cx!, cy!, ax!, ay!)];
 		return all.every((s) => s >= -1e-5) || all.every((s) => s <= 1e-5);
 	};
-	return (['inside', 'legacy'] as const).map((name, at) => {
+	const [gather, legacy] = [0, 1].map((at) => {
 		let share = 0;
 		let place = 0;
 		for (let salt = 0; salt < SALTS; salt++) {
@@ -88,6 +115,7 @@ ${gatherPointsWgsl()}
 			share = Math.max(share, ...hits.map((n, t) => Math.abs(n / POINTS - areas[t]! / total)));
 			place = Math.max(place, Math.hypot(centre[0]! - mean[0]!, centre[1]! - mean[1]!));
 		}
-		return { name, share, place };
+		return { share, place };
 	});
+	return { gather: gather!, legacy: legacy! };
 }

@@ -65,8 +65,6 @@ export type GatherCellOwner = (
 /** Everything that the light of the skies of a World follows from. */
 export type SkyGather = {
 	readonly cells: GatherCells;
-	/** What an adaptive gather holds each cell to, four numbers to a cell. */
-	readonly goals?: Float32Array;
 	/** What each of the cells' materials does with light. */
 	readonly looks: readonly string[];
 	readonly objects: WorldObjects;
@@ -183,8 +181,8 @@ function changedParts(before: WorldObjects, now: WorldObjects, grid: GatherGrid)
 
 /** Of each cell its place among those before, if it is the same cell in every number. */
 export function* sameCellsSteps(
-	before: Pick<SkyGather, 'cells' | 'looks' | 'goals'>,
-	now: Pick<SkyGather, 'cells' | 'looks' | 'goals'>,
+	before: Pick<SkyGather, 'cells' | 'looks'>,
+	now: Pick<SkyGather, 'cells' | 'looks'>,
 ): Generator<void, Uint32Array, void> {
 	const [a, b] = [before.cells, now.cells];
 	const placeOf = new Map<number, number>();
@@ -197,9 +195,6 @@ export function* sameCellsSteps(
 	const alike = (i: number, j: number) => {
 		const [from, to, own] = [a.starts[i]!, a.starts[i + 1]!, b.starts[j]!];
 		if (to - from !== b.starts[j + 1]! - own || lookOf(before, i) !== lookOf(now, j)) return false;
-		// What a cell is held to decides how many samples it takes.
-		for (let k = 0; k < 4; k++)
-			if (before.goals?.[4 * i + k] !== now.goals?.[4 * j + k]) return false;
 		for (let k = 0; k < 4; k++) if (a.frames[4 * i + k] !== b.frames[4 * j + k]) return false;
 		for (let k = 0; k < to - from; k++) if (a.areas[from + k] !== b.areas[own + k]) return false;
 		for (let k = 0; k < 9 * (to - from); k++)
@@ -231,13 +226,13 @@ export function leaveOwned(
 
 /** What a distant or sky source sends the cells, and how they ask for it, by name. */
 function skyName(
-	{ sources, air, seed, goals }: GatherSetup,
+	{ sources, air, seed }: GatherSetup,
 	source: number,
 	samples: number,
 	quantum: number,
 ): string {
 	const hasher = new ValueHasher();
-	hasher.text(JSON.stringify([source, samples, seed, quantum, air.fog, air.weather, !!goals]));
+	hasher.text(JSON.stringify([source, samples, seed, quantum, air.fog, air.weather]));
 	hasher.text(JSON.stringify(air.rectEmitters ?? null));
 	const own = sources[source]!;
 	if (own.kind === 'distant') {
@@ -273,7 +268,6 @@ export function describeSkies(input: {
 	);
 	return {
 		cells: setup.cells,
-		...(setup.goals ? { goals: setup.goals } : {}),
 		looks: setup.cells.materials.map((id) => JSON.stringify(setup.receivers.get(id)) ?? ''),
 		objects,
 		sheets: JSON.stringify([

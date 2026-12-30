@@ -225,68 +225,6 @@ async function gathered(name: string, most: number) {
 	};
 }
 
-/**
- * The adaptive gather takes other draws than the CPU, so the two are held to each other by their
- * spread: of each cell by its eight batches, and of all cells together.
- */
-async function adapted(name: string, most: number, samples: number) {
-	const { scene, tracer, setup: { plan } } = await worldOf(name);
-	const contexts = plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId));
-	const { shading, fog, weather, rectEmitters } = contexts[0]!;
-	const sources = contexts.map(({ source }) => source).filter(isGatheredSource);
-	const sheets = drainSteps(gatherSheetsSteps(scene));
-	const cells = cellsOf(scene, most);
-	// Every cell held to a share of its own light, which is what a light that is not a sky's asks.
-	const goals = new Float32Array(4 * cells.count);
-	for (let i = 0; i < cells.count; i++) goals[4 * i + 3] = 0.03 * Math.sqrt(cells.frames[4 * i + 3]!);
-	const setup: GatherSetup = { cells, sources, sheetCount: sheets.byPath.size, air: { fog, weather, rectEmitters } as GatherSetup['air'], seed: 12345, receivers: shading, surfaces: shading };
-	const blocks = openGatherBlocks(scene, sheets, setup);
-	const gpu = createGpuGatherTracer({});
-	let tell = () => {};
-	const session = gpu.gather({ scene, setup: { ...setup, goals }, onRoom: () => tell() });
-	for (let i = 0; i < 1200 && !session.helpers().length && !gpu.status().refused; i++)
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	const [helper] = session.helpers();
-	if (!helper) return { refused: gpu.status().refused };
-	const out: Record<string, { cells: number; far: number; cpu: number; gpu: number; se: number }> = {};
-	for (const [source, { sourceId }] of sources.entries()) {
-		const sum = (out[sourceId] = { cells: 0, far: 0, cpu: 0, gpu: 0, se: 0 });
-		const totals = [new Float64Array(GATHER_BATCHES), new Float64Array(GATHER_BATCHES)];
-		for (let from = 0; from < cells.count; from += 256) {
-			const request: GatherRequest = { source, from, to: Math.min(cells.count, from + 256), samples, batches: GATHER_BATCHES, batch: null, visit: 0 };
-			while (helper.room <= 0) await new Promise<void>((resolve) => (tell = resolve));
-			const theirs = await helper.gather(request);
-			if (!theirs) return { refused: 'returned' };
-			const mine = drainSteps(blocks.steps(request));
-			const row = 3 * (request.to - request.from);
-			for (let cell = 0; cell < request.to - request.from; cell++) {
-				const area = cells.frames[4 * (from + cell) + 3]!;
-				const of = (block: GatherBlock, side: number) =>
-					Array.from({ length: GATHER_BATCHES }, (_, b) => {
-						let light = 0;
-						for (let c = 0; c < 3; c++) light += block.sums[b * row + 3 * cell + c]!;
-						totals[side]![b]! += (light * area) / samples;
-						return light / samples;
-					});
-				const [a, b] = [of(mine, 0), of(theirs, 1)];
-				const mean = (v: number[]) => v.reduce((x, y) => x + y, 0) / v.length;
-				const [ma, mb] = [mean(a), mean(b)];
-				const spread = (v: number[], m: number) => v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length * (v.length - 1));
-				const se = Math.sqrt(spread(a, ma) + spread(b, mb));
-				if (ma === 0 && mb === 0) continue;
-				sum.cells++;
-				sum.far += Number(Math.abs(ma - mb) > 5 * se + 1e-3 * Math.abs(ma));
-			}
-		}
-		const mean = (v: Float64Array) => v.reduce((x, y) => x + y, 0) / v.length;
-		const [ma, mb] = [mean(totals[0]!), mean(totals[1]!)];
-		const spread = (v: Float64Array, m: number) => v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length * (v.length - 1));
-		Object.assign(sum, { cpu: ma, gpu: mb, se: Math.sqrt(spread(totals[0]!, ma) + spread(totals[1]!, mb)) });
-	}
-	session.end();
-	return { sources: out };
-}
-
 /** The records of these ranges by a tracer and a session of their own, `together` at a time. */
 async function recordsOf(world: Awaited<ReturnType<typeof worldOf>>, ranges: readonly OrderedRootRange[], together: number, scene = world.scene) {
 	const { tracer, setup } = world;
@@ -574,7 +512,6 @@ Object.assign(window, {
 	},
 	gathered,
 	samplePoints,
-	adapted,
 	gatherRepaired: async (name: string, cells: number) => {
 		const { update, tracer, setup } = await worldOf(name);
 		return gatherRepaired(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));

@@ -137,15 +137,6 @@ export type CausticBudget = {
 	 * replay that asks why gathered light missed its goal has to ask for more of them too.
 	 */
 	readonly gatherScale?: number;
-	/**
-	 * How many times the base count of the others a source may have where the independent pilots ask
-	 * for more than the base, and the mean over all sources that they may come to. 1 when absent:
-	 * every source then keeps within its base count, `replicates * rootsPerReplicate`.
-	 */
-	readonly sourceHeadroom?: number;
-	readonly workMultiple?: number;
-	/** A GPU may give a cell fewer of the gathered samples, by a small gather of its own. */
-	readonly adaptiveGather?: boolean;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
 	readonly cpuBytes: number;
 	readonly maxBounces: number;
@@ -158,9 +149,6 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	pathBudgets: true,
 	replicates: 8,
 	rootsPerReplicate: 32_768,
-	sourceHeadroom: 8,
-	workMultiple: 3,
-	adaptiveGather: true,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 131_072,
@@ -1392,29 +1380,24 @@ export type Ws6FieldResult =
 
 /** One operator per source: every moment of that source's light is reconstructed with it. */
 export type Ws6FieldOperators = {
-	/** Of the sources with the fewest roots. */
 	readonly base: Ws6NeumannOperator;
 	readonly broad: Ws6NeumannOperator | null;
 	readonly minimumCumulativeRoots: number;
-	/** Of the sources with more roots than the fewest: narrower, by their own counts. */
-	readonly bySource?: ReadonlyMap<string, Ws6NeumannOperator>;
 };
 
 export const ws6OperatorOf = (
-	{ base, broad, bySource }: Pick<Ws6FieldOperators, 'base' | 'broad' | 'bySource'>,
+	{ base, broad }: Pick<Ws6FieldOperators, 'base' | 'broad'>,
 	broadSources: ReadonlySet<string> | undefined,
 	sourceId: string,
-): Ws6NeumannOperator =>
-	bySource?.get(sourceId) ?? (broad && broadSources?.has(sourceId) ? broad : base);
+): Ws6NeumannOperator => (broad && broadSources?.has(sourceId) ? broad : base);
 
 /** What a report says of the operators themselves. */
 export function* ws6OperatorReportSteps({
 	base,
 	broad,
-	bySource,
 	minimumCumulativeRoots,
 }: Ws6FieldOperators) {
-	const all = [base, ...(broad ? [broad] : []), ...new Set(bySource?.values())];
+	const all = [base, ...(broad ? [broad] : [])];
 	return {
 		selected: 'ws6-neumann-1' as const,
 		recipe: 'ws6-neumann-1' as const,
@@ -1460,40 +1443,7 @@ export function* ws6FieldOperatorSteps(
 	if (sourceIds.some((sourceId) => input.broadSources?.has(sourceId))) {
 		broad = yield* widerWs6OperatorSteps(base.operator, WS6_BROAD_RADIUS_SCALE);
 	}
-	// A source with more roots is smoothed by its own count, over the same topology.
-	const bySource = new Map<string, Ws6NeumannOperator>();
-	const narrower = new Map<string, Ws6NeumannOperator>();
-	for (const sourceId of sourceIds) {
-		const own = resolveWs6MinimumCumulativeRoots([
-			{ stratumId: sourceId, replicateRoots: input.committedBySource[sourceId]!, required: true },
-		]);
-		if (!own.ok) return own;
-		if (own.minimumCumulativeRoots === minimumCumulativeRoots) continue;
-		const wide = input.broadSources?.has(sourceId) === true;
-		const key = `${own.minimumCumulativeRoots}|${wide}`;
-		let operator = narrower.get(key);
-		if (!operator) {
-			const built = yield* ws6NeumannOperatorFromMeshSteps({
-				...shared,
-				minimumCumulativeRoots: own.minimumCumulativeRoots,
-			});
-			if (!built.ok) return built;
-			operator = wide
-				? yield* widerWs6OperatorSteps(built.operator, WS6_BROAD_RADIUS_SCALE)
-				: built.operator;
-			narrower.set(key, operator);
-		}
-		bySource.set(sourceId, operator);
-	}
-	return {
-		ok: true,
-		operators: {
-			base: base.operator,
-			broad,
-			minimumCumulativeRoots,
-			...(bySource.size ? { bySource } : {}),
-		},
-	};
+	return { ok: true, operators: { base: base.operator, broad, minimumCumulativeRoots } };
 }
 
 export function buildWs6ReconstructedField(input: Ws6FieldInput): Ws6FieldResult {

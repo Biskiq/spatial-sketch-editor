@@ -60,10 +60,8 @@ describe('allocation of kept light under new gains', () => {
 		expect(under('unresolved-discovery').budgetCapped).toBe(false);
 	});
 
-	it('takes no more for one source than the headroom of the budget, and says no shortfall of it', () => {
-		const loud = allowed(CAP) * 2;
+	it('gives every source the same ceiling, and says no shortfall of kept light above it', () => {
 		const budget = { replicates: 8, rootsPerReplicate: CAP / 8 };
-		expect([1, 4].map((sourceHeadroom) => ws6MostRoots({ ...budget, sourceHeadroom }))).toEqual([CAP, 4 * CAP]);
 		expect(ws6MostRoots(budget)).toBe(CAP);
 		// Kept light that was given more is not short of it.
 		const own = pilot(allowed(CAP) * 1.5, 0, [1, 0, 0, 0]);

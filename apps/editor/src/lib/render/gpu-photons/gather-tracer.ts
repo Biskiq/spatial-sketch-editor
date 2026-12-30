@@ -147,7 +147,7 @@ export function createGpuGatherTracer(options: {
 		GATHER_SHEET_TIERS.find((tier) => tier >= sheets) ?? GATHER_SHEET_TIERS.at(-1)!;
 
 	function* packBase({ scene, setup }: Gather) {
-		const { air, cells, seed, sources, surfaces, receivers, goals } = setup;
+		const { air, cells, seed, sources, surfaces, receivers } = setup;
 		const packed = packScene(scene);
 		const refusal = photonRefusal(scene, packed.materials, surfaces);
 		if (refusal) return refusal;
@@ -241,17 +241,13 @@ export function createGpuGatherTracer(options: {
 		}
 		const cellMetaRow = rows.add(Math.max(1, cells.count));
 		const cellCanReduce = new Uint8Array(cells.count);
-		const goalRow = goals ? rows.add(cells.count) : 0;
-		if (goals)
-			for (let i = 0; i < cells.count; i++)
-				rows.floats(goalRow + i, goals.subarray(4 * i, 4 * i + 4));
 		for (let i = 0; i < cells.count; i++) {
 			if (i % 4096 === 4095) yield;
 			const mi = cells.material[i]!;
 			const metaRow = mi >= 0 ? matMetaRowByMat[mi]! : NONE;
 			cellCanReduce[i] = mi < 0 || matSeparable[mi] === 1 ? 1 : 0;
 			rows.floats(cellMetaRow + i, [cells.frames[4 * i + 3]!]);
-			rows.words(cellMetaRow + i, [metaRow, goalRow ? goalRow + i : 0, 0], 1);
+			rows.words(cellMetaRow + i, [metaRow, 0, 0], 1);
 		}
 		const table = rows.pack();
 		const litFrom = table.length / 4;

@@ -7,9 +7,9 @@ import { GATHERED_PLANE } from '../../g4/solve-help';
 
 /** Words of a cell's note: a bit for each part of a grid over the World. */
 export const GATHER_NOTE_WORDS = 16;
-/** Words that a cell leaves in one batch: queries, samples with light and the most of one, the
- * samples that it took, and samples with light, the most and the total for each sheet. */
-export const gatherItemWords = (sheets: number): number => 4 + 3 * sheets;
+/** Words that a cell leaves in one batch: queries, samples with light and the most of one, and the
+ * same with their total for each sheet. */
+export const gatherItemWords = (sheets: number): number => 3 + 3 * sheets;
 export const TAKE_OVER_UNIFORM_WORDS = 12;
 
 /** Marks every part of the grid that a ray comes near: along its longest axis, slab after slab. */
@@ -119,7 +119,7 @@ ${WORDS_WGSL}
 		if ((oldEvidence[seen + w] & asked[u.cells + w]) != 0u) { return; }
 	}
 	for (var w = 0u; w < NOTE; w++) { evidence[u.evidence + NOTE * cell + w] = oldEvidence[seen + w]; }
-	let words = 4u + 3u * u.sheets;
+	let words = 3u + 3u * u.sheets;
 	for (var b = 0u; b < 8u; b++) {
 		for (var c = 0u; c < 3u; c++) {
 			planes[u.planes + 3u * (b * u.cells + cell) + c] = oldPlanes[u.oldPlanes + 3u * (b * u.oldCells + old) + c];
@@ -131,7 +131,7 @@ ${WORDS_WGSL}
 		atomicAdd(&landed[note + 1u], oldEvidence[from_]);
 		if (oldEvidence[from_ + 1u] > 0u) { noteLit(note, oldEvidence[from_ + 1u], oldEvidence[from_ + 2u]); }
 		for (var s = 0u; s < u.sheets; s++) {
-			let at = from_ + 4u + 3u * s;
+			let at = from_ + 3u + 3u * s;
 			if (oldEvidence[at] == 0u) { continue; }
 			noteSheet(note, s, oldEvidence[at], oldEvidence[at + 1u], bitcast<f32>(oldEvidence[at + 2u]) * u.scale);
 		}

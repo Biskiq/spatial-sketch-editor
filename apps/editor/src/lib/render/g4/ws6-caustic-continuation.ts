@@ -146,8 +146,6 @@ import {
 	type PathBudget,
 } from './path-budgets';
 import { createEarlyPilots } from './early-pilots';
-import { ws6PhotonDesign, ws6PhotonRoots, type Ws6PhotonDesign } from './ws6-photon-goals';
-import { runWs6GatherPilot, runWs6OwnedPilot } from './ws6-allocation-pilot';
 import { runResidentPilots, type PilotVerdict } from './resident-pilots';
 import type { PilotSession } from './solve-help';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, WS6_PILOT_WAVE_ROOTS } from './ws6-pilots';
@@ -294,7 +292,6 @@ import { createUFieldSmootherSteps } from './u-field-smoother';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 import {
 	scaleWs6FieldPilot,
-	type Ws6FieldPilot,
 	validWs6FieldPilot,
 	ws6GainShortfall,
 	ws6MostRoots,
@@ -307,7 +304,6 @@ import {
 	createGatheredLightSteps,
 	gatheredLightBytes,
 	isSampledWhereSeen,
-	gatherDirectSamples,
 	type GatheredField,
 	type GatheredLight,
 } from './gathered-light';
@@ -2756,11 +2752,8 @@ async function runProductionSession(
 					? discoverPlanarWords(scene, admitted, apertures ? { apertures } : {})
 					: null;
 			planarDispatch = kind === 'allocate' ? null : discoverOwnWords();
-			const ownedPlanarWordsOf = (
-				source: ForwardTransportContext['source'],
-				table = planarDispatch,
-			) => {
-				const list = table?.bySource.get(source.sourceId);
+			const ownedPlanarWordsOf = (source: ForwardTransportContext['source']) => {
+				const list = planarDispatch?.bySource.get(source.sourceId);
 				if (!list || list.length === 0) return {};
 				return {
 					ownedPlanarWords: list.map((w) => ({
@@ -2902,8 +2895,6 @@ async function runProductionSession(
 			let design: {
 				readonly allocation: Ws6ValidationAllocation;
 				readonly pilotPerReplicate: number;
-				/** Where the budget lets a source have more than its base count. */
-				readonly photons?: Ws6PhotonDesign;
 			} | null = null;
 			const pathBudgets = new Map<string, PathBudget>();
 			/** Pilots were traced by whoever traces paths in seconds. */
@@ -3554,132 +3545,6 @@ async function runProductionSession(
 				const allocation = allocationRun.value;
 				sums?.end();
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
-				// Without a GPU to trace more photons, every source stays at its base count. By the
-				// device alone, not by where these pilots ran: the plan is the same either way.
-				let photons: Ws6PhotonDesign | undefined;
-				const { terminalTargets: aimed, fieldPilot: noisy } = allocation;
-				const spends = aimed && noisy && (budget.sourceHeadroom ?? 1) > 1;
-				if (spends) help ??= beginHelp(null);
-				if (spends && help?.gathersOnDevice?.()) {
-					const run = <T>(steps: Generator<void, T, void>) =>
-						runCooperativeSteps(steps, sliceClock, designStopped);
-					// Photons of words that the planar cohort will own are not drawn: the noise of the
-					// others is what more roots take away. Goals keep the light of all of them.
-					let aims: Ws6TerminalTargets = aimed;
-					let noise: Ws6FieldPilot = noisy;
-					const words = discoverOwnWords();
-					const owning = admitted.filter(({ sourceId }) => words?.bySource.get(sourceId)?.length);
-					if (owning.length && paths?.pilots) {
-						const contexts = owning.map((source) => ({
-							...openWave(source, 0, WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT),
-							...ownedPlanarWordsOf(source, words),
-						}));
-						const excluded = contexts.every((own) => own.pathBudget && own.launchGuide)
-							? await runWs6OwnedPilot({
-									pilots: paths.pilots,
-									session: {
-										scene,
-										contexts,
-										mesh: activeMesh,
-										bindings: activePatchBindings,
-										leafPatchKeys: activeLeafPatchKeys,
-										shadingByMaterialId: shadingOfMaterials(),
-									},
-									replicates: WS6_REPLICATE_COUNT,
-									rootsPerReplicate: WS6_PILOT_WAVE_ROOTS / WS6_REPLICATE_COUNT,
-									floorM: WS6_ADAPTIVE_FLOOR_M,
-									regions,
-									mesh: activeMesh,
-									clock: sliceClock,
-									stopped: designStopped,
-								})
-							: null;
-						if (designStopped()) return failOpen(stoppedOutcome());
-						const again =
-							excluded &&
-							(await run(
-								ws6ValidationAllocationSteps({
-									mesh: activeMesh,
-									regions: variance.regions,
-									leafChannelsBySource: { ...variance.leafChannelsBySource, ...excluded },
-									channelCount: variance.channelCount,
-									maxRootsPerSource: budget.replicates * budget.rootsPerReplicate,
-									sources: allocationSources,
-									litChartKeys,
-									replicateCount: WS6_REPLICATE_COUNT,
-								}),
-							));
-						if (designStopped()) return failOpen(stoppedOutcome());
-						const own = again?.value;
-						if (own?.terminalTargets && own.fieldPilot) {
-							const spread = new Map(
-								own.terminalTargets.objectives.map((goal) => [
-									goal.objectiveId,
-									goal.varianceBySource,
-								]),
-							);
-							aims = {
-								...aimed,
-								objectives: aimed.objectives.map((goal) => ({
-									...goal,
-									varianceBySource: spread.get(goal.objectiveId) ?? goal.varianceBySource,
-								})),
-							};
-							noise = { products: noisy.products, sources: own.fieldPilot.sources };
-						} else labels.add('ws6-owned-pilot-missing');
-					}
-					const gathered =
-						gatherSheets && gatheredSources.length
-							? await runWs6GatherPilot({
-									pilot: {
-										ctx: { scene, ...air },
-										mesh: activeMesh,
-										bindings: activePatchBindings,
-										leafPatchKeys: activeLeafPatchKeys,
-										sheets: gatherSheets,
-										sources: gatheredSources,
-										seed: hashWords128(`g4-gather-pilot/v1:${pathStream('gather')}`)[0],
-										shadingByMaterialId: shadingOfMaterials(),
-										batches: GATHER_BATCHES,
-										reflected: { sourceIds: reflectedSources, surfaces: shading },
-									},
-									help,
-									clock: sliceClock,
-									run,
-									stopped: designStopped,
-								})
-							: null;
-					if (designStopped()) return failOpen(stoppedOutcome());
-					sliceClock.beginUnit(SESSION_PHASE);
-					// The targets count cells in the order of their ids.
-					const perLeaf = activeMesh.cells
-						.filter((cell) => cell.isLeaf)
-						.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0))
-						.map(({ cellId, chartKey, coveredAreaM2 }) => {
-							const flux = [0, 0, 0];
-							for (const sourceId of aimed.sourceIds)
-								for (const [c, part] of (
-									variance.leafChannelsBySource[sourceId]?.[cellId] ?? []
-								).entries())
-									flux[c]! += part.mean;
-							return { chartKey, areaM2: coveredAreaM2, flux };
-						});
-					const scale = GATHER_BATCHES * Math.max(1, Math.floor(budget.gatherScale ?? 1));
-					photons = ws6PhotonDesign(aims, perLeaf, gathered, noise, {
-						direct: gatheredSources.map(
-							(source) =>
-								scale *
-								gatherDirectSamples(
-									source,
-									GATHER_SAMPLES_PER_BATCH,
-									GATHER_DISTANT_SAMPLES_PER_BATCH,
-								),
-						),
-						reflected: gatheredSources.map(({ sourceId }) =>
-							reflectedSources.has(sourceId) ? scale * GATHER_REFLECTED_SAMPLES_PER_BATCH : 0,
-						),
-					});
-				}
 				if (selection.refined) {
 					adaptiveRefinement = partitionOf(
 						baseCells,
@@ -3694,7 +3559,7 @@ async function runProductionSession(
 						adaptiveRefinement.partitionGeneration,
 					]);
 				}
-				design = { allocation, pilotPerReplicate, ...(photons ? { photons } : {}) };
+				design = { allocation, pilotPerReplicate };
 			}
 			// A recipe describes the whole scene, so one source is a slice of its own.
 			const recipes: ProducerGuideRecipe[] = [];
@@ -3796,7 +3661,7 @@ async function runProductionSession(
 						),
 					);
 				const baseExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
-				const atBase = allocated.sources.map((source) => {
+				const planned = allocated.sources.map((source) => {
 					const desiredRoots = Math.max(
 						source.targetRoots,
 						design!.allocation.fieldTargets[source.sourceId] ?? WS6_BASE_ROOTS,
@@ -3808,33 +3673,12 @@ async function runProductionSession(
 					return {
 						source,
 						desiredRoots,
+						exponent,
 						targetRoots: WS6_BASE_ROOTS * 2 ** exponent,
 						sparse:
 							source.sparseFloorApplied ||
 							source.stopLimitedAtSparseFloor ||
 							source.unresolvedFlags.includes('sparse-caster-support'),
-					};
-				});
-				// What the pilots of the design ask for beyond the base count of a capped source.
-				const headroom = Math.max(1, Math.floor(budget.sourceHeadroom ?? 1));
-				const extended = design!.photons
-					? ws6PhotonRoots(
-							design!.photons,
-							new Map(atBase.map((entry) => [entry.source.sourceId, entry.targetRoots])),
-							{
-								cap: WS6_BASE_ROOTS * 2 ** baseExponent,
-								headroom,
-								workMultiple: Math.max(1, budget.workMultiple ?? 1),
-							},
-						)
-					: null;
-				const planned = atBase.map((entry) => {
-					const targetRoots = extended?.get(entry.source.sourceId) ?? entry.targetRoots;
-					return {
-						...entry,
-						targetRoots,
-						capRoots: Math.max(targetRoots, budgetCap),
-						exponent: Math.log2(targetRoots / WS6_BASE_ROOTS),
 					};
 				});
 				const aimsOf = (sourceId: string) => {
@@ -3859,7 +3703,7 @@ async function runProductionSession(
 					...aimsOf(entry.source.sourceId),
 					sourceId: entry.source.sourceId,
 					targetRoots: entry.targetRoots,
-					capRoots: entry.capRoots,
+					capRoots: budgetCap,
 					exponent: entry.exponent,
 					sparse: entry.sparse,
 					unresolvedFlags: entry.source.unresolvedFlags,
@@ -4187,8 +4031,6 @@ async function runProductionSession(
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					deviceGather: residentSession !== null || help?.gathersOnDevice?.() === true,
-					// A first light takes one sample, which nothing can take fewer of.
-					adaptive: kind !== 'direct' && budget.adaptiveGather === true,
 					...(collector
 						? {
 								onSample: (deposit) => collector.collectGathered(deposit),

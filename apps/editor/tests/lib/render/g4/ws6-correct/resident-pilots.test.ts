@@ -4,7 +4,7 @@ import type { ForwardTransportContext } from '$lib/render/g4/forward-transport';
 import { traceForwardRoot, validateForwardProducerBinding } from '$lib/render/g4/forward-transport';
 import { pathAim } from '$lib/render/g4/path-budgets';
 import { pilotsProve, pilotsUncertain, runResidentPilots } from '$lib/render/g4/resident-pilots';
-import type { CasterPilots, PathRecorder, PilotSession } from '$lib/render/g4/solve-help';
+import type { CasterPilots, PathRecorder, PilotSession, SolveHelp } from '$lib/render/g4/solve-help';
 import { runWs6MeshSteps, ws6PilotSpreadSteps, type Ws6PilotStream } from '$lib/render/g4/ws6-adaptive-mesh';
 import { WS6_REPLICATE_COUNT } from '$lib/render/g4/ws6-allocation';
 import { allocateCausticProductionPlan } from '$lib/render/g4/ws6-caustic-continuation';
@@ -138,6 +138,49 @@ describe('a plan from sums of its pilots', () => {
 			expect(gpu.state.ended).toBeGreaterThan(0);
 		}
 	}, 120_000);
+});
+
+describe('the work of a plan', () => {
+	it('is the same where a GPU gathers: one pilot, no gather of its own, and no source above the budget', async () => {
+		const fixture = await mirrorScene({ twoSources: true, dielectric: true });
+		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const budget = { rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true };
+		const planOf = async (help?: SolveHelp) => {
+			const gpu = summer(null);
+			const planned = await allocateCausticProductionPlan({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob(budget),
+				id: 2,
+				stopped: () => false,
+				observers: { paths: { record, pilots: gpu.pilots }, capacity: createOpticalCapacity(), ...(help ? { helpers: help } : {}) },
+			});
+			if (!planned.ok) throw new Error(JSON.stringify(planned));
+			return { plan: planned.plan, sessions: gpu.state.ended };
+		};
+		let gathers = 0;
+		const device: SolveHelp = {
+			beginSolve: () => ({
+				refused: () => null,
+				gathersOnDevice: () => true,
+				gather: () => void gathers++,
+				trace: () => {},
+				gatherers: () => [],
+				tracers: () => [],
+				smoothers: () => [],
+				end: () => {},
+			}),
+		};
+		const [alone, helped] = [await planOf(), await planOf(device)];
+		const cap = WS6_REPLICATE_COUNT * budget.rootsPerReplicate;
+		// The pilots ask for more than the budget has, so there is something to spend more on.
+		expect(helped.plan.sources.some(({ planReasons }) => planReasons.some((why) => why.startsWith('predicted-target-shortfall:')))).toBe(true);
+		expect(helped.plan.sources.map(({ targetRoots, capRoots }) => [targetRoots, capRoots])).toEqual(helped.plan.sources.map(() => [cap, cap]));
+		expect(helped.plan.workRoots).toBe(cap * helped.plan.sources.length);
+		expect(rounded(helped.plan.sources)).toEqual(rounded(alone.plan.sources));
+		expect([helped.sessions, gathers]).toEqual([alone.sessions, 0]);
+	}, 60_000);
 });
 
 describe('evidence of a caster', () => {

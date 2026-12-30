@@ -250,12 +250,12 @@ try {
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather beside the integral, ${edit}  ${JSON.stringify(sum)}`);
 			}
 		}
-		// Even points stay even on triangles of unlike size; the control shows that the check can fail.
+		// Points fall by area on triangles of unlike and of like size; the control shows that the check can fail.
 		if (parts.includes('points'))
 			for (const { name, share, place } of await page.evaluate(() => window.samplePoints())) {
 				report('points');
 				const even = share <= 2e-3 && place <= 5e-3;
-				const pass = name === 'inside' ? even : !even;
+				const pass = name === 'legacy' ? !even : even;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  points ${name}  share off ${share.toExponential(2)}  mean place off ${place.toExponential(2)}`);
 			}
@@ -397,19 +397,6 @@ try {
 			failed ||= !whole;
 			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots  ${JSON.stringify(sum)} ${missing.join('; ')}`);
 		}
-		if (parts.includes('gather'))
-			for (const name of worldsOf('gather')) {
-				const result = await page.evaluate(([world]) => window.adapted(world, 20000, 16), [name]);
-				for (const [id, own] of Object.entries(result.sources ?? {})) {
-					const pass = own.far <= 0.01 * own.cells && Math.abs(own.gpu - own.cpu) <= 5 * own.se + 1e-3 * own.cpu;
-					failed ||= !pass;
-					console.log(`${pass ? 'pass' : 'FAIL'}  ${name} adaptive gather ${id.slice(-24)}  cells ${own.cells}  far ${own.far}  light ${own.cpu.toPrecision(5)} → ${own.gpu.toPrecision(5)} ± ${own.se.toPrecision(2)}`);
-				}
-				if (result.refused) {
-					failed = true;
-					console.log(`FAIL  ${name} adaptive gather  ${result.refused}`);
-				}
-			}
 		for (const name of worldsOf('resident')) {
 			const roots = Number(process.env.ROOTS ?? RESIDENT_ROOTS[name] ?? 1024);
 			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, roots]);

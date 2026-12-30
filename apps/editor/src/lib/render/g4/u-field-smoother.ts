@@ -65,10 +65,8 @@ export function* createUFieldSmootherSteps(input: {
 		if (broad) broad = yield* widerWs6OperatorSteps(base, WS6_BROAD_RADIUS_SCALE);
 	}
 	const { cellIds, areasM2 } = base;
-	// Operators split at a change of response are built at the fewest roots, and so wider.
-	const bySource = mixed ? undefined : input.operators.bySource;
 	const operatorOf = (sourceId: string) =>
-		ws6OperatorOf({ base, broad, bySource }, input.broadSources, sourceId);
+		ws6OperatorOf({ base, broad }, input.broadSources, sourceId);
 	return {
 		ok: true,
 		operatorOf,
