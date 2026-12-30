@@ -29,7 +29,7 @@ Chopin lends the house its changes of pace, its intimacy and the pause before a 
 | Build accurately | [Setting out and sections](construction.md) · [Wall and aperture register](plates/openings.md) · [24 native details](native.md) |
 | Source or make | [Source drawer](samples.md) · [Finish book and texture files](materials.md) · [Acquisition and use rights](assets.md) · [48 household candidates](sources-objects.md) |
 | Light and inhabit | [A year of sittings](environment.md) · [Rendering priorities](rendering.md) · [Visit and sound](experience.md) |
-| Test a difficult edit | [Interactive fitting room and evidence](workshop/README.md) · [Creator workflow](creation.md) · [Landscape](site.md) · [Construction register](adoption.md#construction-register) |
+| Test a difficult edit | [Interactive fitting room and evidence](workshop/README.md) · [Creator workflow](creation.md) · [Editor load measurements](load/README.md) · [Landscape](site.md) · [Construction register](adoption.md#construction-register) |
 | Begin | [M0 · Three Lights](three-lights/README.md) · [What House may inherit](three-lights/README.md#what-house-may-inherit) · [The session after G4](three-lights/README.md#one-session-after-g4) |
 | Lead production | [Nine cumulative returns](roadmap.md) · [Capability matrix](adoption.md) · [Engineering handoff and research](execution.md) |
 | Verify and retain | [Qualification](qualification.md) · [The private master](custody.md) · [Independent edition](delivery.md) |

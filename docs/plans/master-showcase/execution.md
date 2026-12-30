@@ -25,6 +25,16 @@ At the planning cut [main 44e3ea2ce](https://github.com/Biskiq/spatial-sketch-ed
 
 At consolidation pin the accepted main revision, defaults, codec versions, device and evidence for each changed row. Compare actual creator entry, command, runtime, adverse test and Preview result. Record **covered / needs exposure / partial / absent / companion only** and the smallest failed estate example. For a proposal that G4 supersedes, retire the proposed work and retain its adverse input. Never add a second Camera authority or persist derived presentation state. Preserve independent semantic units, source locks and visitor isolation.
 
+### What the load trial changes
+
+The [planning-cut measurements](load/README.md) exercise production code at the revision above with disposable inputs. Carry these distinctions into the existing Load, Fit, Batch and Grove rows when their evidence is reviewed.
+
+- **Use what worked.** The two-level compiler reused the untouched level and matched a fresh compile. The coordinator moved a whole eligible run atomically. Suppressing one repeated spine survived Save and readback with every neighbour retained. Equal geometry and texture sources already share under the tested keys. Keep those positive controls.
+- **Check what the maker can reach.** The [repeat commands](../../../apps/editor/src/lib/authoring/adapters/scene/assembly-parametric-commands.ts) already address an individual member. Try finding the marked folio from World, entering the right Studio scope and returning. If that route fails while the command works, record the missing entry, address or feedback. Fitting occupied cases, nested following and mixed replacement each still need their own behavioural proof.
+- **Measure what grows.** On the same 576 shapes, repeats reduced source, history and unrelated Scene edit costs. They retained every draw subject and made the empty Plan query slower. At 1,022 simple subjects a warm wall change took 204 ms to a presentation opportunity on the test machine despite little change in measured compile work. Separate whole-Scene validation, bounds walks, support and render preparation from light repair. Preserve the [failed sharing experiment](load/README.md#history-and-recovery) alongside the successful control. Neither chooses an implementation.
+
+Recheck only affected claims against the reconciled build and the real sites. The measured subset cannot price the joined estate, change G4 closure or justify a second engineering pass.
+
 ## Working in Biskiq
 
 - **World** lays out wall runs, fits and stairs. **Studio** shapes reusable parts. Bring the first real part back at H1, revise a repeated assembly at H2 and transfer it by H4. Keep workspace implementation ownership for consolidation. Support the owner's 13-inch editor target, champagne selection, whole-wall hiding with mounted work in the intended reading, and equal physical light before and after a display cut. Do not mistake a specimen for a landed tool. Keep validity separate from comfort. A steep possible stair may be authored and still fail this house.
