@@ -196,7 +196,7 @@ export async function gatherFallback(samples: number, only?: string) {
 }
 
 /** Has a device report an error that nobody caught. */
-const report = (device: unknown) =>
+export const report = (device: unknown) =>
 	(device as EventTarget).dispatchEvent(
 		new (globalThis as unknown as { GPUUncapturedErrorEvent: new (type: string, init: { error: unknown }) => Event }).GPUUncapturedErrorEvent('uncapturederror', {
 			error: new (globalThis as unknown as { GPUValidationError: new (message: string) => unknown }).GPUValidationError('injected'),
@@ -233,6 +233,7 @@ export async function gatherFaulted(samples: number) {
 			when,
 			brought,
 			away: mine.light.away,
+			readable: input.sources.filter(({ sourceId }) => mine.light.read(sourceId) !== null).length,
 			failed: planes.failed(),
 			notes: (await planes.notes()) !== null,
 			reads: (await Promise.all(input.sources.map((_, source) => planes.read(source)))).filter((plane) => plane !== null).length,
@@ -273,11 +274,13 @@ export async function gatherReplaced(samples: number) {
 		tries.push(await first.light.bringHere(second.planes));
 		tries.push(await first.light.bringHere(second.planes));
 		const whole = await second.light.bringHere(second.planes);
+		let readable = 0;
 		const same = input.sources.every(({ sourceId }) => {
 			const [a, b] = [first.light.read(sourceId), second.light.read(sourceId)];
+			if (a !== null) readable++;
 			return a !== null && b !== null && a.batches.sums.every((value, i) => value === b.batches.sums[i]);
 		});
-		results.push({ fault, sources: input.sources.length, reads, tries, whole, same, away: first.light.away });
+		results.push({ fault, sources: input.sources.length, reads, tries, whole, same, readable, away: first.light.away });
 		for (const { held, planes, tracer } of runs) {
 			held!.end();
 			planes.letGo();

@@ -87,7 +87,11 @@ function streamsOf(
 	const seen = new Set<string>();
 	for (const { sourceId, technique, roots, slots } of capture.techniques) {
 		const name = `${sourceId}\0${technique}`;
-		if (!WS6_ATTRIBUTION_TECHNIQUES.includes(technique) || streams.has(name))
+		if (
+			!capture.targets.sourceIds.includes(sourceId) ||
+			!WS6_ATTRIBUTION_TECHNIQUES.includes(technique) ||
+			streams.has(name)
+		)
 			return { refusal: 'capture-techniques-invalid' };
 		const own = new Map<string, readonly number[] | null>();
 		const scored = new Map<string, readonly number[]>();

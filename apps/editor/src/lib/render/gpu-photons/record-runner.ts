@@ -188,6 +188,9 @@ type Own = {
 	closeTask: (() => void) | null;
 };
 
+/** Whether anything went wrong. It is made here so that whoever keeps it keeps nothing of the session. */
+const toldBy = (fault: () => string | null) => () => fault() !== null;
+
 export function createRecordRunner(
 	kernel: RecordKernel,
 	options: {
@@ -749,7 +752,7 @@ export function createRecordRunner(
 					...now.sink,
 					// Somebody may have taken them before.
 					records: own.records[0] ?? null,
-					failed: () => fault() !== null,
+					failed: toldBy(fault),
 					takeRecords() {
 						const lease = own.recordsLease;
 						own.recordsLease = null;

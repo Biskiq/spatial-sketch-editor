@@ -35,9 +35,20 @@ const KEPT: GatherBlock = {
 	work: { queries: 0, triangles: 0, unresolved: 0 },
 };
 
-type Gpu = { failed: boolean; solved: number; held: number; read: number; judged: number };
+type Gpu = {
+	failed: boolean;
+	solved: number;
+	/** Holds on the light that was solved, those of the solver that keeps it included. */
+	held: number;
+	read: number;
+	judged: number;
+	/** Told when the CPU begins to reconstruct what it was brought. */
+	smoothing?: () => void;
+};
 
 /** A GPU that keeps all light. `solve` is what its solver makes of it. */
+
+
 function helpOf(gpu: Gpu, solve: (light: ResidentLight) => Awaited<ReturnType<ResidentLightSolver['solve']>>): SolveHelp {
 	let cells = 0;
 	let sources = 0;
@@ -69,6 +80,8 @@ function helpOf(gpu: Gpu, solve: (light: ResidentLight) => Awaited<ReturnType<Re
 		gone: false,
 		letGo: () => (gpu.held--, null),
 	} as unknown as ResidentLight;
+	/** The light that the solver keeps to go on from, and whether its sources failed. */
+	let kept: (() => boolean) | null = null;
 	return {
 		beginSolve: () => ({
 			refused: () => null,
@@ -78,15 +91,22 @@ function helpOf(gpu: Gpu, solve: (light: ResidentLight) => Awaited<ReturnType<Re
 			trace: () => {},
 			gatherers: () => [{ alone: true, room: Number.MAX_SAFE_INTEGER, gather: async () => KEPT }],
 			tracers: () => [],
-			smoothers: () => [],
+			smoothers: () => (gpu.smoothing?.(), []),
 			end: () => {},
 			lightSolver: async () => ({
-				solve: async () => {
+				async solve({ failed }: Parameters<ResidentLightSolver['solve']>[0]) {
 					gpu.solved++;
-					gpu.held++;
+					expect(failed!()).toBe(false);
+					// It is kept before the fault is told, so what the solver asked for itself was sound.
 					const found = solve(light);
-					if (!found || 'refused' in found) gpu.held--;
+					if (!found || 'refused' in found) return found;
+					gpu.held += 2;
+					kept = failed!;
 					return found;
+				},
+				dropFailed() {
+					if (kept?.()) light.letGo();
+					kept = null;
 				},
 			}) as unknown as ResidentLightSolver,
 			residentPhotons: ({ mesh, replicates }) => {
@@ -109,7 +129,10 @@ function helpOf(gpu: Gpu, solve: (light: ResidentLight) => Awaited<ReturnType<Re
 }
 
 /** The first look at a floor under a frosted pane, whose light all stays with that GPU. */
-async function look(solve: (light: ResidentLight, gpu: Gpu) => Awaited<ReturnType<ResidentLightSolver['solve']>>) {
+async function look(
+	solve: (light: ResidentLight, gpu: Gpu) => Awaited<ReturnType<ResidentLightSolver['solve']>>,
+	smoothing?: (gpu: Gpu) => void,
+) {
 	const fixture = await mirrorScene({ noMirror: true });
 	const pane = new Mesh(new PlaneGeometry(1.5, 1.5), createThinPaneMaterial({ colour: '#ffffff', roughness: 0.3 }).material);
 	pane.uuid = 'pane';
@@ -124,6 +147,7 @@ async function look(solve: (light: ResidentLight, gpu: Gpu) => Awaited<ReturnTyp
 	const planned = await allocateCausticProductionPlan({ ...common, observers: {}, id: 2 });
 	if (!planned.ok) throw new Error(JSON.stringify(planned.outcome).slice(0, 1000));
 	const gpu: Gpu = { failed: false, solved: 0, held: 0, read: 0, judged: 0 };
+	if (smoothing) gpu.smoothing = () => smoothing(gpu);
 	const opened = await openCausticContinuation({
 		...common,
 		observers: { helpers: helpOf(gpu, (light) => solve(light, gpu)) },
@@ -151,7 +175,7 @@ const labelsOf = (outcome: Awaited<ReturnType<typeof look>>['outcome']) => {
 };
 
 describe('a fault that is told of after the GPU solved its light', () => {
-	it('lets go of that solve and publishes nothing', async () => {
+	it('lets go of that solve, with the solver that kept it, and publishes nothing', async () => {
 		const { gpu, outcome } = await look((light, own) => {
 			own.failed = true;
 			return light;
@@ -174,6 +198,21 @@ describe('a fault that is told of after the GPU solved its light', () => {
 		expect(labelsOf(sound.outcome)).toContain('resident-light-brought:busy');
 		expect(sound.gpu.read).toBeGreaterThan(0);
 		const { outcome } = await look((_, gpu) => ((gpu.failed = true), { refused: 'busy' }));
+		expect(outcome).toMatchObject({ status: 'withheld', reason: 'gathered-light-lost' });
+	}, 60_000);
+
+	it('also stops light that was brought here whole before the fault was told', async () => {
+		let told = 0;
+		const { gpu, outcome } = await look(
+			() => ({ refused: 'busy' }),
+			(own) => {
+				// The planes were read by now, and the field is being made of them.
+				if (own.read > 0) told++;
+				own.failed ||= own.read > 0;
+			},
+		);
+		expect(told).toBeGreaterThan(0);
+		expect(gpu.read).toBeGreaterThan(0);
 		expect(outcome).toMatchObject({ status: 'withheld', reason: 'gathered-light-lost' });
 	}, 60_000);
 });

@@ -378,6 +378,32 @@ describe('light through a fallback', () => {
 		input.dispose();
 	});
 
+	it('reads nothing of light that is away, partly here, spoiled or let go of', async () => {
+		const input = await east();
+		const ids = input.sources.map(({ sourceId }) => sourceId);
+		const readable = (light: GatheredLight) => ids.filter((id) => light.read(id) !== null);
+		const mine = await gather(input, 16, () => false);
+		const sound = filledPlanes(input, mine.light);
+		const gpu = { failed: false };
+		const planes = { ...sound, failed: () => gpu.failed } as GatheredPlanes;
+		// All of it is with the GPU: zeros here are not its light.
+		expect([mine.light.sound, readable(mine.light)]).toEqual([false, []]);
+		// One source is here and the others are not.
+		expect(await mine.light.bringHere({ ...planes, read: async (source: number) => (source === 1 ? null : planes.read(source)) } as GatheredPlanes)).toBe(false);
+		expect([mine.light.sound, readable(mine.light)]).toEqual([false, []]);
+		expect(await mine.light.bringHere(planes)).toBe(true);
+		expect([mine.light.sound, readable(mine.light)]).toEqual([true, ids]);
+		// The fault is told when all is here, between that and the reading.
+		gpu.failed = true;
+		expect([mine.light.sound, readable(mine.light)]).toEqual([false, []]);
+
+		const own = await gather(input, 16, null);
+		expect(readable(own.light)).toEqual(ids);
+		own.light.release();
+		expect([own.light.sound, readable(own.light)]).toEqual([false, []]);
+		input.dispose();
+	});
+
 	it('does not try again after its light was half added', async () => {
 		const input = await east();
 		let left = Number.POSITIVE_INFINITY;

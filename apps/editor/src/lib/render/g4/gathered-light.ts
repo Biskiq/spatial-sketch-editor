@@ -118,7 +118,10 @@ export type GatheredLight = {
 	share(): void;
 	/** Finish everything that was asked for. */
 	finishSteps(): Generator<void | Promise<unknown>, void, void>;
+	/** `null` unless the light is `sound`. */
 	read(sourceId: string): GatheredField | null;
+	/** Whether all that was asked for is here, and no GPU that it was taken from has failed since. */
+	readonly sound: boolean;
 	/** Whether all light that was asked for stayed with the GPU that gathered it. */
 	readonly kept: boolean;
 	/** Whether some of it did, and is missing here until `bringHere`. */
@@ -442,6 +445,9 @@ export function* createGatheredLightSteps(input: {
 		return torn;
 	};
 
+	const isSound = (): boolean =>
+		!released && added === asked.length && there.length === 0 && !spoiled();
+
 	/**
 	 * Computes the blocks that stayed, as if nobody had; `false` when stopped. A block is asked for until
 	 * its light is here, so whoever tries again goes on where this ended.
@@ -693,6 +699,9 @@ export function* createGatheredLightSteps(input: {
 		get kept() {
 			return added === asked.length && there.length > 0 && here === 0;
 		},
+		get sound() {
+			return isSound();
+		},
 		get away() {
 			return there.length > 0;
 		},
@@ -724,7 +733,7 @@ export function* createGatheredLightSteps(input: {
 		},
 		read(sourceId) {
 			const entry = held.get(sourceId);
-			if (!entry || added < asked.length) return null;
+			if (!entry || !isSound()) return null;
 			const { sums, shown, straight, batchFlux, batchLit, batchSamples } = entry;
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;

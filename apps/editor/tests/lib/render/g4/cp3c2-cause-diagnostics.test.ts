@@ -592,4 +592,50 @@ describe('CP3C.2 evidence of all eight replicates', () => {
 		expect(pool.add('b', { ...sound, techniques: sound.techniques.map((own) => ({ ...own, technique: 'gather' as const })) })).toBe('run-techniques-differ');
 		expect(pool.add('b', sound)).toBeNull();
 	});
+
+	/** A run with gathered light beside its photons, which says how large that light is. */
+	const gatheredRun = (name: string, values: readonly number[], stated: readonly (readonly number[])[] | null): Ws6TerminalReplicates => {
+		const own = runOf(name, settled);
+		return {
+			...own,
+			techniques: [...own.techniques, { sourceId: 'sun', technique: 'gather', roots: flat(2048), slots: [{ objectiveId: 'miss', slot: 0, values }] }],
+			...(stated ? { gatheredBySource: stated } : {}),
+		};
+	};
+
+	it('finds the scale of gathered light from all runs, and takes no run at odds with its own streams', () => {
+		const pool = createWs6ReplayPool();
+		expect(pool.add('a', gatheredRun('run-a', flat(10), [[10]]))).toBeNull();
+		for (const stated of [null, [[999]], [[Number.NaN]], [[]], [], [[10], [10]]])
+			expect(pool.add('b', gatheredRun('run-b', flat(30), stated))).toBe('run-gathered-invalid');
+		// Nor can a run speak of gathered light that it has no stream for.
+		expect(createWs6ReplayPool().add('b', { ...runOf('run-b', settled), gatheredBySource: [[10]] })).toBe('run-gathered-invalid');
+		expect(pool.runs).toBe(1);
+		expect(pool.read()!.gatheredBySource).toEqual([[10]]);
+		expect(pool.add('b', gatheredRun('run-b', flat(30), [[30]]))).toBeNull();
+		expect(pool.read()!.gatheredBySource).toEqual([[20]]);
+		// Light of either sign: the size of the mean is 5, where the mean of the sizes would be 15.
+		const signed = createWs6ReplayPool();
+		expect(signed.add('a', gatheredRun('run-a', flat(-10), [[10]]))).toBeNull();
+		expect(signed.add('b', gatheredRun('run-b', flat(20), [[20]]))).toBeNull();
+		expect(signed.read()!.gatheredBySource).toEqual([[5]]);
+	});
+
+	it('names no cause from streams of a source that the targets do not have', () => {
+		const phantom = (own: Ws6TerminalReplicates): Ws6TerminalReplicates => ({
+			...own,
+			techniques: [...own.techniques, { ...own.techniques[0]!, sourceId: 'phantom' }],
+		});
+		expect(diagnoseWs6Misses(production, { replay }).get('miss')).toHaveProperty('variance');
+		for (const [first, second] of [
+			[phantom(production), phantom(replay)],
+			[phantom(production), replay],
+			[production, phantom(replay)],
+		] as const) {
+			expect(ws6ReplayAdmission(first, second).get('miss')).not.toBeNull();
+			expect(diagnoseWs6Misses(first, { replay: second }).size).toBe(0);
+		}
+		const references = new Map([['miss', { physicalKey: 'room', slot: 0, mean: 500, standardError: 1 }]]);
+		expect(diagnoseWs6Misses(phantom(production), { references }).size).toBe(0);
+	});
 });

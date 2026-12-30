@@ -131,8 +131,14 @@ describe('kept accuracy targets', () => {
 		expect(again.labels).toContain('ws6-design-kept');
 		expect(again.plan.terminalTargets!.digest).toBe(digest);
 
-		// The store has bytes of its own, and the planning beside it those of the plan that it gave out.
+		// The store has bytes of its own, and so has the planning beside it.
 		expect(kept.at(-1)).not.toBe(plan.terminalTargets);
+		const planning = () => designs.planning()!.sealedPlan!;
+		const handed = await allocate(1.25);
+		expect(handed.planned.plan.terminalTargets!.digest).toBe(planning().terminalTargets!.digest);
+		corrupt(handed.planned.plan.terminalTargets!);
+		expect(verifyWs6ProductionPlan(handed.planned.plan).issues).toEqual(['terminal-targets-seal-broken']);
+		expect(verifyWs6ProductionPlan(planning()).issues).toEqual([]);
 		corrupt(kept.at(-1)!);
 		corrupt(plan.terminalTargets!);
 		expect(verifyWs6PlanForm(plan).ok).toBe(true);

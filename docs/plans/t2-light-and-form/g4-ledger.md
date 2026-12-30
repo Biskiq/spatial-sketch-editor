@@ -37,7 +37,7 @@ node "$probes/c2-east.mjs"
 <a id="c2-checkpoint-1-second-corrections"></a>
 ### C2 checkpoint 1, corrections over `603d451ed`
 
-**Scope.** Correctness only, after the independent review of `603d451ed`, which held checkpoint 1 on three findings, and the re-review of the first corrections, which held it on three more. No estimator, coverage, allocation-policy or accuracy change. **Every scene still finishes `limited`.** This waits for independent re-review.
+**Scope.** Correctness only, after the independent review of `603d451ed`, which held checkpoint 1 on three findings, the re-review of the first corrections, which held it on three more, and the review of `2c2e04de8`, which held it on one more. No estimator, coverage, allocation-policy or accuracy change. **Every scene still finishes `limited`.** This waits for independent re-review.
 
 | Finding | Correction | Evidence |
 | --- | --- | --- |
@@ -63,11 +63,23 @@ The new tests for kept targets, exact keys, pilots, faulted planes and contrasts
 
 With the copy, the record of where light came from and the check after the solve taken out, the regressions of all three fail. The third finding was shown through the retry API only. The session withholds at the first failed transfer, and no corrupted mounted publication was shown.
 
-**Checks of this working tree.** `tests/lib/render` 400 files, 3,319 tests; `test:arch` 293; `svelte-check` 0 errors; GPU `gather-fallback` 24 of 24, with 3 injected faults and 2 retries on a second device besides. The mounted suite was not run.
+**Findings of the review of `2c2e04de8`.** The three above are closed. The first here held the checkpoint; the others are narrower. No mounted run has shown any of them.
 
-**Limits of these corrections.** A fault that the GPU reports only after the check that follows its solve is left to the solver's own watch. The fault after a solve is tested with a stand-in for the GPU, not on a device. `c2-mounted-causes.ts` was loaded but not run on real captures, which the repository does not hold; older ones without counts still prove nothing.
+| Finding | Correction | Evidence |
+| --- | --- | --- |
+| A solve whose gathered light failed was let go of by the session, but the solver had already kept it: its rows stayed on the GPU, and the next solve could go on from them | The solver is given the watch of the planes. It asks before it keeps a light and again before each solve, and drops what failed. A light answers for those that it went on from. The session has the solver drop it when the fault is told after the solve (`resident-light.ts`, `ws6-caustic-continuation.ts`). | `resident-light-faults`: the real solver on a stand-in device, told during, after and by the next solve; GPU `light`: an error reported by a real device after and during a solve leaves 0 bytes and 0 rows for the next, where 6,127 rows stay without one |
+| Gathered light could be read while part of it was away, spoiled or let go of | It reads as nothing then (`gathered-light.ts`). A session used to leave a source that reads as nothing out of the field, so it now withholds with `gathered-light-lost`, before the field is made and after its checks (`ws6-caustic-continuation.ts`). | `cp3c2-fallback-ownership`; `cp3c2-resident-solve-fault`: a fault told while the CPU reconstructs light that was already here; GPU `gather-fallback`: nothing can be read after any fault |
+| Causes were taken from streams of a source that the targets do not have | Such a capture is refused (`ws6-cause-diagnostics.ts`). | `cp3c2-cause-diagnostics`: in production, in the replay and in both |
+| A pool gave the gathered scale of its first run as that of all | The scale is found from the pooled streams. An average of the runs' scales would be too large for light of either sign, and would loosen the targets. A run whose scale is not that of its own streams is refused (`ws6-replay-pooling.ts`). | `cp3c2-cause-diagnostics`: 10 and 30 give 20, −10 and 20 give 5, and 999 stated for 30 is refused |
+| The kept planning shared the bytes of the plan that it gave out | It has a copy. | `cp3c2-kept-targets` |
 
-**Mounted evidence.** None qualifies `603d451ed` or this tree. The 331 of 347 [below](#c2-checkpoint-1-corrections) is historical: both manifests record inputs that changed while they ran.
+Each of these corrections was taken out by itself, and a regression failed each time.
+
+**Checks of this working tree.** `tests/lib/render` 401 files, 3,328 tests; `test:arch` 293; `svelte-check` 0 errors; GPU `gather-fallback` 24 of 24, with 3 injected faults and 2 retries on a second device besides; GPU `light` on `samples`, 41 of 41. The mounted suite was not run.
+
+**Limits of these corrections.** A fault that the GPU reports only after the check that follows its solve does not withdraw the light that the session publishes; the solver only refuses to go on from it. The watch is that of gathered light: photons that stay on the GPU have one of their own, which ends with their tracing. The solver was tested on a device that reports a fault; the session around it only with a stand-in for the GPU. `c2-mounted-causes.ts` was loaded but not run on real captures, which the repository does not hold; older ones without counts still prove nothing.
+
+**Mounted evidence.** None qualifies `603d451ed`, `2c2e04de8` or this tree. The 331 of 347 [below](#c2-checkpoint-1-corrections) is historical: both manifests record inputs that changed while they ran.
 
 **Carried forward.**
 

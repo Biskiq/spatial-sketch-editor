@@ -229,6 +229,7 @@ type Recent = {
 	readonly areasM2: ArrayLike<number>;
 	readonly directory?: ResidentPageDirectory;
 	readonly noises: readonly KeptNoise[];
+	readonly failed?: () => boolean;
 };
 /** Cells by what a solve did for them, once for each source. */
 export type LightWork = {
@@ -303,7 +304,14 @@ export type ResidentLightSolver = {
 		readonly whole?: boolean;
 		readonly noise: boolean;
 		readonly stopped: () => boolean;
+		/**
+		 * Whether the GPU has reported a fault since the light of `sources` was begun. It is asked again
+		 * whenever a later solve could go on from this one, so it must outlive that light.
+		 */
+		readonly failed?: () => boolean;
 	}): Promise<ResidentLight | { readonly refused: string } | null>;
+	/** Lets go of the lights whose sources failed after all, and goes on from none of them. */
+	dropFailed(): void;
 	readonly status: () => {
 		readonly mappedBytes: number;
 		readonly mapCount: number;
@@ -363,6 +371,13 @@ export async function createResidentLightSolver(
 		while (staying.length) void dropStaying(staying[0]!);
 	};
 	void device.lost.then(clear);
+	/** A fault may be reported only after a light was solved and kept. */
+	const dropFailed = () => {
+		const bad = new Set(recent.filter(({ failed }) => failed?.()).map(({ light }) => light));
+		if (bad.size === 0) return;
+		recent = recent.filter(({ light }) => !bad.has(light));
+		for (const one of [...staying]) if (bad.has(one.light)) void dropStaying(one);
+	};
 
 	function dropStaying(one: (typeof staying)[number]): Promise<unknown> | null {
 		const at = staying.indexOf(one);
@@ -495,6 +510,7 @@ export async function createResidentLightSolver(
 	return {
 		status: () => ({ ...mapped, work: worked }),
 		clear,
+		dropFailed,
 		async solve({
 			names,
 			areasM2,
@@ -506,6 +522,7 @@ export async function createResidentLightSolver(
 			whole = false,
 			noise,
 			stopped,
+			failed,
 		}) {
 			const ops = everywhere.scope();
 			const asOf = cleared;
@@ -521,6 +538,7 @@ export async function createResidentLightSolver(
 			const besideBytes = 2 * cells * 12 + sources.length * Math.max(16, 4 * cells);
 			const work = { field: 0, moments: 0, kept: 0, written: 0, dark: 0, noise: 0 };
 			// Nobody may let go of these while pages are made of them.
+			dropFailed();
 			recent = recent.filter(({ light }) => !light.gone);
 			const earlier = recent.map((one) => ({
 				...one,
@@ -1653,6 +1671,8 @@ export async function createResidentLightSolver(
 					});
 				}
 				if (stopped()) return null;
+				// Rows of a light before may be in these pages, so its faults are theirs as well.
+				if (failed?.() || earlier.some((one) => one.failed?.())) return refuse('gathered-failed');
 				settled = true;
 				const [all, seen] = [irradiance!, shownOfAll!];
 				irradiance = shownOfAll = null;
@@ -1673,7 +1693,12 @@ export async function createResidentLightSolver(
 					},
 				});
 				if (cleared === asOf) {
-					recent = [{ light, names, areasM2, directory, noises }, ...recent].slice(0, RECENT);
+					// All watches over one device hear the same from here on, so one of them is enough.
+					const watch = failed ?? earlier.find((one) => one.failed)?.failed;
+					recent = [
+						{ light, names, areasM2, directory, noises, ...(watch ? { failed: watch } : {}) },
+						...recent,
+					].slice(0, RECENT);
 					stay(light, runs);
 				}
 				return light;

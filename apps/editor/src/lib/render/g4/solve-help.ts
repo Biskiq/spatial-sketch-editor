@@ -192,7 +192,10 @@ export type GatheredPlanes = {
 		readonly count: number;
 		readonly quantum: number;
 	}[];
-	/** Whether the GPU has reported a fault since they were begun: any of them may be unwritten then. */
+	/**
+	 * Whether the GPU has reported a fault since they were begun: any of them may be unwritten then. It
+	 * still answers once they are let go, and by itself, for whoever keeps what was made of them.
+	 */
 	failed(): boolean;
 	/** `null` when some light is not in them, or they failed. */
 	notes(): Promise<

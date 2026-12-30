@@ -1,4 +1,5 @@
 /** The roots that the GPU adds up by itself, against the same roots traced one by one. */
+import { report } from './fallback';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { traceForwardRoot, validateForwardProducerBinding } from '$lib/render/g4/forward-transport';
 import type { GatherBlock, GatherRequest, GatherSetup } from '$lib/render/g4/gather-block';
@@ -25,6 +26,7 @@ import { terminalMomentsOf } from '$lib/render/g4/resident-solve';
 import { createResidentLightSolver, type LightSlot, type ResidentLight, type ResidentLightSolver, type ResidentSourceLight } from '$lib/render/gpu-photons/resident-light';
 import { createGpuNeumannReconstructor, packWs6OperatorForGpu } from '$lib/render/gpu-photons/resident-reconstruct-gpu';
 import { i53ToLimbs, residentQuantum } from '$lib/render/g4/resident-pages';
+import { createFaults } from '$lib/render/gpu-view/faults';
 import { type GpuDevice, openDevice, USAGE } from '$lib/render/gpu-view/device';
 import { CELL } from '$lib/render/gpu-view/receiver-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
@@ -696,6 +698,45 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	}
 	staying.clear();
 	edits.at(-1)!.leftAtLast = await settledBytes();
+	// The device reports an error once the solver has kept a light, or while it solves the next one.
+	const faults: { when: string; sound: ResidentLight['work']; refused: string | null; bytes: number; kept: number; differ: number }[] = [];
+	const watched = (failed: () => boolean) =>
+		staying.solve({ names, areasM2: areas, replicates, signed: [true, true, true], sources: lights, slots, whole: true, noise: true, stopped: () => false, failed });
+	for (const when of ['after it was solved', 'while it was solved'] as const) {
+		const watch = createFaults();
+		const tell = ({ error }: { error: { message: string } }) => watch.note(error.message);
+		device.addEventListener('uncapturederror', tell);
+		const since = watch.since();
+		let fail = false;
+		const failed = () => {
+			if (fail) report(device);
+			fail = false;
+			return since() !== null;
+		};
+		for (let i = 0; i < 2; i++) {
+			const light = await watched(failed);
+			if (!light || 'refused' in light) throw new Error(light?.refused ?? 'stopped');
+			light.letGo();
+			if (i === 1) faults.push({ when, sound: light.work, refused: null, bytes: -1, kept: -1, differ: -1 });
+		}
+		const own = faults.at(-1)!;
+		if (when === 'after it was solved') {
+			report(device);
+			staying.dropFailed();
+		} else {
+			const pending = watched(failed);
+			fail = true;
+			const found = await pending;
+			own.refused = found && 'refused' in found ? found.refused : 'solved';
+			staying.dropFailed();
+		}
+		own.bytes = await settledBytes();
+		const next = await solve(staying, lights);
+		Object.assign(own, { kept: next.work.kept, differ: await unlikeLight(next, solved) });
+		next.letGo();
+		staying.clear();
+		await settledBytes();
+	}
 	const cpuFrom = performance.now();
 	const reconstruct = (densities: readonly Float64Array[]) => {
 		const out: Float64Array[] = [];
@@ -806,5 +847,5 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 	regained.letGo();
 	solved.letGo();
 	end();
-	return { worst, edits, work: solved.work, parts: operator.compCount, noise, cells: n, sources: sourceIds.length, gathered: gathered.length, gpuMs, cpuMs, rowsMs: rows?.ms, keptMs: kept?.ms, mapped, checks: [...solved.pages.values()].flatMap(({ checks }) => checks).filter(({ ok }) => !ok).length };
+	return { worst, edits, faults, work: solved.work, parts: operator.compCount, noise, cells: n, sources: sourceIds.length, gathered: gathered.length, gpuMs, cpuMs, rowsMs: rows?.ms, keptMs: kept?.ms, mapped, checks: [...solved.pages.values()].flatMap(({ checks }) => checks).filter(({ ok }) => !ok).length };
 }

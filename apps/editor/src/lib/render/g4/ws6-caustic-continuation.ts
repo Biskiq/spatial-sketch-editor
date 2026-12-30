@@ -3799,7 +3799,7 @@ async function runProductionSession(
 						designs.keepPlanning({
 							...prevPlanningSeal,
 							sealedKey,
-							sealedPlan: allocatedPlan,
+							sealedPlan: withOwnTargets(allocatedPlan),
 						});
 					} else {
 						const fpNow = incrementalDisplayFootprints(
@@ -3818,7 +3818,7 @@ async function runProductionSession(
 							validationRegions: null,
 							topologies: prevPlanningSeal?.topologies ?? null,
 							sealedKey,
-							sealedPlan: allocatedPlan,
+							sealedPlan: withOwnTargets(allocatedPlan),
 							bytes: 0,
 						});
 					}
@@ -5066,6 +5066,7 @@ async function runProductionSession(
 				whole: Boolean(targets && wantsTables),
 				noise: last,
 				stopped: halted,
+				...(gatheredPlanes ? { failed: gatheredPlanes.failed } : {}),
 			});
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!light) return 'stopped';
@@ -5073,9 +5074,10 @@ async function runProductionSession(
 			const late = lateSolveOf(light, sharedCapacity, (bytes) => {
 				observers.onLightBrought?.(bytes);
 			});
-			// The solve read the planes where they are, and its own watch over the GPU began after theirs.
+			// It may be told only now. The solver keeps lights to go on from, and must not keep this one.
 			if (gatheredPlanes?.failed()) {
 				late.letGo();
+				solver.dropFailed();
 				return 'gathered-failed';
 			}
 			const evidence = new Map<string, ReturnType<GatheredLight['evidenceOf']>>();
@@ -5365,6 +5367,9 @@ async function runProductionSession(
 						if (!holdScratch) dropLights();
 					}
 				}
+				/** A source that cannot be read is not one without light: nothing may be made of the others alone. */
+				const gatheredLost = () => !stayed && gatheredLight !== null && !gatheredLight.sound;
+				if (gatheredLost()) return refuse('withheld', 'gathered-light-lost');
 				const gathered = new Map<string, GatheredField>();
 				for (const sourceId of stayed ? [] : (gatheredLight?.sourceIds ?? [])) {
 					const light = gatheredLight!.read(sourceId);
@@ -5794,6 +5799,8 @@ async function runProductionSession(
 					}
 					sliceClock.beginUnit(SESSION_PHASE);
 				}
+				// The checks read it again, and a fault may have been told since the field was made.
+				if (gatheredLost()) return refuse('withheld', 'gathered-light-lost');
 				// Nothing reads the statistics after the last milestone.
 				if (!holdScratch) releaseStore();
 				timelineLease?.advancePhase('rhs');

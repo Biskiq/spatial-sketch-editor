@@ -262,7 +262,7 @@ try {
 		}
 		if (parts.includes('gather-fallback') && !process.env.KINDS)
 			for (const { when, ...sum } of await page.evaluate(() => window.gatherFaulted(16))) {
-				const pass = !sum.brought && sum.away && sum.failed && !sum.notes && sum.reads === 0;
+				const pass = !sum.brought && sum.away && sum.failed && !sum.notes && sum.reads === 0 && sum.readable === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, a fault ${when}  ${JSON.stringify(sum)}`);
 			}
@@ -271,7 +271,7 @@ try {
 				// Sound light of two devices is added up once; after a fault of the first nothing makes it whole.
 				const [partial, silent, ...later] = sum.tries;
 				const pass =
-					sum.sources > 1 && sum.reads === 1 && sum.whole && !partial && !silent && sum.away === fault && sum.same === !fault && later.every((brought) => brought === !fault);
+					sum.sources > 1 && sum.reads === 1 && sum.whole && !partial && !silent && sum.away === fault && sum.same === !fault && sum.readable === (fault ? 0 : sum.sources) && later.every((brought) => brought === !fault);
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, other planes after ${fault ? 'a fault' : 'a missed copy'}  ${JSON.stringify(sum)}`);
 			}
@@ -308,7 +308,7 @@ try {
 			console.log(`${pass ? 'pass' : 'FAIL'}  a domain of dim cells holds ${[...new Set(totals)].join(', ')} of ${expected} W`);
 		}
 		for (const name of worldsOf('light')) {
-			const { refused, worst, edits, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
+			const { refused, worst, edits, faults, ...sum } = await page.evaluate(([world, roots]) => window.lit(world, roots), [name, Number(process.env.ROOTS ?? 1024)]);
 			if (refused) {
 				failed = true;
 				console.log(`FAIL  ${name} light on the GPU refused: ${refused}`);
@@ -330,6 +330,13 @@ try {
 				report('light');
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light kept, ${edit}  ${JSON.stringify({ differ, ...own })}`);
+			}
+			for (const { when, sound, ...own } of faults) {
+				// A solve goes on from sound light, and after a fault neither its rows nor its room are left.
+				const pass = sound.kept > 0 && sound.written === 0 && own.bytes === 0 && own.kept === 0 && own.differ === 0 && own.refused === (when === 'while it was solved' ? 'gathered-failed' : null);
+				report('light');
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} light kept, a fault ${when}  ${JSON.stringify({ sound, ...own })}`);
 			}
 			if (name !== 'samples') continue;
 			for (const { edit, refused, differ, ...own } of await page.evaluate(([world, roots]) => window.litEdited(world, roots), [name, Number(process.env.ROOTS ?? 1024)])) {
