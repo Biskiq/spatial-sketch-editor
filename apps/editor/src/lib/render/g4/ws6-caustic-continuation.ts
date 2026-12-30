@@ -15,7 +15,6 @@ import type { GatheredPlanes, ResidentPhotonLight } from './solve-help';
 import type { ResidentIrradiance } from './caustic-rhs';
 import type { GatheredSource } from './receiver-gather';
 import type { Ws6NeumannOperator } from './ws6-reconstruction';
-import { WS6_FIELD_NOISE_TARGET } from './ws6-field-targets';
 import { ws6OperatorOf, ws6OperatorReportSteps } from './caustic-producer';
 import { jointMomentOf } from './joint-moments';
 import type { LightSlot, ResidentSourceLight } from '../gpu-photons/resident-light';
@@ -165,6 +164,7 @@ import {
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
 	type Ws6ReplicateLeafSums,
+	WS6_FIELD_NOISE_TARGET,
 } from './ws6-terminal-checks';
 import {
 	buildWs6BaselineInventory,
@@ -221,7 +221,7 @@ import {
 import {
 	createWs6ProductionPlan,
 	ws6ProductionPlanSteps,
-	verifyWs6ProductionPlan,
+	verifyWs6ProductionPlanSteps,
 	WS6_BASE_ROOTS,
 	WS6_CANONICAL_COMMIT_ROOTS,
 	WS6_REPLICATE_COUNT,
@@ -285,6 +285,7 @@ import {
 import { createUFieldSmootherSteps } from './u-field-smoother';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 import {
+	scaleWs6FieldPilot,
 	validWs6FieldPilot,
 	ws6CeilingUnder,
 	ws6DominantSource,
@@ -1057,6 +1058,10 @@ async function runProductionSession(
 			mesh,
 			allocation: {
 				...design.allocation,
+				// The light that this plan makes is as strong as the lights are now, and so are its pilots.
+				...(design.allocation.fieldPilot && design.gains
+					? { fieldPilot: scaleWs6FieldPilot(design.allocation.fieldPilot, design.gains) }
+					: {}),
 				planKey: plan.planKey,
 				receiver: {
 					leaves: mesh.leafCount,
@@ -1343,8 +1348,16 @@ async function runProductionSession(
 
 	let plan = null as Ws6ProductionPlan | null;
 	/** Takes a plan as the one of this session; what it says is wrong with it otherwise. */
-	const admitPlan = (cont: OpenCausticContinuationInput): CausticContinuationRefusal | null => {
-		const planCheck = verifyWs6ProductionPlan(cont.plan);
+	const admitPlan = async (
+		cont: OpenCausticContinuationInput,
+	): Promise<CausticContinuationRefusal | null> => {
+		const verified = await runCooperativeSteps(
+			verifyWs6ProductionPlanSteps(cont.plan),
+			sliceClock,
+			halted,
+		);
+		if (!verified) return cancelled();
+		const planCheck = verified.value;
 		if (!planCheck.ok)
 			return refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(','));
 		const own = cont.plan;
@@ -1379,7 +1392,7 @@ async function runProductionSession(
 		return null;
 	};
 	if (input.kind === 'continuation') {
-		const refused = admitPlan(input);
+		const refused = await admitPlan(input);
 		if (refused) return { ok: false, outcome: refused };
 	}
 	if (kind === 'allocate') {
@@ -1905,10 +1918,16 @@ async function runProductionSession(
 				if (!sealed) return failOpen(cancelled());
 				const created = sealed.value;
 				if (created.ok) {
-					const allocation = ws6PlanAllocation(created.plan, 'relight-reused', {
-						leaves: entry.cellIds.length,
-						bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
-					});
+					const allocation = {
+						...ws6PlanAllocation(created.plan, 'relight-reused', {
+							leaves: entry.cellIds.length,
+							bytes: entry.cellIds.length * RECEIVER_LEAF_BYTES,
+						}),
+						// For the light that is traced by this plan if the kept one is gone by then.
+						...(design.fieldPilot
+							? { fieldPilot: scaleWs6FieldPilot(design.fieldPilot, relightGains!) }
+							: {}),
+					};
 					allocationReport = allocation;
 					labels.add('ws6-allocation');
 					if (allocation.budgetCapped) labels.add('ws6-allocation-capped');
@@ -3772,10 +3791,18 @@ async function runProductionSession(
 						if (trusted.budgetCapped) labels.add('ws6-allocation-capped');
 					} else {
 						if (supplied) labels.add('ws6-allocation-untrusted');
-						allocationReport = ws6PlanAllocation(frozenPlan, 'frozen-production-plan', {
-							leaves: activeMesh.leafCount,
-							bytes: receiverAccountedBytes,
-						});
+						// Kept light that is gone is traced again: the pilots of its design still speak for it.
+						const pilot =
+							supplied?.reason === 'relight-reused' && supplied.planKey === frozenPlan.planKey
+								? supplied.fieldPilot
+								: undefined;
+						allocationReport = {
+							...ws6PlanAllocation(frozenPlan, 'frozen-production-plan', {
+								leaves: activeMesh.leafCount,
+								bytes: receiverAccountedBytes,
+							}),
+							...(validWs6FieldPilot(pilot) ? { fieldPilot: pilot } : {}),
+						};
 						labels.add('ws6-allocation-frozen');
 						if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
 					}
@@ -3942,6 +3969,11 @@ async function runProductionSession(
 							}
 						: {}),
 					onBlock: (ev) => {
+						if (ev.again) {
+							timings['gather-again-sum'] = (timings['gather-again-sum'] ?? 0) + ev.elapsedMs;
+							timings['gather-again-cnt'] = (timings['gather-again-cnt'] ?? 0) + 1;
+							return;
+						}
 						const k = ev.reflected ? 'gather-reflected-sum' : 'gather-direct-sum';
 						timings[k] = (timings[k] ?? 0) + ev.elapsedMs;
 						const c = ev.reflected ? 'gather-reflected-cnt' : 'gather-direct-cnt';
@@ -4814,9 +4846,9 @@ async function runProductionSession(
 			gatheredPlanes ??= help?.gathered?.() ?? null;
 			// Whoever held it may be gone, with cells that nobody gathered here.
 			const brought = await gatheredLight?.bringHere(gatheredPlanes, halted);
+			timings['light-brought'] = performance.now() - from;
 			if (halted()) return cancelled();
 			if (gatheredLight && !brought) return refuse('withheld', 'gathered-light-lost');
-			timings['light-brought'] = performance.now() - from;
 			for (const sourceId of lost) {
 				const contextIndex = contexts.findIndex((c) => c.source.sourceId === sourceId);
 				for (const range of giveToStore(sourceId, later)) {
@@ -5005,20 +5037,20 @@ async function runProductionSession(
 			const replicates = plan?.replicateCount ?? budget.replicates;
 			const bytes = 2 * replicates * cellIds.length * 3 * 8;
 			if (!admitNumericBuffer('field-noise', bytes, 'g4-field-noise')) return null;
-			const sources = admitted.flatMap(({ sourceId }) => {
+			const sources: { sourceId: string; parts: Ws6ReplicateLeafSums[] }[] = [];
+			for (const { sourceId } of admitted) {
 				const photons =
 					residentFields.get(sourceId)?.replicateSums ??
 					store?.readReplicateLeafSums(sourceId, sortedLeafIds);
-				if (!photons) return [];
+				// The noise of the others is not that of the field.
+				if (!photons) {
+					releaseNumericHolding('field-noise');
+					return null;
+				}
 				const gathered = gatheredLight?.read(sourceId)?.batches;
 				const planar = planarFields?.get(sourceId)?.replicateSums;
-				return [
-					{
-						sourceId,
-						parts: [photons, gathered, planar].filter((part) => !!part),
-					},
-				];
-			});
+				sources.push({ sourceId, parts: [photons, gathered, planar].filter((part) => !!part) });
+			}
 			const measured = await runCooperativeSteps(
 				measureWs6FieldNoiseSteps({
 					operators,
@@ -5090,10 +5122,14 @@ async function runProductionSession(
 				stagedVariability = variability;
 				if (plan) {
 					// Kept light has the limits of the budget that it was traced under.
-					allocationReport = ws6PlanAllocation(plan, 'relight-reused', {
-						leaves: retained.cellIds.length,
-						bytes: retained.cellIds.length * RECEIVER_LEAF_BYTES,
-					});
+					const pilot = retained.ws6Design?.fieldPilot;
+					allocationReport = {
+						...ws6PlanAllocation(plan, 'relight-reused', {
+							leaves: retained.cellIds.length,
+							bytes: retained.cellIds.length * RECEIVER_LEAF_BYTES,
+						}),
+						...(pilot ? { fieldPilot: scaleWs6FieldPilot(pilot, gainsForRelight) } : {}),
+					};
 					if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
 				}
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
@@ -6100,7 +6136,7 @@ async function runProductionSession(
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!whole?.value) return failOpen(cancelled());
 			identity = whole.value;
-			const refused = admitPlan(identity);
+			const refused = await admitPlan(identity);
 			if (refused) return failOpen(refused);
 			if (
 				!startsWithLook(plan!, look) ||

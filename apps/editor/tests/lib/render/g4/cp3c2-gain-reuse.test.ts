@@ -1,6 +1,6 @@
 /** CP3C.2 · what a brighter or dimmer light keeps: its moments, the pilots' verdict and the budget's. */
 import { describe, expect, it } from 'vitest';
-import { WS6_FIELD_NOISE_TARGET, validWs6FieldPilot, ws6DominantSource, ws6FieldTargetsUnder, ws6GainAllocation, ws6MostRoots, ws6PilotSignal, ws6PlanAllocation, ws6ShortfallReason, type Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
+import { WS6_FIELD_NOISE_TARGET, validWs6FieldPilot, scaleWs6FieldPilot, ws6DominantSource, ws6FieldTargetsUnder, ws6GainAllocation, ws6MostRoots, ws6PilotSignal, ws6PlanAllocation, ws6ShortfallReason, type Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
 import { allocateCausticProductionPlan, openCausticContinuation } from '$lib/render/g4/ws6-caustic-continuation';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -27,6 +27,12 @@ describe('allocation of kept light under new gains', () => {
 		expect(ws6PilotSignal(own)).toBe(15);
 		expect(ws6PilotSignal(own, { sky: 1.5 })).toBeCloseTo(2.25 * 4 + 2 * 1.5 + 9, 12);
 		expect(ws6PilotSignal(own, { sky: 0 })).toBe(9);
+		// Gains one after another weigh as their product at once.
+		const [first, then] = [{ sky: 1.5, sun: 0.5 }, { sky: 2, sun: 3 }];
+		const at = scaleWs6FieldPilot(own, first);
+		expect(at.sources.map(({ rootNoise }) => rootNoise)).toEqual([2.25, 0.25]);
+		expect(at.products).toEqual([9, 0.75, 0.75, 2.25]);
+		expect(ws6PilotSignal(at, then)).toBeCloseTo(ws6PilotSignal(own, { sky: 3, sun: 1.5 }), 12);
 	});
 
 	it('keeps the roots when every source changes alike', () => {
@@ -124,7 +130,15 @@ describe('statistics of kept light under new gains', () => {
 		expect(under({ sky: 1.5, sun: 1 })).toEqual([null, 'relit-sources-reweighed']);
 		expect(under({ sky: 0, sun: 0 })).toEqual([null, 'relit-sources-reweighed']);
 		const { fieldNoise: _, ...unmeasured } = evidence;
-		expect(evaluateWs6TerminalChecks(targets, unmeasured, {}).fieldNoiseUnresolved).toBeUndefined();
+		expect(evaluateWs6TerminalChecks(targets, unmeasured, {}).fieldNoiseUnresolved).toBe('unmeasured');
+		// Nor does a number that is none, a looser target or a verdict of its own pass for a measurement.
+		for (const broken of [{ relativeRms: Number.NaN }, { relativeRms: -0.01 }, { target: 0.5 }, { relativeRms: 0.06 }, { met: false }, { contrasts: 0 }]) {
+			const told = evaluateWs6TerminalChecks(targets, { ...evidence, fieldNoise: { ...fieldNoise, ...broken } }, {});
+			expect([told.fieldNoise, told.fieldNoiseUnresolved]).toEqual([undefined, 'unmeasured']);
+		}
+		const at = (relativeRms: number, met: boolean) =>
+			evaluateWs6TerminalChecks(targets, { ...evidence, fieldNoise: { ...fieldNoise, relativeRms, met } }, {}).fieldNoise?.met;
+		expect([at(0.05, true), at(0.0501, false)]).toEqual([true, false]);
 	});
 });
 

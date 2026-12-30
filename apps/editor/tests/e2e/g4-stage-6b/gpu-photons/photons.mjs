@@ -251,11 +251,11 @@ try {
 		}
 		// Blocks that come back to the CPU: each cell once, however much the planes already hold.
 		for (const samples of parts.includes('gather-fallback') ? [16, 128] : []) {
-			for (const { edit, kind, sources, ...sum } of await page.evaluate((n) => window.gatherFallback(n), samples)) {
+			for (const { edit, kind, sources, ...sum } of await page.evaluate(([n, only]) => window.gatherFallback(n, only), [samples, process.env.KINDS])) {
 				report('gather-fallback');
 				// Light that came back is the CPU's to the bit but for the order of its sums; what stayed is in 32 bits.
 				const near = sum.mixed ? 1e-12 : 0.02;
-				const pass = sum.brought && sum.mixed === (kind !== 'whole') && (edit === 'cold' || sum.taken > 0) && (sum.mixed ? sum.told && sum.moments === 0 : sum.moments > 0) && sources.every((own) => own.density <= near && own.flux <= near && own.counts <= near && own.totals <= near);
+				const pass = sum.brought && sum.mixed === !['whole', 'unread'].includes(kind) && sum.failures === ({ unread: 1, stopped: 3 }[kind] ?? 0) && (kind !== 'late' || (sum.late.pending > 0 && sum.late.done === sum.late.asked)) && (edit === 'cold' || sum.taken > 0) && (sum.mixed ? sum.told && sum.moments === 0 : sum.moments > 0) && sources.every((own) => own.density <= near && own.flux <= near && own.counts <= near && own.totals <= near && own.batches <= near && own.shown <= near && own.power <= near && own.covariance <= (sum.mixed ? 1e-9 : near));
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, ${samples} samples, ${edit}, ${kind}  ${JSON.stringify({ ...sum, sources })}`);
 			}

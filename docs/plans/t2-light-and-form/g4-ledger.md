@@ -34,6 +34,53 @@ node "$probes/c2-east.mjs"
 
 **Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
 
+<a id="c2-checkpoint-1-corrections"></a>
+### C2 checkpoint 1, corrections over `46c269cbc`
+
+**Scope.** Correctness only, after the independent review of `46c269cbc`. No estimator, coverage, allocation-policy or accuracy change. The 5% field-noise target, the ceilings and the fixed-budget Stage gates are as they were. **Every scene still finishes `limited`.**
+
+| Finding | Correction | Evidence |
+| --- | --- | --- |
+| One supported stream carried a variance verdict for all | Every stream that contributes in production or in the replay must be scored in every replicate of the replay, with at least 32 counted roots in each. Otherwise the miss is `unproven` and the reason is named: `replay-support-invalid`, `-unobserved`, `-sparse` or `-uncounted` (`ws6-cause-diagnostics.ts`). A wider spread is no longer taken instead: it does not bound what was never seen. | `cp3c2-cause-diagnostics`: missing and invalid counts, 31 and 32 roots, signed cancellation, dark, sparse and unequal streams, the all-zero control |
+| Field noise that was not measured left the solve unlimited | A missing or malformed measurement is `unmeasured` and publishes `field-noise-unresolved` (`ws6-terminal-checks.ts`, `ws6-delivery.ts`). | `terminal-checks`, `cp3c2-gain-reuse` |
+| Sealed targets could be altered, or belong to other sources | The worker recomputes the digest wherever a plan is admitted. Every check also requires that the plan key names that digest and that both have the same sources (`ws6-allocation.ts`). The page's thread checks only the form and the binding, because the digest costs about 0.65 ms per MB. | `terminal-checks`: a pilot variance of 11 changed to 9,999, and a foreign source set, are refused |
+| A retained design carried pilots at the wrong gain | Pilots are scaled by the gains the design is fitted to. This holds after eviction, on the next reuse and for further gain edits (`ws6-caustic-continuation.ts`). | `kept-design`, `cp3c2-gain-reuse` |
+| A cancelled return to the CPU lost light, and its retry claimed success | A request is dropped only once its light is added, so a retry goes on where it stopped. Each source is taken from the planes once. A failure in the middle of adding is terminal. Regathering has its own timings, `gather-again-sum` and `-cnt` (`gathered-light.ts`). | `cp3c2-fallback-ownership`; GPU `gather-fallback`, below |
+| Stage Undo after a view switch solved again | Materials that draw one surface with different reflections now share one name, so a handover that renames the drawn one renames all of them (`drawable-id.ts`). | `scene-entity-representation`, and the journeys below |
+
+**Causes.** Nothing mounted is proven to be variance. The replay captures hold no count of scored roots, so none can meet the floor of 32. Gallery: 6,090 unobserved and 195 uncounted. Hall: 12,410 and 186. The review's counts for the old rule reproduce exactly: of 1,131 and 1,875 `variance`, 928 and 1,624 had an unsupported contributing stream, 119 and 237 one that had vanished. The other 203 and 251 are a sensitivity figure: 116 and 175 of them have a stream lit in only part of the replay. A capture with counts is needed to prove any cause.
+
+**GPU `gather-fallback`**, cold and copied, 16 and 128 samples, against a fresh CPU gather. Compared per source: density, flux, counts, totals, batches, covariance, shown light and the power given to U, with Q/U deposits and moments.
+
+- Whole, refused, reflected, a plane that cannot be read at first, and three cancellations before success: 20 of 20.
+- *Late* was no test before, since the probe waited for the GPU before it refused. The light is now wanted while two blocks are outstanding, and they are written after that: 4 of 4. This part ran by itself.
+- Light gathered again equals fresh light to 1e-12 (covariance 1e-9). Light read from the planes, which are 32-bit, is within 0.002 at worst. Cell 71 stays at 5.993, not twice that.
+
+**Stage Undo, traced.** On `gallery-ground-floor`, slot 5, two materials of one surface were alive. The Stage took the World while the second was drawn, and only that one received the World's name. The next edit drew the first, under its own UUID. World, geometry and shading keys changed with it. **Inherited**: the naming code is the same in accepted C1 `99f371596`. Materials that differ physically have separate names, and a World with another surface is still refused (`ws8-world-handover`, unchanged).
+
+Gallery, `QUICK=1`, one run each, lit seconds:
+
+| Run | cold | preview | stage | camera | move | undo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 25.37 | 2.27 | 2.60 | | 20.87 | 15.06 |
+| Corrected, names logged | 25.87 | 2.49 | 2.58 | | 20.92 | 4.56 |
+| Corrected, camera moved | 26.04 | 2.48 | 2.93 | 0.61 | 21.19 | 4.98 |
+| Corrected, `REUSE=off REPAIR=off` | 27.66 | 2.80 | 2.77 | | 24.17 | 22.75 |
+
+Undo reports `relight-reused` in the two corrected runs with reuse, and in neither of the others. The disabled routes were asked and refused in the last run. In all four the flux after Undo is that of the cold solve to the last bit. The name trace came from a patched copy of the driver that is not kept.
+
+**Checks of the corrected working tree.** `tests/lib/render` 398 files, 3,292 tests; `test:arch` 293; `svelte-check` 0 errors; GPU `gather-owned` 4/4 and `gather-repair` 40/40. The full mounted suite was not run on it.
+
+**Mounted suite on `46c269cbc`, diagnostic, before these corrections.** It verifies none of them.
+
+- Run `20261230T000345Z-ac419f`: 314 of 347 gates, both root gates included (32,768 per replicate; 1,835,008 roots, committed once). It ran on the contents of `46c269cbc` before they were committed, one file differing in whitespace, and ended when the page crashed in the matte court, which left the 17 artwork gates unobserved.
+- Run `20261230T003336Z-376b50`, from clean `46c269cbc`: artwork 17 of 17, matte court failing as before. The crash did not recur and its cause is unknown. These corrections began while it ran, with file watching off, so that every module came from `46c269cbc` is not proven.
+- The two together observe 331 of 347. Open: 14 matte-court gates, the telemetry limit, and `clean-source`. They are two runs and not one pass.
+
+**Identities.** Runs by manifest SHA-256: `ac419f` `3b9e6f2266db`, `376b50` `edcd83ad3cd8`. Captures by SHA-256, not kept in the repository: gallery `2af369f9deaa`, replays `56fd2f6d335a`, `8a3b34ae14a4`, `9173da516bf2`, `5430149a8677`; Hall `6c545b1322e8`, replays `320cc441fdc4`, `b0b10d2948f7`, `475bb6212e5b`, `e2663fa75ed1`.
+
+**Still open here.** Hall field noise is 5.99% at the fixed budget. Undo of a reused World verifies its targets' form and binding, not their digest. The matte court and the telemetry limit are older than this pass.
+
 <a id="c2-recovery-over-0be738746"></a>
 ### C2 recovery over `0be738746`
 
@@ -42,13 +89,13 @@ node "$probes/c2-east.mjs"
 | Finding | Cause and correction | Evidence |
 | --- | --- | --- |
 | Returning a block to CPU after seeding doubled its light | GPU-kept planes hold reverse-integral seeds, copied sky cells and late writes, and their notes cover all cells, so they cannot be added to CPU blocks. Planes are now read only when every block stayed. Otherwise the kept blocks are gathered again on CPU (`gathered-light.ts`). | `cp3c2-fallback-ownership`: cell 71, sun, 5.990 → 11.980 at 16 samples and 5.971 → 11.943 at 128 before; equal to fresh after. GPU `gather-fallback` 16/16: cold and copied, whole, refused, late and reflected, 16 and 128 samples; density, flux, counts, totals and U deposits. Before the correction, at 16 samples, refused, late and reflected failed. |
-| A miss was called variance by a replay that lit nothing | A stream now counts as evidence only where the replay scored it in every replicate, with at least 32 roots where counted. Otherwise it keeps the wider of its two spreads. | `cp3c2-cause-diagnostics`, with `flux:base-tile:v1-cell-4ba32f69humli5hx376435:c0` as the negative control; on the new captures it is `unproven`, `replay-support-unobserved`. |
+| A miss was called variance by a replay that lit nothing | A stream that contributes in either solve must be scored in every replicate of the replay, with at least 32 roots in each, counted. One that is not makes the verdict `unproven`. | Corrected again [below](#c2-checkpoint-1-corrections) |
 | A redirected history was dropped where the caster list held one entry | Only `unreachable` removes it (`ws6-coverage-accounting.ts`). | `cp3c2-coverage-accounting` |
 | Gain edits were judged by production spread and under one ceiling | Judged by the pilots' spread per source, kept in the sealed targets (`v5`), under the ceiling that each source would get. | `terminal-checks`, `cp3c2-gain-reuse`, `cp3c2-coverage-accounting` tests |
 | Field noise that was unresolved or missed did not limit the solve | It now publishes `field-noise-unresolved` or `field-noise-missed`. | `terminal-checks` |
 | The default budget gave one source 131,072 roots per replicate | `dominantRootsScale` is off by default and stays as an experimental control. | Below; `stage.variability.roots-per-replicate` and `stage.roots.complete` pass again, unchanged |
 
-**Causes, new captures, four salted replays.** Gallery: 6,285 missed, 1,131 `variance`, 5,154 `unproven`. Hall: 12,596 missed, 1,875 `variance`, 10,721 `unproven`. The earlier 2,996 and 5,486 `variance` are withdrawn: the rule changed and so did the budget, and the two effects were not separated. Mounted runs do not request per-root counts, so the 32-root floor did not apply to them.
+**Causes, new captures, four salted replays: none proven.** Gallery: 6,285 missed and 13 unsupported, all `unproven`. Hall: 12,596 missed and 24 unsupported, all `unproven`. The 1,131 and 1,875 `variance` first reported here, and the 2,996 and 5,486 before them, are withdrawn ([why](#c2-checkpoint-1-corrections)).
 
 **Mounted, 16 GB M2, one run each, diagnostic** ([`c2-mounted-recovery.json`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted-recovery.json)). Lit seconds; `-expanded` sets `dominantRootsScale` 4 on the same tree. The pass tables below were measured with the expanded budget.
 
@@ -61,9 +108,9 @@ node "$probes/c2-east.mjs"
 | Hall | 49.39 | | | 7.67 | | | |
 
 - **The Hall misses its 5% field noise at the fixed budget**: 5.99%, against 4.07% expanded and 8.25% at `07071ab0b`. The gallery meets it, 0.91%.
-- **Stage Undo after a view switch solves again** under either budget: 15.93 s and 20.85 s, against 3.92 s and 4.06 s without the switch. The kept result is not taken. Which limit drops it is not isolated. The earlier reading of 19.66 s is of this journey.
-- **Checks.** `tests/lib/render` 398 files, 3,282 tests pass. GPU `gather-owned`, `gather-repair` and `gather-fallback` pass. Mounted `ws1.full-scene-g4-publication` 25/25, diagnostic. The full mounted suite was still running when this was committed and is not recorded here.
-- **Expanded budget and retention.** The design key includes the whole budget, so switching the control asks for a new design, and kept light with more roots than the budget allows is not recombined. Photon repair is admitted by the share of roots that are dirty (`resident-photons.ts`), not by a count. No difference in what was kept or traced again showed between the two budgets in these journeys. The 41.56 s glass move is one run and unexplained.
+- **Stage Undo after a view switch solves again** under either budget: 15.93 s and 20.85 s, against 3.92 s and 4.06 s without the switch. The kept result was not taken, because a floor material had lost its name in the handover. [Corrected](#c2-checkpoint-1-corrections). The earlier reading of 19.66 s is of this journey.
+- **Checks.** `tests/lib/render` 398 files, 3,282 tests pass. GPU `gather-owned`, `gather-repair` and `gather-fallback` pass. Mounted `ws1.full-scene-g4-publication` 25/25, diagnostic. The full mounted suite ended after the commit; its result is [below](#c2-checkpoint-1-corrections).
+- **Expanded budget and retention, corrected.** Photon repair is limited by a count as well as by the share of dirty roots. The GPU notes the roots of at most 65,536 per replicate (`NOTED_ROOTS`, `resident-photons.ts`). A source with more keeps no notes, so after an edit that changes its photons it is traced afresh. At the expanded budget the gallery's sun has 131,072 and is never repaired; at the fixed 32,768 it can be. The earlier statement that no count applies is withdrawn. The design key includes the whole budget, so switching the control asks for a new design, and kept light with more roots than the budget allows is not recombined. That this explains the 41.56 s glass move is likely and was not measured.
 
 <a id="c2-implementation-pass-working-tree-over-99f371596"></a>
 ### C2 implementation pass, corrected after review
@@ -135,6 +182,8 @@ The other side often had less error than it needed, so these are not speeds at e
 - *Curved* — `sphere-pupil-bounds.ts` bounds a pupil and samples nothing in production. Its control loses. The general sampler keeps true spheres.
 
 **Accounting, mounted, by physical ID** ([`c2-mounted-causes`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted-causes.ts); every row in `c2-mounted-causes-gallery.tsv.gz` and `-hall.tsv.gz`). The replay is four more solves of the same World and plan with other photon, gather and planar streams, averaged replicate by replicate, so four times the draws of every technique. Pilots and plan are shared, estimation streams are not. No independent reference was given, so *no bias found* is not evidence of none.
+
+**Withdrawn: the `variance` column and the family split of causes in this table.** They come from the old rule and the expanded budget. Under the current rule no mounted miss has a proven cause.
 
 | World | Missed | `variance`: the replay meets the target and agrees | `unproven` | Unsupported | Limited |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -226,8 +275,8 @@ python3 $S/synthesis/c2-mounted.py $OUT/gallery{,-resident-stochastic,-incumbent
 
 **Open.**
 
-- The Hall's field noise at the fixed budget, and Stage Undo after a view switch.
-- 6,075 and 12,668 goals are still missed. For 3,079 and 7,182 of them no cause is proven.
+- The Hall's field noise at the fixed budget.
+- 6,285 and 12,596 goals are still missed at the fixed budget. No cause is proven for any of them.
 - 58 and 82 required strata were neither seen nor bounded, and production supplies no proof that a region is dark. Every World therefore ends `limited`.
 - The integrated sun is judged on one cell. The oracle covers the east cohort, not the gallery or Hall.
 - The sky has no owned word, forward or reverse, and curved transport stays with the general sampler. `addOwnedSteps` has no unit test, only the GPU comparison.

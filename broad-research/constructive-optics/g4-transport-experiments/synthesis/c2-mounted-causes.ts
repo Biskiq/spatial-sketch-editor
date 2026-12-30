@@ -64,6 +64,17 @@ pooled.techniques = pooled.techniques.map((own) => ({ ...own, slots: own.slots.m
 const refusal = ws6ReplayRefusal(production.capture, pooled);
 const admission = ws6ReplayAdmission(production.capture, pooled);
 const found = diagnoseWs6Misses(production.capture, { replay: pooled });
+// Not a finding: what the same streams would show, had somebody counted at least 32 roots behind each
+// slot that nobody counted and that is lit in every replicate. It says how much rests on the counts.
+const assumed = diagnoseWs6Misses(production.capture, {
+	replay: {
+		...pooled,
+		techniques: pooled.techniques.map((own) => ({
+			...own,
+			slots: own.slots.map((slot) => ({ ...slot, scoredRoots: slot.scoredRoots ?? (slot.values.some((value) => value !== 0) ? 32 : 0) })),
+		})),
+	},
+});
 const rows = production.rows.map((row) => {
 	const own = found.get(row.objectiveId);
 	const cause = row.status === 'unsupported' ? row.cause : own?.bias !== undefined ? 'bias' : own?.variance !== undefined ? 'variance' : 'unproven';
@@ -74,7 +85,7 @@ const count = <T>(list: readonly T[], of: (item: T) => string) => list.reduce<Re
 const missed = rows.filter((row) => row.status === 'missed');
 const quantile = (list: typeof rows, share: number) => list.map((row) => row.ratio!).sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(share * list.length))] ?? null;
 const result = {
-	contract: 'c2-mounted-causes/v1',
+	contract: 'c2-mounted-causes/v2',
 	name,
 	designEpoch: production.capture.designEpoch,
 	physicalKey: production.capture.physicalKey,
@@ -82,6 +93,8 @@ const result = {
 	refusal,
 	status: count(rows, (row) => row.status),
 	causes: count(rows, (row) => `${row.status}:${row.cause}`),
+	countedStreams: production.capture.techniques.filter((own) => own.slots.some((slot) => slot.scoredRoots !== undefined)).length,
+	varianceIfUncountedHad32Roots: missed.filter((row) => assumed.get(row.objectiveId)?.variance !== undefined).length,
 	refused: count(missed, (row) => row.refused ?? 'admitted'),
 	byFamily: Object.fromEntries(Object.entries(Object.groupBy(rows, (row) => row.family)).map(([family, own]) => [family, count(own!, (row) => `${row.status}:${row.cause}`)])),
 	dominant: count(missed, (row) => row.dominantTechnique),

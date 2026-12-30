@@ -8,6 +8,7 @@
  * replies never install, and the progress label (`first`/`refining`/`settled`/
  * `limited`) is derived only from whatever the transaction actually accepted.
  */
+import { validWs6FieldNoise } from './ws6-terminal-checks';
 import type { CausticAllocationReport, CausticOutcome, CausticReport } from './caustic-producer';
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import {
@@ -317,11 +318,14 @@ export function ws6PublishedReplyFlags(
 				target: group.worstTarget,
 			});
 	// No goal by region reads the noise of the whole field, so it closes the barrier by itself.
-	const openFieldNoise = terminal?.fieldNoiseUnresolved
-		? 'unresolved'
-		: terminal?.fieldNoise?.met === false
-			? 'missed'
-			: undefined;
+	// A report that says nothing sound of it leaves it open too.
+	const openFieldNoise = !terminal
+		? undefined
+		: terminal.fieldNoiseUnresolved || !validWs6FieldNoise(terminal.fieldNoise)
+			? 'unresolved'
+			: terminal.fieldNoise.met
+				? undefined
+				: 'missed';
 	const flags: Ws6MilestoneReplyFlags = {
 		...(unresolvedDiscovery ? { unresolvedDiscovery: true } : {}),
 		// Without frozen targets, or an account of every goal, the final accuracy cannot be judged.

@@ -6,7 +6,7 @@
  * rebuild only for a changed item, leases on the Canvas stores, a pick root per
  * entity, and nothing shared across Canvases.
  */
-import { drawableIdOf } from '$lib/render/optics/drawable-id';
+import { drawableIdOf, nameDrawable } from '$lib/render/optics/drawable-id';
 import { createReflectionStore } from '$lib/render/resources/reflection-store';
 import { createExactSurfaceAdmission } from '$lib/render/optics/exact-surface-admission';
 import { exactSurfaceOf } from '$lib/render/resources/exact-surface-material';
@@ -472,6 +472,31 @@ describe('E7/R2b — texture variants on a retained Scene item', () => {
 		expect(onItemDrawn).not.toHaveBeenCalled();
 		expect(onReflectionBound).toHaveBeenCalledWith('box-a');
 		representation.dispose();
+		store.dispose();
+		reflections.dispose();
+	});
+
+	it('keeps the name that a handed-over world gave a surface when it is drawn with another reflection', () => {
+		const store = createMaterialStore();
+		const reflections = createReflectionStore();
+		const brass = { ...SURFACE, metalness: 1, roughness: 0.2 } as const;
+		const [one, other] = [reflections.createHandle('analytic').binding, reflections.createHandle('analytic').binding];
+		const look = (reflection: typeof one) => store.acquire(brass, undefined, undefined, undefined, reflection);
+		// Two looks of one surface are alive, and only the first of them is drawn when the world changes hands.
+		const [drawn, spare] = [look(one), look(other)];
+		const steel = store.acquire({ ...brass, roughness: 0.3 }, undefined, undefined, undefined, one);
+		expect(spare.material).not.toBe(drawn.material);
+		const own = drawableIdOf(drawn.material);
+		nameDrawable(drawn.material, 'taken');
+		expect(drawableIdOf(spare.material)).toBe('taken');
+		// Another material keeps its own name, and so does what is made after.
+		expect(drawableIdOf(steel.material)).toBe(steel.material.uuid);
+		drawn.release();
+		const again = look(reflections.createHandle('analytic').binding);
+		expect(drawableIdOf(again.material)).toBe('taken');
+		// The other way as well: the one that was made last is renamed.
+		nameDrawable(again.material, own);
+		expect(drawableIdOf(spare.material)).toBe(own);
 		store.dispose();
 		reflections.dispose();
 	});

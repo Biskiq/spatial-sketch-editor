@@ -44,7 +44,7 @@ import {
 } from './reflection-material';
 import { applyExactSurface, type SurfaceProxy } from './exact-surface-material';
 import type { ReflectionBinding } from './reflection-store';
-import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
+import { shareDrawable } from '../optics/drawable-id';
 import { normalGeometry, positionGeometry, reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
 import { createOpticalSolidMaterial } from './optical-solid-material';
@@ -479,7 +479,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				// world, another binding is the same surface.
 				const twins = looksDrawn.get(variant) ?? new Set();
 				for (const twin of twins) {
-					nameDrawable(material, drawableIdOf(twin));
+					shareDrawable(material, twin);
 					break;
 				}
 				looksDrawn.set(variant, twins.add(material));

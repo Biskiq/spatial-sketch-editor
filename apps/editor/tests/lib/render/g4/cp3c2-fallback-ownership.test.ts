@@ -67,8 +67,12 @@ async function gather(
 	input: Awaited<ReturnType<typeof east>>,
 	samples: number,
 	back: ((request: GatherRequest) => boolean) | null,
+	whenTold = () => {},
+	other?: GatherHelper,
 ) {
 	const told: string[] = [];
+	const deposits: { leafId: string; sourceId: string; moments: readonly number[]; bands: number[] }[] = [];
+	const blocks: { viaHelper: boolean; again: boolean; elapsedMs: number }[] = [];
 	let moments = 0;
 	const device: GatherHelper = {
 		alone: true,
@@ -78,15 +82,21 @@ async function gather(
 	const light = drainSteps(
 		createGatheredLightSteps({
 			...input,
-			helpers: () => (back ? [device] : []),
-			onSample: ({ leafId, sourceId, incomingDirection, payload }) =>
-				told.push(JSON.stringify([leafId, sourceId, incomingDirection, payload])),
-			onMoments: () => moments++,
+			helpers: () => (other ? [other] : back ? [device] : []),
+			onBlock: (block) => blocks.push(block),
+			onSample: ({ leafId, sourceId, incomingDirection, payload }) => {
+				whenTold();
+				told.push(JSON.stringify([leafId, sourceId, incomingDirection, payload]));
+			},
+			onMoments({ leafId, sourceId, moments: own, bands }) {
+				moments++;
+				deposits.push({ leafId, sourceId, moments: own, bands: Array.from(bands ?? []) });
+			},
 		}),
 	);
 	light.ask(GATHER_BATCHES, samples, { reflectedSamples: 2 });
 	await finish(light);
-	return { light, told, moments: () => moments };
+	return { light, told, deposits, blocks, moments: () => moments };
 }
 
 /** Planes as a GPU has them before its first block: the cells of the integral, and nothing else. */
@@ -151,6 +161,18 @@ function seededPlanes(
 			},
 		} as unknown as GatheredPlanes,
 	};
+}
+
+/** Planes full of light of both sources, direct and reflected, with moments and notes. */
+function filledPlanes(input: Awaited<ReturnType<typeof east>>, light: GatheredLight): GatheredPlanes {
+	const sheetPaths = [...input.sheets.byPath.keys()];
+	const some = (count: number, seed: number) => Float64Array.from({ length: count }, (_, i) => ((i * 7919 + seed) % 101) / 8);
+	const notes = (seed: number) => ({ lit: some(2 * GATHER_BATCHES, seed), queries: 100 + seed, sheetLit: some(3 * GATHER_BATCHES * sheetPaths.length, seed) });
+	return {
+		sheetPaths,
+		notes: async () => input.sources.map((_, s) => ({ direct: notes(s), reflected: notes(s + 10) })),
+		read: async (source: number) => some(GATHERED_PLANE.values * light.cellIds.length, 3 * source + 1),
+	} as unknown as GatheredPlanes;
 }
 
 /** The largest difference between two arrays, over the largest value of the second. */
@@ -228,6 +250,84 @@ describe('light through a fallback', () => {
 		expect(await all.light.bringHere(null)).toBe(false);
 		const mixed = await gather(input, 16, (request) => request.batch === 3);
 		expect(await mixed.light.bringHere(null, () => true)).toBe(false);
+		input.dispose();
+	});
+
+	it('goes on where it was stopped, until all light is here once', async () => {
+		const input = await east();
+		const fresh = await gather(input, 128, null);
+		const mine = await gather(input, 128, (request) => request.batch === 3);
+		let stops = 0;
+		for (let patience = 1; ; patience *= 2) {
+			let asked = 0;
+			if (await mine.light.bringHere(null, () => ++asked > patience)) break;
+			stops++;
+			// What is here is a part, and says so.
+			expect(mine.light.away).toBe(true);
+		}
+		expect(stops).toBeGreaterThan(1);
+		expect(mine.light.away).toBe(false);
+		expectSame(mine.light, fresh.light);
+		expect([...mine.told].sort()).toEqual([...fresh.told].sort());
+		// Each block that stayed was gathered again once, and that work is told.
+		const again = mine.blocks.filter((block) => block.again);
+		expect(again).toHaveLength(mine.blocks.filter(({ viaHelper }) => viaHelper).length);
+		expect(again.every(({ viaHelper, elapsedMs }) => !viaHelper && elapsedMs > 0)).toBe(true);
+		input.dispose();
+	});
+
+	it('takes the light of each source out of the planes once, though reading them fails between', async () => {
+		const input = await east();
+		const whole = await gather(input, 16, () => false);
+		const mine = await gather(input, 16, () => false);
+		const planes = filledPlanes(input, whole.light);
+		expect(await whole.light.bringHere(planes)).toBe(true);
+		const failing = (source: number) => ({ ...planes, read: async (own: number) => (own === source ? null : planes.read(own)) }) as GatheredPlanes;
+		expect(await mine.light.bringHere(failing(1))).toBe(false);
+		expect(mine.light.away).toBe(true);
+		expect(await mine.light.bringHere(null)).toBe(false);
+		expect(await mine.light.bringHere({ ...planes, notes: async () => null } as GatheredPlanes)).toBe(false);
+		// Two at once are one after the other.
+		expect(await Promise.all([mine.light.bringHere(planes), mine.light.bringHere(planes)])).toEqual([true, true]);
+		expectSame(mine.light, whole.light);
+		expect(mine.deposits).toEqual(whole.deposits);
+		expect(new Set(mine.deposits.map(({ sourceId }) => sourceId)).size).toBe(input.sources.length);
+		expect(mine.light.work.queries).toBe(whole.light.work.queries);
+		input.dispose();
+	});
+
+	it('does not try again after its light was half added', async () => {
+		const input = await east();
+		let left = Number.POSITIVE_INFINITY;
+		const mine = await gather(input, 16, (request) => request.batch === 3, () => {
+			if (--left === 0) throw new Error('no room');
+		});
+		left = 5;
+		await expect(mine.light.bringHere(null)).rejects.toThrow('no room');
+		expect(await mine.light.bringHere(null)).toBe(false);
+		input.dispose();
+	});
+
+	it('counts a block once when the GPU answers after this thread computed it', async () => {
+		const input = await east();
+		const fresh = await gather(input, 16, null);
+		const late: (() => void)[] = [];
+		const slow: GatherHelper = {
+			// It takes every block, and answers for the ones over the owned cell when all is over.
+			room: Number.MAX_SAFE_INTEGER,
+			gather: (request) =>
+				request.source === 0 && request.batch === null && covers(request, OWNED_CELL)
+					? new Promise((resolve) => late.push(() => resolve(KEPT)))
+					: Promise.resolve(KEPT),
+		};
+		const mine = await gather(input, 16, null, undefined, slow);
+		expect(late.length).toBeGreaterThan(0);
+		expect(mine.light.kept).toBe(false);
+		for (const answer of late) answer();
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(await mine.light.bringHere(null)).toBe(true);
+		expectSame(mine.light, fresh.light);
+		expect([...mine.told].sort()).toEqual([...fresh.told].sort());
 		input.dispose();
 	});
 });

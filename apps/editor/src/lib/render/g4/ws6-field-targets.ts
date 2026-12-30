@@ -11,12 +11,9 @@ import { WS6_BROAD_RADIUS_SCALE, ws6RetainedNoise } from './receiver-bandwidth';
 import type { CausticAllocationReport } from './caustic-producer';
 import { compareCodeUnits } from './contract';
 import { WS6_BASE_ROOTS, WS6_TARGET_CAP_ROOTS, type Ws6ProductionPlan } from './ws6-allocation';
+import { WS6_FIELD_NOISE_TARGET } from './ws6-terminal-checks';
 
-/**
- * Relative RMS noise of the reconstructed field at which more roots stop paying. How much of the
- * raw noise reconstruction leaves depends on the radius, so it is predicted per source.
- */
-export const WS6_FIELD_NOISE_TARGET = 0.05;
+export { WS6_FIELD_NOISE_TARGET };
 
 type Ws6FieldTargetInput = {
 	readonly sources: readonly {
@@ -138,6 +135,17 @@ const sourcesUnder = ({ sources }: Ws6FieldPilot, gains: Gains) =>
 		...source,
 		rootNoise: source.rootNoise * (gains[source.sourceId] ?? 1) ** 2,
 	}));
+
+/** What the pilots would have said of the same lights at these strengths. Later gains count from there. */
+export const scaleWs6FieldPilot = (pilot: Ws6FieldPilot, gains: Gains): Ws6FieldPilot => {
+	const by = pilot.sources.map(({ sourceId }) => gains[sourceId] ?? 1);
+	return {
+		sources: sourcesUnder(pilot, gains),
+		products: pilot.products.map(
+			(product, at) => product * by[Math.floor(at / by.length)]! * by[at % by.length]!,
+		),
+	};
+};
 
 /** Roots per source that the field asks for under gains; more than the budget where that falls short. */
 export const ws6FieldTargetsUnder = (

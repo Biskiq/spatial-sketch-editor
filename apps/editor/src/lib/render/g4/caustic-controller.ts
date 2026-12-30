@@ -46,7 +46,7 @@ import {
 	type CausticReport,
 } from './caustic-producer';
 import {
-	verifyWs6ProductionPlan,
+	verifyWs6PlanForm,
 	WS6_REPLICATE_COUNT,
 	type Ws6MilestoneRange,
 	type Ws6ProductionPlan,
@@ -791,7 +791,8 @@ export function createCausticController(options: {
 			typeof allocation.status !== 'string'
 		)
 			return 'ws6-allocation-shape';
-		const verified = verifyWs6ProductionPlan(plan);
+		// Whoever solves by it verifies the bytes of its targets, off this thread.
+		const verified = verifyWs6PlanForm(plan);
 		if (!verified.ok) return `ws6-allocation-plan-invalid:${verified.issues[0] ?? 'unknown'}`;
 		if (plan.planKey !== allocation.planKey) return 'ws6-allocation-plan-key-mismatch';
 		if (plan.replicateCount !== WS6_REPLICATE_COUNT) return 'ws6-allocation-replicates';

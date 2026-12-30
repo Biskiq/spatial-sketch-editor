@@ -15,6 +15,13 @@ import { ValueHasher } from './value-hasher';
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
 export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
 
+/**
+ * Relative RMS noise of the reconstructed field that a solve is held to, and at which more roots stop
+ * paying. How much of the raw noise reconstruction leaves depends on the radius, so it is predicted per
+ * source.
+ */
+export const WS6_FIELD_NOISE_TARGET = 0.05;
+
 export type Ws6SparseReplicateSums = {
 	positiveRoots: number;
 	absoluteTotal: number;
@@ -132,17 +139,17 @@ export type Ws6TerminalReport = {
 	readonly contract: 'g4-ws6-terminal-report/v1';
 	readonly groups: readonly Ws6TerminalGroup[];
 	readonly casters: readonly Ws6CasterScreen[];
-	/** Noise of the whole field, an aim of its own. Absent where the light was not measured as it is. */
+	/** Noise of the whole field, an aim of its own. Every report tells it, or why it cannot. */
 	readonly fieldNoise?: Ws6FieldNoise;
-	/** Why the noise of the whole field is not told, though the light was measured. */
 	readonly fieldNoiseUnresolved?: Ws6FieldNoiseUnresolved;
 };
 
 /**
  * `relit-sources-reweighed`: the noise was measured of all sources together, and their gains have
- * changed against each other since, so nobody knows it for this light. It is neither met nor missed.
+ * changed against each other since, so nobody knows it for this light. `unmeasured`: there is no
+ * measurement of it, or none that is sound. Either way it is neither met nor missed, and stays open.
  */
-export type Ws6FieldNoiseUnresolved = 'relit-sources-reweighed';
+export type Ws6FieldNoiseUnresolved = 'relit-sources-reweighed' | 'unmeasured';
 
 /** Leaf slots of an objective: one region sum, or one density per peak leaf. */
 function slotCount(objective: Ws6TerminalObjective): number {
@@ -217,6 +224,21 @@ function validObjective(o: Ws6TerminalObjective, header: TargetsHeader): boolean
 			? o.areasM2?.length === o.leaves.length && o.areasM2.every((area) => area > 0)
 			: o.areasM2 === null)
 	);
+}
+
+/** What the seal of these bytes is. */
+function* sealDigestSteps(own: Uint8Array, ends: Uint32Array): Generator<void, string, void> {
+	// A message may hand the bytes on as a view that starts anywhere.
+	const bytes = own.byteOffset % 4 === 0 ? own : own.slice();
+	const hasher = new ValueHasher();
+	hasher.text('g4-ws6-sealed-terminal-targets/v5');
+	hasher.uints(ends);
+	for (let at = 0; at < bytes.length; at += 4 * SEAL_STEP_WORDS) {
+		yield;
+		const words = Math.min(SEAL_STEP_WORDS, (bytes.length - at) / 4);
+		hasher.uints(new Uint32Array(bytes.buffer, bytes.byteOffset + at, words));
+	}
+	return hasher.digest();
 }
 
 /** Seal targets for a plan in small steps; `null` when any scale, area or leaf is invalid. */
@@ -296,17 +318,10 @@ export function* sealWs6TerminalTargetsSteps(
 	}
 	new Uint32Array(bytes.buffer, ends[3]!, listEnds.length).set(listEnds);
 	bytes.set(text, ends[4]!);
-	const hasher = new ValueHasher();
-	hasher.text('g4-ws6-sealed-terminal-targets/v5');
-	hasher.uints(ends);
-	for (let at = 0; at < bytes.length; at += 4 * SEAL_STEP_WORDS) {
-		yield;
-		const words = Math.min(SEAL_STEP_WORDS, (bytes.length - at) / 4);
-		hasher.uints(new Uint32Array(bytes.buffer, at, words));
-	}
+	const digest = yield* sealDigestSteps(bytes, ends);
 	return Object.freeze({
 		contract: 'g4-ws6-sealed-terminal-targets/v5' as const,
-		digest: hasher.digest(),
+		digest,
 		bytes,
 		ends,
 	});
@@ -368,7 +383,31 @@ export function* openWs6TerminalTargetsSteps(
 	return { ...header, objectives };
 }
 
-/** Whether a value received with a plan is a sealed target set. */
+/** Whether the bytes of a sealed target set are those that were sealed, in small steps. */
+export function* intactWs6SealedTerminalTargetsSteps(
+	sealed: Ws6SealedTerminalTargets,
+): Generator<void, boolean, void> {
+	return (yield* sealDigestSteps(sealed.bytes, sealed.ends)) === sealed.digest;
+}
+
+/** The sources of a sealed target set, without opening the rest; `null` when it names none. */
+export function ws6SealedTargetSources(sealed: Ws6SealedTerminalTargets): readonly string[] | null {
+	const text = new TextDecoder().decode(sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]));
+	// The header comes first, and no string of it holds an unescaped quote.
+	const end = text.indexOf(',"objectiveIds":');
+	if (end < 0) return null;
+	try {
+		const { header } = JSON.parse(`${text.slice(0, end)}}`) as Pick<SealedText, 'header'>;
+		return validHeader(header) ? header.sourceIds : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Whether a value received with a plan has the form of a sealed target set. What it says is vouched for
+ * by `intactWs6SealedTerminalTargetsSteps`.
+ */
 export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
 	return (
 		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v5' &&
@@ -569,12 +608,22 @@ export function evaluateWs6TerminalChecks(
 	});
 }
 
+/** Whether this is a measurement of the noise of the field that can be held to its target. */
+export const validWs6FieldNoise = (noise: Ws6FieldNoise | undefined): noise is Ws6FieldNoise =>
+	!!noise &&
+	Number.isFinite(noise.relativeRms) &&
+	noise.relativeRms >= 0 &&
+	noise.target === WS6_FIELD_NOISE_TARGET &&
+	noise.met === noise.relativeRms <= WS6_FIELD_NOISE_TARGET &&
+	Number.isSafeInteger(noise.contrasts) &&
+	noise.contrasts > 0;
+
 /** The noise is relative, so one gain for all sources keeps it. Others weigh them anew. */
 function fieldNoiseUnder(
 	noise: Ws6FieldNoise | undefined,
 	squaredGains: readonly number[],
 ): Pick<Ws6TerminalReport, 'fieldNoise' | 'fieldNoiseUnresolved'> {
-	if (!noise) return {};
+	if (!validWs6FieldNoise(noise)) return { fieldNoiseUnresolved: 'unmeasured' };
 	const [first = 1] = squaredGains;
 	return first > 0 && squaredGains.every((gain) => gain === first)
 		? { fieldNoise: noise }

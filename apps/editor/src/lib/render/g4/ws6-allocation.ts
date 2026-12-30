@@ -13,10 +13,18 @@
 import type { BaseCells } from './receiver-areas';
 import { drainSteps } from '../optics/cooperative';
 import { validPlannedAims, type PlannedAims } from './path-budgets';
-import { compareCodeUnits, encodeCanonicalTuple, freezeContract, sealContract } from './contract';
 import {
+	compareCodeUnits,
+	encodeCanonicalElement,
+	encodeCanonicalTuple,
+	freezeContract,
+	sealContract,
+} from './contract';
+import {
+	intactWs6SealedTerminalTargetsSteps,
 	sealWs6TerminalTargetsSteps,
 	validWs6SealedTerminalTargets,
+	ws6SealedTargetSources,
 	ws6SparseReplicateVerdict,
 	type Ws6SealedTerminalTargets,
 	type Ws6SparseReplicateSums,
@@ -1116,6 +1124,18 @@ export function* ws6ProductionPlanSteps(
 			});
 		terminalTargets = sealed;
 	}
+	if (
+		input.terminalTargets &&
+		!sameSources(
+			input.terminalTargets.sourceIds,
+			planSources.map(({ sourceId }) => sourceId),
+		)
+	)
+		return freezeContract({
+			ok: false as const,
+			reason: 'terminal-target-sources-mismatch',
+			message: 'WS6 terminal targets must be of exactly the sources of the plan.',
+		});
 	const planKeyParts: unknown[] = [
 		'g4-ws6-production-plan/v1',
 		replicateCount,
@@ -1137,7 +1157,7 @@ export function* ws6ProductionPlanSteps(
 			partitionRefinement.splitRounds,
 			partitionRefinement.partitionGeneration,
 		]);
-	if (terminalTargets) planKeyParts.push(['g4-ws6-terminal-targets/v1', terminalTargets.digest]);
+	if (terminalTargets) planKeyParts.push([TARGETS_IN_KEY, terminalTargets.digest]);
 	if (input.oneLook) planKeyParts.push(['g4-ws6-one-look/v1']);
 	else if (input.twoLooks) planKeyParts.push(['g4-ws6-two-looks/v1']);
 	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
@@ -1780,11 +1800,20 @@ export function ws6MilestoneCumulativePerReplicate(
 	return source.milestones[step]!.cumulativePerReplicate;
 }
 
-/** Verify plan invariant: canonical commits are 256-aligned per replicate. */
-export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
-	readonly ok: boolean;
-	readonly issues: readonly string[];
-} {
+export type Ws6PlanVerdict = { readonly ok: boolean; readonly issues: readonly string[] };
+
+/** Names the seal of the terminal targets in a plan key. */
+const TARGETS_IN_KEY = 'g4-ws6-terminal-targets/v1';
+
+/** Whether both name the same sources, each once, in whatever order. */
+const sameSources = (a: readonly string[], b: readonly string[]): boolean =>
+	a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
+
+/**
+ * What a glance at a plan tells: canonical commits are 256-aligned per replicate, and its targets are the
+ * ones that its key names, of its own sources. Whoever solves by it verifies the bytes as well.
+ */
+export function verifyWs6PlanForm(plan: Ws6ProductionPlan): Ws6PlanVerdict {
 	const issues: string[] = [];
 	if (!plan || plan.contract !== 'g4-ws6-production-plan/v1') {
 		return { ok: false, issues: ['invalid-plan'] };
@@ -1835,7 +1864,37 @@ export function verifyWs6ProductionPlan(plan: Ws6ProductionPlan): {
 		)
 			issues.push('invalid-partition-generation');
 	}
-	if (plan.terminalTargets !== undefined && !validWs6SealedTerminalTargets(plan.terminalTargets))
-		issues.push('invalid-terminal-targets');
+	const targets = plan.terminalTargets;
+	if (targets === undefined) {
+		if (plan.planKey.includes(encodeCanonicalElement(TARGETS_IN_KEY)))
+			issues.push('missing-terminal-targets');
+	} else if (!validWs6SealedTerminalTargets(targets)) issues.push('invalid-terminal-targets');
+	else {
+		if (!plan.planKey.includes(encodeCanonicalElement([TARGETS_IN_KEY, targets.digest])))
+			issues.push('terminal-targets-of-another-plan');
+		const named = ws6SealedTargetSources(targets);
+		if (
+			!named ||
+			!sameSources(
+				named,
+				plan.sources.map(({ sourceId }) => sourceId),
+			)
+		)
+			issues.push('terminal-target-sources-mismatch');
+	}
 	return { ok: issues.length === 0, issues };
 }
+
+/** Everything about a plan, with the bytes of its targets against their seal, in small steps. */
+export function* verifyWs6ProductionPlanSteps(
+	plan: Ws6ProductionPlan,
+): Generator<void, Ws6PlanVerdict, void> {
+	const form = verifyWs6PlanForm(plan);
+	if (!form.ok || !plan.terminalTargets) return form;
+	return (yield* intactWs6SealedTerminalTargetsSteps(plan.terminalTargets))
+		? form
+		: { ok: false, issues: ['terminal-targets-seal-broken'] };
+}
+
+export const verifyWs6ProductionPlan = (plan: Ws6ProductionPlan): Ws6PlanVerdict =>
+	drainSteps(verifyWs6ProductionPlanSteps(plan));

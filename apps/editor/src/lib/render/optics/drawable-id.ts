@@ -5,12 +5,26 @@
  */
 import type { Material } from 'three';
 
-const taken = new WeakMap<object, string>();
+/** One name for every material that draws the same surface. */
+type Name = { id: string };
+const names = new WeakMap<object, Name>();
 
 export const drawableIdOf = (material: Pick<Material, 'uuid'>): string =>
-	taken.get(material) ?? material.uuid;
+	names.get(material)?.id ?? material.uuid;
 
+/** Names the surface: whatever shares this material's name follows, drawn at the moment or not. */
 export function nameDrawable(material: Pick<Material, 'uuid'>, id: string): void {
-	if (id === material.uuid) taken.delete(material);
-	else taken.set(material, id);
+	const name = names.get(material);
+	if (name) name.id = id;
+	else names.set(material, { id });
+}
+
+/** `material` is another way to draw the surface of `twin`: they have one name from now on. */
+export function shareDrawable(
+	material: Pick<Material, 'uuid'>,
+	twin: Pick<Material, 'uuid'>,
+): void {
+	let name = names.get(twin);
+	if (!name) names.set(twin, (name = { id: twin.uuid }));
+	names.set(material, name);
 }

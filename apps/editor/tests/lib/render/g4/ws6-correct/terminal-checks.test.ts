@@ -2,6 +2,7 @@ import { drainSteps } from '$lib/render/optics/cooperative';
 import { describe, expect, it } from 'vitest';
 import {
 	createWs6ProductionPlan,
+	verifyWs6ProductionPlan,
 	evaluateWs6Progress,
 	WS6_BASE_ROOTS,
 } from '$lib/render/g4/ws6-allocation';
@@ -372,6 +373,53 @@ describe('WS6 terminal checks', () => {
 		).toMatchObject({ ok: false, reason: 'invalid-terminal-targets' });
 	});
 
+	it('refuses targets that were changed after sealing, or are of another plan or other sources', () => {
+		const planOf = (sourceIds: readonly string[], own: Ws6TerminalTargets) =>
+			createWs6ProductionPlan({
+				sources: sourceIds.map((sourceId) => ({ sourceId, targetRoots: WS6_BASE_ROOTS, exponent: 0 })),
+				terminalTargets: own,
+			});
+		const made = (own: Ws6TerminalTargets) => {
+			const created = planOf(own.sourceIds, own);
+			if (!created.ok) throw new Error(created.message);
+			return created.plan;
+		};
+		const pilots = {
+			...targets,
+			objectives: targets.objectives.map((own) => ({ ...own, varianceBySource: [11, 11] })),
+		};
+		const plan = made(pilots);
+		const sealed = plan.terminalTargets!;
+		const issues = (terminalTargets: typeof sealed | undefined) =>
+			verifyWs6ProductionPlan({ ...plan, terminalTargets } as typeof plan).issues;
+		expect(issues(sealed)).toEqual([]);
+
+		// A message may have put the bytes elsewhere, which changes nothing.
+		const shifted = new Uint8Array(sealed.bytes.length + 2);
+		shifted.set(sealed.bytes, 2);
+		expect(issues({ ...sealed, bytes: shifted.subarray(2) })).toEqual([]);
+
+		const bytes = sealed.bytes.slice();
+		const numbers = new Float64Array(bytes.buffer, 0, sealed.ends[0]! / 8);
+		numbers[numbers.indexOf(11)] = 9_999;
+		const changed = { ...sealed, bytes };
+		expect(drainSteps(openWs6TerminalTargetsSteps(changed)).objectives[0]!.varianceBySource).toEqual([9_999, 11]);
+		expect(issues(changed)).toEqual(['terminal-targets-seal-broken']);
+
+		// Sealed again as what it says now, it is no longer what the plan was named by.
+		const resealed = drainSteps(sealWs6TerminalTargetsSteps(drainSteps(openWs6TerminalTargetsSteps(changed))))!;
+		expect(issues(resealed)).toEqual(['terminal-targets-of-another-plan']);
+		expect(issues(undefined)).toEqual(['missing-terminal-targets']);
+
+		const others = { ...pilots, sourceIds: ['a', 'c'] };
+		expect(planOf(['a', 'b'], others)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });
+		expect(planOf(['a'], pilots)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });
+		const foreign = made(others);
+		expect(verifyWs6ProductionPlan({ ...foreign, sources: plan.sources }).issues).toEqual(['terminal-target-sources-mismatch']);
+		// The order of the sources is nobody's business.
+		expect(planOf(['b', 'a'], pilots).ok).toBe(true);
+	});
+
 	it('never settles a goal without target or spread until it is proven dark', () => {
 		const dark: Ws6TerminalTargets = {
 			...targets,
@@ -389,6 +437,7 @@ describe('WS6 terminal checks', () => {
 		const evidence = {
 			varianceBySource: dark.sourceIds.map(() => new Array<number>(slots).fill(0)),
 			casters: [],
+			fieldNoise: { relativeRms: 0.02, target: 0.05, met: true, contrasts: 7 },
 		};
 		const created = createWs6ProductionPlan({
 			sources: dark.sourceIds.map((sourceId) => ({
@@ -443,6 +492,8 @@ describe('WS6 terminal checks', () => {
 		for (const [open, reason] of [
 			[{ fieldNoiseUnresolved: 'relit-sources-reweighed' as const }, 'field-noise-unresolved'],
 			[{ fieldNoise: noise }, 'field-noise-missed'],
+			[{ fieldNoise: undefined }, 'field-noise-unresolved'],
+			[{ fieldNoise: { ...noise, relativeRms: Number.NaN } }, 'field-noise-unresolved'],
 		] as const)
 			expect(finish(proofs(dark.sourceIds), open)).toMatchObject({
 				state: 'limited',

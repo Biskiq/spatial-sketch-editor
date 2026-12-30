@@ -9,12 +9,15 @@ import { createGatheredLightSteps, GATHER_BATCHES, type GatheredLight, type Gath
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { createGpuGatherTracer } from '$lib/render/gpu-photons/gather-tracer';
 import { openDevice } from '$lib/render/gpu-view/device';
+import { spectralBundlePower } from '$lib/render/g4/wavelength-lanes';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import { buildEastCohortScene, buildEastRig } from '../../../lib/render/g4/c2-fixture';
 
 /** A cell of the reverse integral in the east cohort under its sun. */
 const CELL = 71;
-type Case = 'fresh' | 'whole' | 'refused' | 'late' | 'reflected';
+type Case = 'fresh' | 'whole' | 'refused' | 'late' | 'reflected' | 'unread' | 'stopped';
+/** Light that U is given, by source: what samples carry, or the moments of the GPU. */
+type Power = Record<string, number>;
 
 const covers = ({ from, to }: GatherRequest) => from <= CELL && CELL < to;
 
@@ -39,14 +42,24 @@ async function world(plinthShift: number) {
 
 async function solve(input: Awaited<ReturnType<typeof world>>, tracer: ReturnType<typeof createGpuGatherTracer>, samples: number, kind: Case) {
 	const told: string[] = [];
+	const power: Power = {};
 	let moments = 0;
+	/** Blocks that were given up while the GPU was still at them, and those that it has finished since. */
+	const late = { asked: 0, done: 0 };
+	const overdue: (() => void)[] = [];
 	let tell = () => {};
 	let held: ReturnType<ReturnType<typeof createGpuGatherTracer>['gather']> | null = null;
 	const light: GatheredLight = drainSteps(
 		createGatheredLightSteps({
 			...input,
-			onSample: ({ leafId, sourceId, incomingDirection, payload }) => told.push(JSON.stringify([leafId, sourceId, incomingDirection, payload])),
-			onMoments: () => moments++,
+			onSample({ leafId, sourceId, incomingDirection, payload }) {
+				told.push(JSON.stringify([leafId, sourceId, incomingDirection, payload]));
+				power[sourceId] = (power[sourceId] ?? 0) + spectralBundlePower(payload as Parameters<typeof spectralBundlePower>[0]);
+			},
+			onMoments({ sourceId, moments: own }) {
+				moments++;
+				power[sourceId] = (power[sourceId] ?? 0) + own[3];
+			},
 			helpers: () =>
 				(held?.helpers() ?? []).map((device): GatherHelper => ({
 					alone: true,
@@ -57,8 +70,13 @@ async function solve(input: Awaited<ReturnType<typeof world>>, tracer: ReturnTyp
 						const direct = request.batch === null && covers(request);
 						if (kind === 'refused' && direct) return Promise.resolve(null);
 						if (kind === 'reflected' && request.batch === 3) return Promise.resolve(null);
-						// The GPU writes it all the same, and its answer is not waited for.
-						if (kind === 'late' && direct) return device.gather(request).then(() => null);
+						if (kind === 'stopped' && direct) return Promise.resolve(null);
+						// Given up, and written by the GPU all the same: it is still at it when this thread has finished.
+						if (kind === 'late' && direct) {
+							late.asked++;
+							overdue.push(() => void device.gather(request).then(() => late.done++));
+							return Promise.resolve(null);
+						}
 						return device.gather(request);
 					},
 				})),
@@ -82,7 +100,8 @@ async function solve(input: Awaited<ReturnType<typeof world>>, tracer: ReturnTyp
 	}
 	const steps = light.finishSteps();
 	for (let step = steps.next(); !step.done; step = steps.next()) await (step.value ?? new Promise<void>((resolve) => ((tell = resolve), setTimeout(resolve, 5))));
-	return { light, held, told, moments: () => moments };
+	for (const write of overdue) write();
+	return { light, held, told, power, late, moments: () => moments };
 }
 
 function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
@@ -94,14 +113,16 @@ function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
 	return a.length === b.length ? off / most : Infinity;
 }
 
-export async function gatherFallback(samples: number) {
+const KINDS = ['whole', 'refused', 'late', 'reflected', 'unread', 'stopped'] as const;
+
+export async function gatherFallback(samples: number, only?: string) {
 	const device = (await openDevice())!;
 	const results = [];
 	// The second World moves the plinth, so that its sky light is partly copied from the first.
 	for (const [edit, shift] of [['cold', 0], ['copied', 0.1]] as const) {
 		const input = await world(shift);
 		const fresh = await solve(input, createGpuGatherTracer({ device: async () => device }), samples, 'fresh');
-		for (const kind of ['whole', 'refused', 'late', 'reflected'] as const) {
+		for (const kind of KINDS.filter((own) => !only || only.split(',').includes(own))) {
 			const tracer = createGpuGatherTracer({ device: async () => device });
 			if (edit === 'copied') {
 				const first = await solve(await world(0), tracer, samples, 'whole');
@@ -113,11 +134,29 @@ export async function gatherFallback(samples: number) {
 				await new Promise((resolve) => setTimeout(resolve, 50));
 			}
 			const mine = await solve(input, tracer, samples, kind);
-			await device.queue.onSubmittedWorkDone();
+			// Of late blocks: how many the GPU still has when their light is wanted here.
+			const pending = mine.late.asked - mine.late.done;
+			if (kind !== 'late') await device.queue.onSubmittedWorkDone();
 			const planes = mine.held!.kept!();
-			mine.held!.end();
 			const mixed = !mine.light.kept;
+			let failures = 0;
+			if (kind === 'unread') {
+				// The planes of the second source cannot be read at first, after those of the first one were.
+				const broken = { ...planes!, notes: () => planes!.notes(), read: (source: number) => (source === 1 ? Promise.resolve(null) : planes!.read(source)) };
+				if (!(await mine.light.bringHere(broken)) && mine.light.away) failures++;
+			}
+			if (kind === 'stopped')
+				for (let patience = 0; patience < 3; patience++) {
+					let asked = 0;
+					if (!(await mine.light.bringHere(planes, () => ++asked > patience)) && mine.light.away) failures++;
+				}
 			const brought = await mine.light.bringHere(planes);
+			const pendingAfter = mine.late.asked - mine.late.done;
+			if (kind === 'late') {
+				for (let i = 0; i < 500 && mine.late.done < mine.late.asked; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+				await device.queue.onSubmittedWorkDone();
+			}
+			mine.held!.end();
 			planes?.letGo();
 			const sources = mine.light.sourceIds.map((id) => {
 				const [a, b] = [mine.light.read(id)!, fresh.light.read(id)!];
@@ -131,6 +170,10 @@ export async function gatherFallback(samples: number) {
 					flux: apart(a.flux, b.flux),
 					counts: apart(counts(a), counts(b)),
 					totals: apart(totals(a), totals(b)),
+					batches: apart(a.batches.sums, b.batches.sums),
+					covariance: apart(a.covariance!.flat(), b.covariance!.flat()),
+					shown: b.shown ? apart(a.shown!, b.shown) : 0,
+					power: apart([mine.power[id] ?? 0], [fresh.power[id] ?? 0]),
 				};
 			});
 			const { taken } = tracer.status().repair;
@@ -139,6 +182,8 @@ export async function gatherFallback(samples: number) {
 				kind,
 				mixed,
 				brought,
+				failures,
+				late: { ...mine.late, pending, pendingAfter },
 				taken,
 				sources,
 				told: mixed ? String([...mine.told].sort()) === String([...fresh.told].sort()) : null,

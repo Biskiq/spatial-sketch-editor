@@ -1,5 +1,5 @@
 {
-	"contract": "c2-mounted-causes/v1",
+	"contract": "c2-mounted-causes/v2",
 	"name": "gallery",
 	"designEpoch": "g4-6a:world:1:9:14:23:1831:4hydu4",
 	"physicalKey": "physical:34:lwr:9f3176351f61d0a339b7d54df05a41a3",
@@ -10,35 +10,31 @@
 		"unsupported": 13
 	},
 	"causes": {
-		"missed:unproven": 5154,
-		"missed:variance": 1131,
+		"missed:unproven": 6285,
 		"unsupported:support-gap": 13
 	},
+	"countedStreams": 0,
+	"varianceIfUncountedHad32Roots": 87,
 	"refused": {
-		"admitted": 6039,
-		"replay-support-unobserved": 246
+		"replay-support-unobserved": 6090,
+		"replay-support-uncounted": 195
 	},
 	"byFamily": {
 		"flux:base-tile": {
-			"missed:unproven": 2717,
-			"missed:variance": 402
+			"missed:unproven": 3119
 		},
 		"flux:chart-component": {
-			"missed:unproven": 94,
-			"missed:variance": 18,
+			"missed:unproven": 112,
 			"unsupported:support-gap": 13
 		},
 		"flux:d1-patch": {
-			"missed:variance": 271,
-			"missed:unproven": 749
+			"missed:unproven": 1020
 		},
 		"flux:display-footprint": {
-			"missed:variance": 439,
-			"missed:unproven": 1586
+			"missed:unproven": 2025
 		},
 		"peak:voted-interior": {
-			"missed:unproven": 8,
-			"missed:variance": 1
+			"missed:unproven": 9
 		}
 	},
 	"dominant": {
@@ -47,14 +43,10 @@
 		"planar": 1
 	},
 	"ratio": {
-		"variance": {
-			"median": 1.4212764307557624,
-			"p95": 2.7036920027196025,
-			"most": 9.194776279186389
-		},
+		"variance": null,
 		"unproven": {
-			"median": 2.508643038710598,
-			"p95": 26.161829252087212,
+			"median": 2.1788495990106793,
+			"p95": 20.31064242875252,
 			"most": 1922885478.5235348
 		},
 		"bias": null

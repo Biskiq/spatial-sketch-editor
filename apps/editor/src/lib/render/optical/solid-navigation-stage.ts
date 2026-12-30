@@ -23,7 +23,7 @@
  * at rest; this stage keeps solid transmission meaningful while the camera
  * moves.
  */
-import { drawableIdOf, nameDrawable } from '../optics/drawable-id';
+import { shareDrawable } from '../optics/drawable-id';
 import { Box3, type Camera, type Material, type Mesh, type Object3D, type Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
@@ -437,7 +437,7 @@ export function createSolidNavigationStage(options: SolidNavigationStageOptions)
 			original,
 		});
 		// Another way to draw the same solid: the solved world knows it by one name.
-		nameDrawable(material.material, drawableIdOf(original));
+		shareDrawable(material.material, original);
 		mesh.material = material.material;
 		for (const label of material.labels) labels.add(label);
 		entry.refs += 1;

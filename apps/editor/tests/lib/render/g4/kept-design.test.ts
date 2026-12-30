@@ -8,6 +8,7 @@ import {
 	allocateCausticProductionPlan,
 	openCausticContinuation,
 } from '$lib/render/g4/ws6-caustic-continuation';
+import type { Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
 import { verifyWs6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { drainSteps } from '$lib/render/optics/cooperative';
@@ -83,6 +84,8 @@ async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Fini
 			return {
 				plan,
 				reason: planned.allocation.reason,
+				pilot: planned.allocation.fieldPilot,
+				told: outcome.report.allocation?.fieldPilot,
 				labels: outcome.report.labels,
 				kept: planned.labels.includes('ws6-design-kept'),
 				field: outcome.candidate.field,
@@ -90,7 +93,17 @@ async function solve(fixture: Fixture, designs?: DesignStore, relightable?: Fini
 			};
 	}
 	const none: Record<string, { flux: number; standardError: number }> = {};
-	return { plan, reason: planned.allocation.reason, labels: [], kept: planned.labels.includes('ws6-design-kept'), flux: none, field: null };
+	return { plan, reason: planned.allocation.reason, pilot: undefined, told: undefined, labels: [], kept: planned.labels.includes('ws6-design-kept'), flux: none, field: null };
+}
+
+/** Pilots of `first` as the same lights would have given them at these strengths. */
+function expectPilot(own: Ws6FieldPilot | undefined, first: Ws6FieldPilot | undefined, gains: Record<string, number>) {
+	const by = first!.sources.map(({ sourceId }) => gains[sourceId] ?? 1);
+	expect(own!.sources.map(({ sourceId }) => sourceId)).toEqual(first!.sources.map(({ sourceId }) => sourceId));
+	first!.sources.forEach(({ rootNoise }, i) => expect(own!.sources[i]!.rootNoise).toBeCloseTo(rootNoise * by[i]! ** 2, 12));
+	expect(Math.max(...first!.sources.map(({ rootNoise }) => rootNoise))).toBeGreaterThan(1e-9);
+	first!.products.forEach((product, at) =>
+		expect(own!.products[at]).toBeCloseTo(product * by[Math.floor(at / by.length)]! * by[at % by.length]!, 12));
 }
 
 describe('a kept design', () => {
@@ -218,6 +231,9 @@ describe('a kept design', () => {
 		// Without its finished light, the design still serves these lights, each goal by its strength.
 		const undone = await solve(fixture, designs);
 		expect(undone.kept).toBe(true);
+		// Its pilots are of these strengths too: later gains count from the light that is traced now.
+		expectPilot(undone.pilot, first.pilot, { sun: 2 });
+		expect(undone.told).toEqual(undone.pilot);
 		const scales = (plan: Plan) => {
 			const targets = goalsOf(plan)!;
 			const at = targets.sourceIds.indexOf('sun');
@@ -251,6 +267,16 @@ describe('a kept design', () => {
 		const again = await solve(fixture, undefined, finished, () => finished.releaseAll());
 		expect(again.reason).toBe('relight-reused');
 		expect(again.labels).not.toContain('relight-reused');
+		const both = Object.fromEntries(first.pilot!.sources.map(({ sourceId }) => [sourceId, 2]));
+		expectPilot(again.told, first.pilot, both);
+		// The light that was traced anew is kept with them, and the next gain is weighed from there.
+		for (const light of fixture.sources.lights as unknown as { irradiance: number[] }[]) light.irradiance = light.irradiance.map((value) => value * 0.75);
+		(fixture.sources as { key: string }).key = 'dimmer';
+		const third = await solve(fixture, undefined, finished);
+		expect(third.reason).toBe('relight-reused');
+		expect(third.labels).toContain('relight-reused');
+		expectPilot(third.pilot, first.pilot, Object.fromEntries(Object.keys(both).map((id) => [id, 1.5])));
+		expectPilot(third.told, first.pilot, Object.fromEntries(Object.keys(both).map((id) => [id, 1.5])));
 		expect(again.plan.sources.map(({ aims }) => aims)).toEqual(first.plan.sources.map(({ aims }) => aims));
 		// The same paths, so twice the light to the last digits, not another estimate of it.
 		for (const [id, { flux, standardError }] of Object.entries(first.flux)) {

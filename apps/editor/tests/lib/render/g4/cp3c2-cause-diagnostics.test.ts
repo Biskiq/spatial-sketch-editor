@@ -44,6 +44,9 @@ const targetsOf = (...objectives: Ws6TerminalObjective[]): Ws6TerminalTargets =>
 	requiredCasters: [[]],
 });
 
+/** Roots enough to speak for a slot, unless it is dark. */
+const scoredBy = (values: readonly number[]) => (values.some((value) => value !== 0) ? 512 : 0);
+
 const capture = (
 	targets: Ws6TerminalTargets,
 	values: readonly (readonly (readonly number[])[])[],
@@ -62,7 +65,7 @@ const capture = (
 				technique: 'forward',
 				roots: new Array<number>(REPLICATES).fill(count),
 				slots: targets.objectives.flatMap(({ objectiveId }, i) =>
-					values[i]!.map((own, slot) => ({ objectiveId, slot, values: own })),
+					values[i]!.map((own, slot) => ({ objectiveId, slot, values: own, scoredRoots: scoredBy(own) })),
 				),
 			},
 		],
@@ -202,6 +205,7 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 						objectiveId: targets.objectives[i]!.objectiveId,
 						slot: 0,
 						values: spread(mean, se),
+						scoredRoots: scoredBy([mean, se]),
 					})),
 				};
 			}),
@@ -255,39 +259,138 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 		expect(ws6ReplayAdmission(production, dark).get('rare')).toBe('replay-support-unobserved');
 		expect(diagnoseWs6Misses(production, { replay: dark }).size).toBe(0);
 		// One empty replicate is as silent; a replay that scored everywhere is heard.
-		const lit = new Array<number>(REPLICATES).fill(2 ** -24);
+		const lit = Array.from({ length: REPLICATES }, (_, r) => 2 ** -24 * (1 + r / 64));
 		const almost = capture(targets, [[[...lit.slice(1), 0]]], REPLAY);
 		expect(ws6ReplayAdmission(production, almost).get('rare')).toBe('replay-support-unobserved');
 		const scored = capture(targets, [[lit]], REPLAY);
+		expect(ws6ReplayAdmission(production, scored).get('rare')).toBeNull();
 		expect(diagnoseWs6Misses(production, { replay: scored }).get('rare')).toHaveProperty('variance');
-		// Where the roots that lit it were counted, a handful of them is not enough.
-		const few = {
-			...scored,
-			techniques: scored.techniques.map((own) => ({
-				...own,
-				slots: own.slots.map((slot) => ({ ...slot, scoredRoots: 31 })),
-			})),
-		};
-		expect(ws6ReplayAdmission(production, few).get('rare')).toBe('replay-support-unobserved');
 	});
 
-	it('keeps the spread of a stream that the replay did not score, beside one that it did', () => {
+	/** The same solve with another count of the roots that lit each slot of one technique. */
+	const counted = (
+		own: Ws6TerminalReplicates,
+		scoredRoots: number | undefined,
+		technique = 'forward',
+	): Ws6TerminalReplicates => ({
+		...own,
+		techniques: own.techniques.map((stream) =>
+			stream.technique !== technique
+				? stream
+				: {
+						...stream,
+						slots: stream.slots.map(({ scoredRoots: _, ...slot }) =>
+							scoredRoots === undefined ? slot : { ...slot, scoredRoots },
+						),
+					},
+		),
+	});
+
+	it('needs 32 counted roots, and takes neither a missing nor an impossible count for them', () => {
 		const targets = targetsOf(flux('miss'));
-		/** Forward spreads too widely; gathered light adds a little, or much. */
-		const both = (
-			forward: readonly number[],
-			gathered: readonly number[],
-			over: Parameters<typeof capture>[2] = {},
-		): Ws6TerminalReplicates => {
-			const own = capture(targets, [[forward]], over);
-			const other = capture(targets, [[gathered]], over);
-			return { ...own, techniques: [...own.techniques, { ...other.techniques[0]!, technique: 'gather' }] };
+		const production = capture(targets, [[spread(50, 12)]]);
+		const replay = capture(targets, [[spread(50, 2)]], REPLAY);
+		const verdict = (count: number | undefined) => {
+			const own = counted(replay, count);
+			return [
+				ws6ReplayAdmission(production, own).get('miss'),
+				diagnoseWs6Misses(production, { replay: own }).size,
+			];
 		};
-		const dark = new Array<number>(REPLICATES).fill(0);
-		const replay = both(spread(50, 2), dark, REPLAY);
-		const minor = both(spread(50, 12), spread(0.5, 0.5));
-		expect(diagnoseWs6Misses(minor, { replay }).get('miss')).toHaveProperty('variance');
-		const major = both(spread(50, 12), spread(20, 11));
-		expect(diagnoseWs6Misses(major, { replay }).size).toBe(0);
+		expect(verdict(31)).toEqual(['replay-support-sparse', 0]);
+		expect(verdict(32)).toEqual([null, 1]);
+		// Eight lit replicates prove eight roots.
+		expect(verdict(undefined)).toEqual(['replay-support-uncounted', 0]);
+		for (const invalid of [Number.NaN, -1, 32.5, Infinity, REPLICATES * 4096 + 1])
+			expect(verdict(invalid)).toEqual(['replay-support-invalid', 0]);
+		expect(verdict(REPLICATES * 4096)).toEqual([null, 1]);
+	});
+
+	/** Forward spreads too widely; gathered light adds a little, or much. */
+	const both = (
+		targets: Ws6TerminalTargets,
+		forward: readonly number[],
+		gathered: readonly number[],
+		over: Parameters<typeof capture>[2] = {},
+	): Ws6TerminalReplicates => {
+		const own = capture(targets, [[forward]], over);
+		const other = capture(targets, [[gathered]], over);
+		return {
+			...own,
+			techniques: [...own.techniques, { ...other.techniques[0]!, technique: 'gather' }],
+		};
+	};
+	const DARK = new Array<number>(REPLICATES).fill(0);
+
+	it('leaves the objective open for one stream without support, however little it seemed to add', () => {
+		const targets = targetsOf(flux('miss'));
+		const production = both(targets, spread(50, 12), spread(0.5, 0.5));
+		const verdict = (own: Ws6TerminalReplicates, from = production) => [
+			ws6ReplayAdmission(from, own).get('miss'),
+			diagnoseWs6Misses(from, { replay: own }).size,
+		];
+		const settled = both(targets, spread(50, 2), spread(0.5, 0.2), REPLAY);
+		expect(verdict(settled)).toEqual([null, 1]);
+		// It vanished: its seen spread bounds nothing of what it can bring.
+		expect(verdict(both(targets, spread(50, 2), DARK, REPLAY))).toEqual([
+			'replay-support-unobserved',
+			0,
+		]);
+		expect(verdict(counted(settled, 31, 'gather'))).toEqual(['replay-support-sparse', 0]);
+		expect(verdict(counted(settled, undefined, 'gather'))).toEqual(['replay-support-uncounted', 0]);
+		// A replay that sees what production had missed altogether needs support for it as well.
+		const blind = both(targets, spread(50, 12), DARK);
+		const rare = [0.5, 0, 0, 0, 0, 0, 0, 0];
+		expect(verdict(both(targets, spread(50, 2), rare, REPLAY), blind)).toEqual([
+			'replay-support-unobserved',
+			0,
+		]);
+		// Without spread in production it still brought light.
+		const steady = both(targets, spread(50, 12), new Array<number>(REPLICATES).fill(5));
+		expect(verdict(both(targets, spread(50, 2), DARK, REPLAY), steady)).toEqual([
+			'replay-support-unobserved',
+			0,
+		]);
+		// A stream that is dark in both solves brings nothing and asks for nothing.
+		expect(verdict(both(targets, spread(50, 2), DARK, REPLAY), blind)).toEqual([null, 1]);
+	});
+
+	it('does not take deposits that cancel for darkness, within a stream or between two', () => {
+		const targets = targetsOf(flux('miss'));
+		const blind = both(targets, spread(50, 12), DARK);
+		const cancelled = both(targets, spread(50, 2), DARK, REPLAY);
+		// Counted roots lit it, and their sum is zero.
+		expect(ws6ReplayAdmission(blind, counted(cancelled, 4096, 'gather')).get('miss')).toBe(
+			'replay-support-unobserved',
+		);
+		expect(ws6ReplayAdmission(counted(blind, 40, 'gather'), cancelled).get('miss')).toBe(
+			'replay-support-unobserved',
+		);
+		// The sums of both streams agree though each of them has too few roots for what it says.
+		const production = both(targets, spread(80, 12), spread(-30, 3));
+		const replay = both(targets, spread(80, 2), spread(-30, 1), REPLAY);
+		expect(diagnoseWs6Misses(production, { replay }).size).toBe(1);
+		expect(diagnoseWs6Misses(production, { replay: counted(replay, 31, 'gather') }).size).toBe(0);
+	});
+
+	it('needs support on every slot of a peak', () => {
+		const targets = targetsOf(
+			flux('peak', { kind: 'peak', regionKind: 'voted-interior', leaves: [0, 1], areasM2: [1, 1] }),
+		);
+		const production = capture(targets, [[spread(30, 12), [1, 0, 0, 0, 0, 0, 0, 0]]]);
+		const replay = capture(targets, [[spread(30, 2), DARK]], REPLAY);
+		expect(ws6ReplayAdmission(production, replay).get('peak')).toBe('replay-support-unobserved');
+		expect(diagnoseWs6Misses(production, { replay }).size).toBe(0);
+	});
+
+	it('convicts no solve of bias that saw too little of its own light', () => {
+		const targets = targetsOf(flux('miss', { scaleBySource: [1] }));
+		const production = capture(targets, [[spread(50, 1)]]);
+		const references = new Map([
+			['miss', { physicalKey: 'room', slot: 0, mean: 90, standardError: 1 }],
+		]);
+		expect(diagnoseWs6Misses(production, { references }).get('miss')).toHaveProperty('bias');
+		for (const count of [31, undefined])
+			expect(diagnoseWs6Misses(counted(production, count), { references }).size).toBe(0);
 	});
 });
