@@ -1,8 +1,8 @@
 # G4 · Caustic transport programme
 
-**Final planning acceptance requested.** Draft PR #586 continues from
-`9923874d56da773e22edaec974eae69b83b1a63f`. This plan and its executable mathematics are the
-deliverable. No implementation, approval, merge or queue action is implied.
+**Programme register and qualification contract.** The sequence and records below preserve the
+original programme from #586. Use the [synthesis](./g4-synthesis.md) and [replacement roadmap](./g4-roadmap.md)
+for the proposed work after #647. No implementation, approval, merge or queue action is implied.
 
 A creator moves or roughens a real lens. Reflected and transmitted light moves, broadens, changes
 colour and lights the surfaces it reaches, including remote receivers and indirect views. Obsolete

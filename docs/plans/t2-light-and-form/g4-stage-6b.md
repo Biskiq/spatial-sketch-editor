@@ -449,7 +449,7 @@ lands first, WS8 ports onto its production kernel, and WS8 then carries the join
 
 ### 6.3 WS9 and WS10 before WS7
 
-**After WS9–10.** Continue GPU completion on one branch and draft under the [G4 synthesis](./g4-synthesis.md). The checkpoint sequence below applies to the earlier slices. The frozen-tree WS7 campaign remains required.
+**After WS9–10.** The [synthesis](./g4-synthesis.md) and [replacement roadmap](./g4-roadmap.md) propose the successor to draft #647 for owner review. The decisions below record earlier delivery arrangements. The frozen-tree WS7 campaign remains required and awaits authorization.
 
 Owner decision, 2026-12-24. WS8 ends with the view on the GPU. The rest of the approved compute
 architecture follows in two slices, and WS7 then qualifies the integrated tree and closes G4.

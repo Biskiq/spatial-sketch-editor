@@ -1,7 +1,9 @@
 # G4 · Architectural decision record
 
-**Proposed for final planning acceptance on draft #586.** This is the design for future
-implementation. The [programme](./g4-programme.md) owns sequencing, research coverage and gates.
+**Physical and computational invariants.** The [programme](./g4-programme.md) owns the research
+register and qualification gates. For work after the reviewed checkpoints on #647, the
+[synthesis](./g4-synthesis.md) and [replacement roadmap](./g4-roadmap.md) propose the new design
+and execution sequence for owner review.
 The [adjudications](./g4-adjudications.md) document the code audit, calculations and limitations.
 The [commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) sets the outcome.
 Where older planning text conflicts, use this record. No production change is authorized here.
@@ -15,7 +17,7 @@ caustic solution. A coarse world product remains useful in motion. A settled pix
 whole estimate for its footprint. Seamless relighting, adaptive exchange and view queries consume
 the same field generation.
 
-**Proposed CP3C.2.5 extension.** [Semantic demand](#semantic-demand-and-independent-refinement)
+**Demand and refinement.** [Semantic demand](#semantic-demand-and-independent-refinement)
 orders work on this same measure. A remote mirror can require precise geometry and path evaluation
 while most receivers around it keep coarse light. The [synthesis](./g4-synthesis.md#cp3c25-semantic-demand)
 owns scope and acceptance. The proposal changes no current assignment or qualification rule.

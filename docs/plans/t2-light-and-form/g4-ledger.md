@@ -1,42 +1,14 @@
 # G4 implementation ledger
 
-**Next assignment · fresh implementation agent executes [CP3 production plan](#cp3-production-plan) from this consolidated [recovery checkpoint 2](#cp2-estimator-selection).** CP2 changed no production source (`apps/editor/src/`).
+## Current handoff
 
-**Contract · [CP3C.2 transport and accuracy](#c2-dispatch) on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647).** C1 passed focused review with explicit carry-forward obligations at `99f371596` over `93222d300`. CP3C, CP3 and G4 remain open. The [G4 synthesis](./g4-synthesis.md#execution-order) owns the implementation plan, proofs and exits. This ledger owns assignment, evidence and decisions.
+**Owner review of the [replacement synthesis](./g4-synthesis.md) and [single forward roadmap](./g4-roadmap.md).** The [Recovery CP3 decision](#cp3-handoff) at `5c0e8d8ca` closed the candidate with a failed performance gate. Steps 1–3 are donors. B stays experimental. CP3, CP3C and G4 remain open. No active implementation dispatch, PR restructuring, CP4, WS7 or merge.
 
-## Start a session
+[Draft #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) retains the reviewed sequence, including the C1 corrections in `99f371596`, the [checkpoint decisions](#checkpoint-decisions), the [open evidence](#open-items) and each transfer. These reviews stand within their original scope. The [reconciliation](./g4-roadmap.md#decision-and-qualification) maps outstanding claims to their new owners.
 
-1. Work on `feat/g4-gpu-completion`. Preserve the reviewed C1 corrections in `99f371596c174ee233a4f57d2a50f2034c25abab`. Capture the actual source, harness and fixture identities before C2 edits. A checkout of the parent alone lacks the corrections.
-2. Read the [C2 contract](./g4-synthesis.md#cp3c2-transport-and-accuracy), [settled build order](./g4-synthesis.md#decided-before-c2-is-built), [coverage gaps](#coverage-and-accuracy) and [evidence rules](./g4-synthesis.md#evidence-and-decisions). Continue through C2a–d to focused review. C2.5 remains proposed and unchanged. C3, CP4, WS7 and merge are outside this dispatch.
-3. Update this ledger in place with the production path, evidence location, remaining costs and next action. Preserve the existing PR and its comparison controls.
+## Historical evidence
 
-### Current handoff
-
-**Recovery CP3 ended as a retained candidate with a failed performance gate.** Read the [CP3 record](#cp3-handoff) first.
-
-The [corrections over `603d451ed`](#c2-checkpoint-1-second-corrections) are the latest change; read them first. The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
-
-### C2 dispatch
-
-**Implement CP3C.2a–d on `feat/g4-gpu-completion` from C1 `99f371596`. Stop at focused review.** Improve physical coverage and accuracy at affordable work on the WebGPU World solution. Preserve the west view, C1 repair and residency controls, Q/U, spectral transport and independent R8 replicates. Read the [C2 contract](./g4-synthesis.md#cp3c2-transport-and-accuracy) and [preliminary evidence](./g4-synthesis.md#c2-evidence-before-implementation). The historical peak replay and the fixture probes guide experiments. They qualify no production change.
-
-1. **Establish the baseline before changing estimation.** Inventory current planar discovery, integrated beams, photon exclusions and direct/reflected gather on the actual production routes. Reproduce terminal counts and SE across all six objective families by stable physical ID, source, technique, scored roots and seed. Report field noise and unsupported strata separately. Keep Hall separate.
-2. **Test ownership before choosing kernels.** On at least eight fresh development seeds compare the incumbent and resident points on matched probes. Label point scores by the exact proposed event partition. Recombine selected and complementary scores per root and destination. Compare ideal removal of selected fluctuations with the broad east plus direct diagnostic, forward and gather separately and together. Attribute every survivor. Do not infer an optical event from a query tag. Keep geometry sharing separate from random-stream sharing and retain covariance.
-3. **Build forward and reverse together.** Freeze the [dispatch table](./g4-synthesis.md#one-estimator) before production draws. Share aperture discovery and clipped support for east solar and sky and reverse direct gather. Preserve contact, front reflection, side exits, internal orders, dispersion, total internal reflection, reflected gather, competing densities and full residual support. Check the actual sheet and solid laws at zero, 0.03, 0.04, 0.045 and 0.05, including grazing incidence and refusal. Compare resident points at identical draws, conditional footprints and eligible joint integration plus complement. Test plinth contact and separation, slivers, moving edges and newly revealed paths.
-4. **Close coverage and error accounting.** Follow the [build order](./g4-synthesis.md#decided-before-c2-is-built) for unseen pairs, dark objectives and true spheres. Use independent pilots, including gain changes. Follow every [coverage gap](#coverage-and-accuracy) through dispatch, fallback and the drawn result. Preserve atmosphere withholding until the applicable D1 physics is qualified. Reconcile D5 misses by cause and physical ID. Keep unresolved endpoints `limited`. Diagnosis alone cannot pass a quality gate.
-5. **Demonstrate delivery.** Use the existing three B controls at matched peak error with discovery, failures, clipping, fan-out, accumulation, residuals, repair and stopping charged. Apply the existing paired lower 95% rule and protected endpoints. Return losing variants to the general route before production draws. Verify against independent truth and show direct, returned and summed images through current Stage and detached Preview draws. Include unequal-sample reflected U, mid-source fallback against replay and changed-support negative controls. Record evidence and costs here. Leave frozen adoption, whole-job latency, scheduling and simultaneous residency to C3.
-
-**Reproduce the preliminary checks** from the repository root with the existing workspace dependencies and Python 3.10+. These read the historical subset or use the editor modules and test fixture in memory.
-
-```sh
-probes=broad-research/constructive-optics/g4-transport-experiments/synthesis
-python3 "$probes/c2-replay.py"
-node "$probes/c2-east.mjs"
-(cd apps/editor && ../../node_modules/.bin/vite-node --config vitest.config.ts "../../$probes/c2-sheet.ts")
-(cd apps/editor && ../../node_modules/.bin/vitest run tests/lib/render/g4/planar-words.test.ts)
-```
-
-**Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
+All instructions, next steps and status claims in the checkpoint records below describe their pinned work. They do not dispatch another pass. See the [earlier C2 dispatch and commands](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
 
 <a id="cp2-estimator-selection"></a>
 ### Recovery checkpoint 2: estimator selection (consolidated)
@@ -105,7 +77,7 @@ CDF inversion**. Measured on mounted solves over `acf3d7e9a` on a base Apple M2 
 
 Build in this order. Steps 1 and 2 change no light and come before any budget varies. The fixed budget stays selectable
 and bit-identical throughout. Keep `ws6-caustic-continuation.ts` focused on orchestration; place new planning, hit-count,
-and allocation logic in cohesive owning modules per the [module-boundary rule](#c2-dispatch).
+and allocation logic in cohesive owning modules per the [module-boundary rule](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
 
 | Step | Change | Where | Accept when |
 | --- | --- | --- | --- |
@@ -756,7 +728,7 @@ The statuses below describe the preliminary submission. The [current handoff](#c
 
 ## Open items
 
-IDs refer to the [one execution order](./g4-synthesis.md#execution-order). The implementing agent owns unfinished work in its assigned scope. Preserve the evidence below until superseded. A proposed exception stays open until its disposition is recorded.
+Historical IDs trace evidence to the [new owners](./g4-roadmap.md#decision-and-qualification). These gaps belong to the heads cited. The Hall fixed-budget noise miss and B’s lower noise describe different designs. Neither closes delivery. A proposed exception stays open until its disposition is recorded.
 
 | Row | Starting evidence and outstanding gap | Status |
 | --- | --- | --- |
@@ -810,6 +782,7 @@ The [timeline](../../../broad-research/constructive-optics/g4-transport-experime
 | CP3C.1 interim | `4390cb0c0` | **Interim findings, not a checkpoint decision.** C1a substantially complete. C1b partial, against what this ledger then said. C1c substantial, with recovery, accounting and proof owed. C1d partial, with a verified defect in reflected photon invalidation. C1e open. The corrections above answer some of these and are unreviewed. |
 | CP3C.1 preliminary | `e87313e69`, after `f74878003` was held open | [Submission and gaps](#handoff-for-preliminary-review) superseded by the focused review below. |
 | CP3C.1 focused review | Working tree over `93222d300`. SHA-256 of `git diff --binary 93222d300 -- apps/editor/src` is `a320bc66713f12577637b89e34d2c64fe0495f048f11af98ed31bdb598801178`. | **Accept with explicit carry-forward obligations** in the owner session. Independent Codex review of the implementation and Luna 6 high capacity correction. C2 owns the [physical coverage and error tests](#coverage-and-accuracy). C3 owns measured dispatch, transfers, retained memory, recovery and full integrated adoption on a frozen tree. CP4 retains live illumination. CP3C remains open. |
+| Recovery CP3 | [Decision and evidence](#cp3-handoff) at `5c0e8d8ca` | Closed, failed performance gate. No acceptance. |
 | CP4 / WS7 | Pending authorization | Unreviewed / unqualified |
 
 At review record the non-author reviewer, pinned head, decision source, verdict and each approved transfer. References to submissions identify the work only. Earlier evidence and detailed corrections remain in Git at `git show 83f289893:docs/plans/t2-light-and-form/g4-ledger.md` and on the PR. The original recovery baseline was `ec636bbca`. Use the controls in the plan for new comparisons.

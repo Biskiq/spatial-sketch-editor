@@ -22,7 +22,7 @@ existing renderer fallback as separate retirement work.
 | Bind source geometry, materials and marks through revisions | [Surface domains, construction frames and craft materials](./surfaces-and-craft.md) |
 | Trace as-built geometry, solve multibounce diffuse, accelerate accepted edits | [Query interfaces, residual solver, portal guidance and repeated transfer](./transport.md) |
 | Deliver shaped light, reflections, glass and caustics | [Directional optics](./directional-optics.md) |
-| Complete G4 on the GPU-completion branch and qualify the integrated tree | **[G4 synthesis and implementation plan](./g4-synthesis.md)** · [Current assignment, evidence and decisions](./g4-ledger.md) |
+| Review the G4 replacement and landing strategy | **[Governing synthesis proposal](./g4-synthesis.md)** · [Replacement roadmap](./g4-roadmap.md) · [Evidence and decisions](./g4-ledger.md) |
 | Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Stage 1a foundations](./g4-foundations.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) · [Stage 6b plan](./g4-stage-6b.md), [advisor packets](./g4-stage-6b-advisor-packets.md) and [adjudication](./g4-stage-6b-adjudication.md) |
 | Implement Stage 6b adaptive optical transport after design review | [WS6-correct](./ws6-correct.md) · [Evidence and qualification](../../qa/g4-stage-6b/ws6-correct/README.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |
