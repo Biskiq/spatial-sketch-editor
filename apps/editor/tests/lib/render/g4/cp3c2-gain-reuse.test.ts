@@ -1,5 +1,5 @@
 /** CP3C.2 · what a brighter or dimmer light keeps: its moments, the pilots' verdict and the budget's. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WS6_FIELD_NOISE_TARGET, validWs6FieldPilot, scaleWs6FieldPilot, ws6FieldTargetsUnder, ws6GainShortfall, ws6MostRoots, ws6PilotSignal, ws6PlanAllocation, ws6ShortfallReason, type Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
 import { allocateCausticProductionPlan, openCausticContinuation } from '$lib/render/g4/ws6-caustic-continuation';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
@@ -8,6 +8,24 @@ import { mirrorScene } from './stage-6a-fixtures';
 import { ws6RetainedNoise } from '$lib/render/g4/receiver-bandwidth';
 import { variabilityFromRetainedStatistics, type RetainedSourceMoment } from '$lib/render/g4/relightable-store';
 import { evaluateWs6TerminalChecks, type Ws6TerminalTargets } from '$lib/render/g4/ws6-terminal-checks';
+
+/** Tables that roots are scored by, as they are made: those of the GPU's kernel, and those of the CPU. */
+const made = vi.hoisted(() => ({ tables: 0, onCpu: 0 }));
+vi.mock('$lib/render/gpu-photons/scored-counts', async (actual) => {
+	const own = await actual<typeof import('$lib/render/gpu-photons/scored-counts')>();
+	return { ...own, scoredTable: (...given: Parameters<typeof own.scoredTable>) => (made.tables++, own.scoredTable(...given)) };
+});
+vi.mock('$lib/render/g4/ws6-scored-roots', async (actual) => {
+	const { Ws6ScoredRoots } = await actual<typeof import('$lib/render/g4/ws6-scored-roots')>();
+	return {
+		Ws6ScoredRoots: class extends Ws6ScoredRoots {
+			constructor(...given: ConstructorParameters<typeof Ws6ScoredRoots>) {
+				super(...given);
+				made.onCpu++;
+			}
+		},
+	};
+});
 
 const BASE = 32_768;
 const CAP = 131_072;
@@ -144,7 +162,7 @@ describe('statistics of kept light under new gains', () => {
 
 describe('kept light on its way through a new solve', () => {
 	/** Solves, makes the moon `gain` times as bright, and solves again over what the first one kept. */
-	async function edited(gain: number, pilotOf?: (own: Ws6FieldPilot) => Ws6FieldPilot) {
+	async function edited(gain: number, pilotOf?: (own: Ws6FieldPilot) => Ws6FieldPilot, idleMs = 0) {
 		const fixture = await mirrorScene({ twoSources: true });
 		const moon = fixture.sources.lights.find((light) => light.kind === 'distant' && light.key === 'moon') as unknown as {
 			direction: number[];
@@ -175,10 +193,13 @@ describe('kept light on its way through a new solve', () => {
 				captureKey: 'c',
 			});
 			if (!opened.ok) throw new Error(JSON.stringify(opened.outcome));
+			const scored = { ...made };
+			// An open session may wait for its first step.
+			await new Promise((resolve) => setTimeout(resolve, idleMs));
 			for (const [step, { ranges }] of plan.milestones.entries()) {
 				const outcome = await opened.continuation.runStep({ step, ranges, finalSeal: step === plan.milestones.length - 1 });
 				if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
-				if (step === plan.milestones.length - 1) return { allocation, plan, report: outcome.report };
+				if (step === plan.milestones.length - 1) return { allocation, plan, report: outcome.report, scored, scoredAtEnd: { ...made } };
 			}
 			throw new Error('no steps');
 		};
@@ -209,6 +230,23 @@ describe('kept light on its way through a new solve', () => {
 		const [before, after] = [first, second].map(({ report }) => report.variability!.perSource);
 		expect(after!.moon!.standardError ** 2 / before!.moon!.standardError ** 2).toBeCloseTo(2.25, 9);
 		expect(after!.sun).toEqual(before!.sun);
+	}, 60_000);
+
+	it('opens no scoring for kept light, and bills it no forward work', async () => {
+		const idle = 400;
+		const { first, second } = await edited(1.5, noisyMoon(0.1), idle);
+		// The light that was traced is scored: the CPU's table is made with its first roots.
+		expect(first.scoredAtEnd.tables - first.scored.tables).toBe(0);
+		expect(first.scored.tables).toBeGreaterThan(0);
+		expect(first.scoredAtEnd.onCpu - first.scored.onCpu).toBe(1);
+		expect(first.report.timingsMs['scoring-tables']).toBeGreaterThan(0);
+		expect(first.report.terminal).not.toBeNull();
+		// Kept light is told by the verdict that it brought.
+		expect(second.report.lifecycle.relight).toMatchObject({ mode: 'recombined', forwardSkipped: true });
+		expect(second.scoredAtEnd).toEqual(first.scoredAtEnd);
+		expect(second.report.timingsMs['scoring-tables']).toBeUndefined();
+		expect(second.report.timingsMs.forward).toBeLessThan(idle / 4);
+		expect(second.report.terminal!.groups.length).toBe(first.report.terminal!.groups.length);
 	}, 60_000);
 
 	it('says that the budget still falls short, and does not trace again for what it cannot have', async () => {

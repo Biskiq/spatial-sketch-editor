@@ -4275,7 +4275,7 @@ async function runProductionSession(
 				const { table, roots } = scoring;
 				const own = residentScored.get(sourceId);
 				if (own !== undefined) return own && ((slot, r) => own.get(table.names[slot]!)?.[r] ?? 0);
-				const counted = drawn && roots.read(sourceId, drawn);
+				const counted = drawn && roots?.read(sourceId, drawn);
 				return counted ? (slot, r) => counted[slot]![r]! : null;
 			};
 			const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
@@ -4561,18 +4561,25 @@ async function runProductionSession(
 			.sort();
 		/** Forward roots by the objectives they lit: whether each has enough to be believed. */
 		const openScoringOfPlan = async () => {
-			if (kind !== 'continuation' || !plan?.terminalTargets) return null;
+			// Kept light brings the verdict on its goals along, and nothing is traced to count anew.
+			if (kind !== 'continuation' || relightMode || !plan?.terminalTargets) return null;
+			const from = performance.now();
 			const targets = await openTargets(plan.terminalTargets);
-			return (
-				targets && {
-					roots: new Ws6ScoredRoots(targets, sortedLeafIds),
-					table: scoredTable(
-						terminalSlots(sortedLeafIds.length, targets),
-						sortedLeafIds,
-						ws6GoalNames(targets, sortedLeafIds),
-					),
-				}
-			);
+			const opened = targets && {
+				targets,
+				/** Of the sources that the CPU traces; made with the first of their roots. */
+				roots: null as Ws6ScoredRoots | null,
+				table: scoredTable(
+					terminalSlots(sortedLeafIds.length, targets),
+					sortedLeafIds,
+					ws6GoalNames(targets, sortedLeafIds),
+				),
+			};
+			// A time of its own: the phase that is under way traces, and this does not.
+			const spent = performance.now() - from;
+			timings['scoring-tables'] = (timings['scoring-tables'] ?? 0) + spent;
+			phaseStart += spent;
+			return opened;
 		};
 		let scoring = await openScoringOfPlan();
 		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
@@ -4829,7 +4836,7 @@ async function runProductionSession(
 					sourceId,
 					new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
 				);
-				scoring?.roots.forget(sourceId);
+				scoring?.roots?.forget(sourceId);
 				labels.add('resident-source-replayed');
 			}
 			residentFields.delete(sourceId);
@@ -4915,8 +4922,8 @@ async function runProductionSession(
 					};
 				}
 				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
-				if (block.prepared.ok)
-					scoring?.roots.add(
+				if (block.prepared.ok && scoring)
+					(scoring.roots ??= new Ws6ScoredRoots(scoring.targets, sortedLeafIds)).add(
 						context.source.sourceId,
 						Number(replicateId.slice(1)),
 						block.prepared.value,
@@ -6317,6 +6324,8 @@ async function runProductionSession(
 							'A milestone step is already in progress.',
 						);
 					stepInFlight = true;
+					// Kept light traces nothing: what went before this step is no forward work of it.
+					if (relightMode) phaseStart = performance.now();
 					try {
 						const protocolFail = (reason: string, message: string): CausticOutcome => {
 							const outcome = refuse('withheld', `ws6-continuation-${reason}`, message);

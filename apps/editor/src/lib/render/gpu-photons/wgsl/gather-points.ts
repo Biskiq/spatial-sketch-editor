@@ -1,3 +1,19 @@
+/** The draws of a gather: one stream to an item, taken in order. A host shader gives `unit`. */
+export const GATHER_STREAM_WGSL = /* wgsl */ `
+var<private> streamState: vec4u;
+fn nextWord() -> u32 {
+	var s = streamState;
+	let t = s.x + s.y + s.w;
+	s.w += 1u;
+	s.x = s.y ^ (s.y >> 9u);
+	s.y = s.z + (s.z << 3u);
+	s.z = ((s.z << 21u) | (s.z >> 11u)) + t;
+	streamState = s;
+	return t;
+}
+fn next() -> f32 { return unit(nextWord()); }
+`;
+
 /**
  * Where the direct gather puts its samples on a cell, as `gatherCell` of `receiver-gather.ts` does:
  * the triangle by its share of the area, and the place within it by draws of their own. One word

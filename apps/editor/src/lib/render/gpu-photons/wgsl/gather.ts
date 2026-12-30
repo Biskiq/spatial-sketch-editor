@@ -14,7 +14,7 @@ import { ROOT_BITS } from '../../g4/photon-records';
 import { airWgsl } from '../../gpu-view/wgsl/air';
 import { LANES_WGSL, TABLES_WGSL } from './lanes';
 import { GATHER_NOTE_WORDS, NOTE_WAY_WGSL, WORDS_WGSL } from './kept-gather';
-import { gatherPointsWgsl } from './gather-points';
+import { GATHER_STREAM_WGSL, gatherPointsWgsl } from './gather-points';
 import { SHEET_WGSL } from './sheet';
 
 /** Words of what an item is asked, of its record and of one sample. */
@@ -149,18 +149,6 @@ const gatherWgsl = (laws: GatherLaws) => /* wgsl */ `
 /** A point that lies on nothing known: it is lifted off its surface, but may meet anything. */
 const ANON = 0xfffffffeu;
 
-var<private> streamState: vec4u;
-fn nextWord() -> u32 {
-	var s = streamState;
-	let t = s.x + s.y + s.w;
-	s.w += 1u;
-	s.x = s.y ^ (s.y >> 9u);
-	s.y = s.z + (s.z << 3u);
-	s.z = ((s.z << 21u) | (s.z >> 11u)) + t;
-	streamState = s;
-	return t;
-}
-fn next() -> f32 { return unit(nextWord()); }
 fn spareDraw() -> f32 { return next(); }
 
 var<private> item: u32;
@@ -1149,6 +1137,7 @@ export const gatherProgram = (laws: GatherLaws): string =>
 		laws.resident ? KEEP_LAWS : '',
 		SHEET_WGSL,
 		airWgsl('launch', 'u.rects + 3u * u.rectCount'),
+		GATHER_STREAM_WGSL,
 		gatherPointsWgsl(GATHER_ROWS.triangle),
 		gatherWgsl(laws),
 	].join('\n');

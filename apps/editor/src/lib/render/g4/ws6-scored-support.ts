@@ -32,7 +32,10 @@ export function ws6UnprovenObjectives(
 	source: number,
 	roots: Ws6SlotRoots | null,
 	replicates: number,
-	/** Whether the source also lights receivers by paths that no forward root counts. */
+	/**
+	 * Whether the pilots also saw light of this source that no forward root counts, as planar words
+	 * are. Gathered light is none of it: pilots trace none, so what they saw is still owed by roots.
+	 */
 	elsewhere = false,
 ): ReadonlySet<string> {
 	const unproven = new Set<string>();

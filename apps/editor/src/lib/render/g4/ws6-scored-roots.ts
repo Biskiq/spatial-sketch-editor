@@ -3,8 +3,8 @@
  *
  * A technique launches one number of roots for a whole source; how many of them reached a region is
  * another number, and only the roots themselves tell it. Replicates are counted apart, since the
- * roots of one say nothing of another. Evidence only: nobody counts unless an observer asked for the
- * full tables.
+ * roots of one say nothing of another. A continuation counts here what the CPU traces, and by it says
+ * which goals are unproven; `gpu-photons/scored-counts.ts` counts what the GPU traces.
  */
 import type { PreparedOrderedBlock } from './measure-types';
 import type { Ws6TerminalTargets } from './ws6-terminal-checks';
