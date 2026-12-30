@@ -23,10 +23,11 @@ import { airWgsl } from '../../gpu-view/wgsl/air';
 import { profileWgsl } from '../../gpu-view/wgsl/profile';
 import { LAUNCH_WGSL, SOURCE_KIND } from './launch';
 import { LANES_WGSL, STRIDE } from './lanes';
+import { NOTE_LEAF_BITS, SCORED_COUNTS_WGSL } from './scored-counts';
 import { FOGGED_WGSL, OCCURRENCE, ROULETTE_START, SOURCE_FLAG } from './photons';
 import { SHEET_WGSL } from './sheet';
 
-export const RESIDENT_UNIFORM_WORDS = 40;
+export const RESIDENT_UNIFORM_WORDS = 48;
 export const MAX_PENDING_DEPS = 32;
 /** Fixed header words in `metaOut` before per-caster stats and `undecidedList`. */
 export const META_LEDGER_WORDS = 16; // 8 × 64-bit i64 fixed-point energy fields
@@ -68,6 +69,10 @@ struct Uniforms {
 	askedFrom: u32,
 	/** Where what is kept of its roots begins; only pilots keep any. */
 	slotFrom: u32,
+	/** Where the goals' table, list and counts lie behind the meta; no goals, nothing is counted. */
+	scoredAt: u32, scoredList: u32, scoredCounts: u32, scoredGoals: u32,
+	/** Zero where the roots that notes name are counted from them afterwards. */
+	scoredAll: u32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var<storage, read> geometry: array<vec4u>;
@@ -959,6 +964,7 @@ fn shownOf(dep: PendingDep) -> vec3f {
 	let sign = u.signDir;
 	var sensorPower = 0.;
 	var rootScore = 0.;
+	var distinct = 0u;
 	let repBase = u.replicateIdx * u.leafCount * 3u * 2u;
 	for (var di = 0u; di < pendingCount; di++) {
 		let dep = pending[di];
@@ -975,6 +981,14 @@ fn shownOf(dep: PendingDep) -> vec3f {
 			rgb += wj * launch[u.dualRow + nj].xyz;
 		}
 		sensorPower += depPower;
+		var k = 0u;
+		while (k < distinct && litLeaf[k] != dep.leafIdx) { k++; }
+		if (k == distinct) {
+			litLeaf[k] = dep.leafIdx;
+			litMask[k] = 0u;
+			distinct++;
+		}
+		litMask[k] |= select(0u, 1u, rgb.x != 0.) | select(0u, 2u, rgb.y != 0.) | select(0u, 4u, rgb.z != 0.);
 		if (dep.charted != 0u) {
 			rootScore += abs(rgb.x) + abs(rgb.y) + abs(rgb.z);
 		}
@@ -1041,16 +1055,17 @@ fn shownOf(dep: PendingDep) -> vec3f {
 		let met = select(0xffffu, caster, caster < u.casterCount);
 		let aimed = select(0xffffu, aimedCaster, aimedCaster < u.casterCount);
 		var lit = vec4u(${NOTE_NO_LEAF}u);
-		var many = 0u;
-		for (var di = 0u; di < pendingCount; di++) {
-			let leaf = pending[di].leafIdx;
-			if (any(lit == vec4u(leaf))) { continue; }
-			if (many == ${NOTE_LEAVES}u) { lit.x = ${NOTE_MANY_LEAVES}u; break; }
-			lit[many] = leaf;
-			many++;
+		if (distinct <= ${NOTE_LEAVES}u) {
+			for (var k = 0u; k < distinct; k++) { lit[k] = litLeaf[k] | (litMask[k] << ${NOTE_LEAF_BITS}u); }
+		} else {
+			lit.x = ${NOTE_MANY_LEAVES}u;
 		}
 		notesOut[2u * (u.noteOffset + root)] = vec4u(note, bitcast<u32>(rootScore), met | (aimed << 16u));
 		notesOut[2u * (u.noteOffset + root) + 1u] = lit;
+	}
+	// A root that notes can name is counted from them, where not every root is counted here.
+	if (u.scoredGoals > 0u && u.signDir > 0. && (u.scoredAll != 0u || distinct > ${NOTE_LEAVES}u)) {
+		countScoredRoot(distinct);
 	}
 	if (rootScore > 0.) {
 		if (caster != ${NO_CASTER}u && caster < u.casterCount) {
@@ -1083,5 +1098,6 @@ export const RESIDENT_PHOTON_PROGRAM = [
 	LAUNCH_WGSL,
 	airWgsl('launch', 'u.rects + 3u * u.rectCount'),
 	RESIDENT_WALK_WGSL,
+	SCORED_COUNTS_WGSL,
 	FOGGED_WGSL,
 ].join('\n');

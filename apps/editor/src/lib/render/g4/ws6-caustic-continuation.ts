@@ -146,6 +146,8 @@ import {
 	type PathBudget,
 } from './path-budgets';
 import { createEarlyPilots } from './early-pilots';
+import { ws6GatherPilotSteps } from './ws6-gather-pilot';
+import { ws6PhotonDesign, ws6PhotonRoots, type Ws6PhotonDesign } from './ws6-photon-goals';
 import { runResidentPilots, type PilotVerdict } from './resident-pilots';
 import type { PilotSession } from './solve-help';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, WS6_PILOT_WAVE_ROOTS } from './ws6-pilots';
@@ -162,7 +164,6 @@ import {
 	scaleWs6TerminalTargets,
 	type Ws6SealedTerminalTargets,
 	type Ws6TerminalTargets,
-	ws6ObjectivesBrokenByGains,
 	Ws6CasterScreenTally,
 	type Ws6CasterScreen,
 	type Ws6TerminalEvidence,
@@ -178,6 +179,8 @@ import {
 } from './ws6-baseline-inventory';
 import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-summary';
 import { Ws6ScoredRoots } from './ws6-scored-roots';
+import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-scored-support';
+import { addScoredRoots, scoredTable, type ScoredRoots } from '../gpu-photons/scored-counts';
 import {
 	reconcileWs6TerminalChecks,
 	type Ws6TerminalReconciliation,
@@ -292,9 +295,7 @@ import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction'
 import {
 	scaleWs6FieldPilot,
 	validWs6FieldPilot,
-	ws6CeilingUnder,
-	ws6DominantSource,
-	ws6GainAllocation,
+	ws6GainShortfall,
 	ws6MostRoots,
 	ws6PlanAllocation,
 	ws6ShortfallReason,
@@ -1450,7 +1451,8 @@ async function runProductionSession(
 		if (
 			!Number.isSafeInteger(maxBudgetRootsPerSource) ||
 			maxBudgetRootsPerSource <= 0 ||
-			own.sources.some((source) => source.targetRoots > maxBudgetRootsPerSource)
+			// Its ranges were held against these caps with the form of the plan.
+			own.sources.some((source) => source.capRoots > maxBudgetRootsPerSource)
 		)
 			return refuse(
 				'withheld',
@@ -1932,40 +1934,21 @@ async function runProductionSession(
 			const retainedRoots = admittedIds.map(
 				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
 			);
-			const commonRoots = Math.min(budgetCap, WS6_TARGET_CAP_ROOTS);
-			const dominantRoots = Math.min(ws6MostRoots(budget), WS6_TARGET_CAP_ROOTS);
 			/** By its pilots, whose draws are not in the light that they judge. */
-			const regained = design?.fieldPilot
-				? ws6GainAllocation(
+			const shortfall = design?.fieldPilot
+				? ws6GainShortfall(
 						design.fieldPilot,
 						Object.fromEntries(admittedIds.map((id, i) => [id, retainedRoots[i]!])),
-						commonRoots,
+						Math.min(budgetCap, WS6_TARGET_CAP_ROOTS),
 						relightGains!,
-						dominantRoots,
 					)
-				: null;
-			const ceilingOf = ws6CeilingUnder(
-				design?.fieldPilot,
-				commonRoots,
-				dominantRoots,
-				relightGains!,
-			);
+				: [];
 			const retainedTargets = keptTargets && (await openTargets(keptTargets));
 			if (keptTargets && !retainedTargets) return failOpen(cancelled());
-			// Missing diagnostics cannot show that the new gains still meet their
-			// targets. Without room for more roots a new design could not help.
-			const rootsOf = retainedTargets?.sourceIds.map(
-				(id) => retainedRoots[admittedIds.indexOf(id)] ?? 0,
-			);
-			const redesign =
-				!retainedTargets ||
-				!design?.terminalEvidence ||
-				(regained?.short.length ?? 0) > 0 ||
-				(admittedIds.some((id, i) => retainedRoots[i]! < ceilingOf(id)) &&
-					ws6ObjectivesBrokenByGains(retainedTargets, rootsOf!, relightGains!).length > 0);
+			// Gains never trace: what they ask for beyond the kept roots is said, and no more.
 			const reusable =
-				!redesign &&
 				entry.replicates === WS6_REPLICATE_COUNT &&
+				design !== undefined &&
 				design.sources.length === admittedIds.length &&
 				retainedRoots.every(
 					(count) =>
@@ -1974,11 +1957,6 @@ async function runProductionSession(
 						count >= WS6_BASE_ROOTS &&
 						Number.isInteger(Math.log2(count / WS6_BASE_ROOTS)),
 				);
-			if (redesign) {
-				labels.add('relight-redesign');
-				if (relightGains && Object.values(relightGains).some((gain) => gain !== 1))
-					labels.add('ws6-gain-repilot');
-			}
 			if (reusable) {
 				// Gains rescale transport but never add evidence: the retained
 				// design's limitations and frozen targets carry over.
@@ -1999,10 +1977,7 @@ async function runProductionSession(
 					oneLook: true,
 					// A budget that fell short still does; the new gains can only add to that.
 					planReasons: [
-						...new Set([
-							...(design?.planReasons ?? []),
-							...(regained?.capped ?? []).map(ws6ShortfallReason),
-						]),
+						...new Set([...(design?.planReasons ?? []), ...shortfall.map(ws6ShortfallReason)]),
 					],
 					...(retainedTargets
 						? {
@@ -2922,6 +2897,8 @@ async function runProductionSession(
 			let design: {
 				readonly allocation: Ws6ValidationAllocation;
 				readonly pilotPerReplicate: number;
+				/** Where the budget lets a source have more than its base count. */
+				readonly photons?: Ws6PhotonDesign;
 			} | null = null;
 			const pathBudgets = new Map<string, PathBudget>();
 			/** Pilots were traced by whoever traces paths in seconds. */
@@ -3572,6 +3549,47 @@ async function runProductionSession(
 				const allocation = allocationRun.value;
 				sums?.end();
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
+				// Without a GPU to trace more photons, every source stays at its base count. By the
+				// device alone, not by where these pilots ran: the plan is the same either way.
+				let photons: Ws6PhotonDesign | undefined;
+				const { terminalTargets: aimed, fieldPilot: noisy } = allocation;
+				const spends = aimed && noisy && (budget.sourceHeadroom ?? 1) > 1;
+				if (spends) help ??= beginHelp(null);
+				if (spends && help?.gathersOnDevice?.()) {
+					const gathering =
+						gatherSheets && gatheredSources.length
+							? await runCooperativeSteps(
+									ws6GatherPilotSteps({
+										ctx: { scene, ...air },
+										mesh: activeMesh,
+										bindings: activePatchBindings,
+										leafPatchKeys: activeLeafPatchKeys,
+										sheets: gatherSheets,
+										sources: gatheredSources,
+										seed: hashWords128(`g4-gather-pilot/v1:${pathStream('gather')}`)[0],
+										shadingByMaterialId: shadingOfMaterials(),
+									}),
+									sliceClock,
+									designStopped,
+								)
+							: null;
+					if (designStopped()) return failOpen(stoppedOutcome());
+					sliceClock.beginUnit(SESSION_PHASE);
+					// The targets count cells in the order of their ids.
+					const perLeaf = activeMesh.cells
+						.filter((cell) => cell.isLeaf)
+						.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0))
+						.map(({ cellId, chartKey, coveredAreaM2 }) => {
+							const flux = [0, 0, 0];
+							for (const sourceId of aimed.sourceIds)
+								for (const [c, part] of (
+									variance.leafChannelsBySource[sourceId]?.[cellId] ?? []
+								).entries())
+									flux[c]! += part.mean;
+							return { chartKey, areaM2: coveredAreaM2, flux };
+						});
+					photons = ws6PhotonDesign(aimed, perLeaf, gathering?.value ?? null, noisy);
+				}
 				if (selection.refined) {
 					adaptiveRefinement = partitionOf(
 						baseCells,
@@ -3586,7 +3604,7 @@ async function runProductionSession(
 						adaptiveRefinement.partitionGeneration,
 					]);
 				}
-				design = { allocation, pilotPerReplicate };
+				design = { allocation, pilotPerReplicate, ...(photons ? { photons } : {}) };
 			}
 			// A recipe describes the whole scene, so one source is a slice of its own.
 			const recipes: ProducerGuideRecipe[] = [];
@@ -3687,34 +3705,46 @@ async function runProductionSession(
 							`budget admits ${budgetCap} roots per source; canonical base requires ${WS6_BASE_ROOTS}`,
 						),
 					);
-				const { fieldPilot } = design!.allocation;
-				const dominant = fieldPilot && ws6DominantSource(fieldPilot, budgetCap);
-				const exponentOf = (sourceId: string) =>
-					Math.floor(
-						Math.log2(
-							(sourceId === dominant
-								? Math.min(ws6MostRoots(budget), WS6_TARGET_CAP_ROOTS)
-								: budgetCap) / WS6_BASE_ROOTS,
-						),
-					);
-				const planned = allocated.sources.map((source) => {
+				const baseExponent = Math.floor(Math.log2(budgetCap / WS6_BASE_ROOTS));
+				const atBase = allocated.sources.map((source) => {
 					const desiredRoots = Math.max(
 						source.targetRoots,
 						design!.allocation.fieldTargets[source.sourceId] ?? WS6_BASE_ROOTS,
 					);
 					const exponent = Math.min(
 						Math.round(Math.log2(desiredRoots / WS6_BASE_ROOTS)),
-						exponentOf(source.sourceId),
+						baseExponent,
 					);
 					return {
 						source,
 						desiredRoots,
-						exponent,
 						targetRoots: WS6_BASE_ROOTS * 2 ** exponent,
 						sparse:
 							source.sparseFloorApplied ||
 							source.stopLimitedAtSparseFloor ||
 							source.unresolvedFlags.includes('sparse-caster-support'),
+					};
+				});
+				// What the pilots of the design ask for beyond the base count of a capped source.
+				const headroom = Math.max(1, Math.floor(budget.sourceHeadroom ?? 1));
+				const extended = design!.photons
+					? ws6PhotonRoots(
+							design!.photons,
+							new Map(atBase.map((entry) => [entry.source.sourceId, entry.targetRoots])),
+							{
+								cap: WS6_BASE_ROOTS * 2 ** baseExponent,
+								headroom,
+								workMultiple: Math.max(1, budget.workMultiple ?? 1),
+							},
+						)
+					: null;
+				const planned = atBase.map((entry) => {
+					const targetRoots = extended?.get(entry.source.sourceId) ?? entry.targetRoots;
+					return {
+						...entry,
+						targetRoots,
+						capRoots: Math.max(targetRoots, budgetCap),
+						exponent: Math.log2(targetRoots / WS6_BASE_ROOTS),
 					};
 				});
 				const aimsOf = (sourceId: string) => {
@@ -3739,6 +3769,7 @@ async function runProductionSession(
 					...aimsOf(entry.source.sourceId),
 					sourceId: entry.source.sourceId,
 					targetRoots: entry.targetRoots,
+					capRoots: entry.capRoots,
 					exponent: entry.exponent,
 					sparse: entry.sparse,
 					unresolvedFlags: entry.source.unresolvedFlags,
@@ -4066,6 +4097,8 @@ async function runProductionSession(
 					shadingByMaterialId,
 					reflected: { sourceIds: reflectedSources, shading },
 					deviceGather: residentSession !== null || help?.gathersOnDevice?.() === true,
+					// A first light takes one sample, which nothing can take fewer of.
+					adaptive: kind !== 'direct' && budget.adaptiveGather === true,
 					...(collector
 						? {
 								onSample: (deposit) => collector.collectGathered(deposit),
@@ -4300,6 +4333,30 @@ async function runProductionSession(
 			const planarScaleBySource: (readonly number[] | null)[] = [];
 			const techniques: (Ws6SourceTechniques | null)[] = [];
 			const replicateTechniques: Ws6TechniqueReplicates[] = [];
+			const unprovenBySource = new Map<string, ReadonlySet<string>>();
+			/** Roots by slot and replicate, however a source was traced. */
+			const slotRootsOf = (
+				sourceId: string,
+				drawn: readonly number[] | undefined,
+			): Ws6SlotRoots | null => {
+				if (!scoring) return null;
+				const own = residentScored.get(sourceId);
+				if (own !== undefined)
+					return own && ((slot, r) => own.get(scoring.table.names[slot]!)?.[r] ?? 0);
+				const counted = drawn && scoring.roots.read(sourceId, drawn);
+				return counted ? (slot, r) => counted[slot]![r]! : null;
+			};
+			const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
+				unprovenBySource.set(
+					sourceId,
+					ws6UnprovenObjectives(
+						targets,
+						targets.sourceIds.indexOf(sourceId),
+						slotRootsOf(sourceId, drawn),
+						replicates,
+						planarFields?.has(sourceId),
+					),
+				);
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
 				const tallies = stayed?.late.light.tallies.get(sourceId);
@@ -4308,6 +4365,7 @@ async function runProductionSession(
 					techniques.push(null);
 					const variance = Array.from(tallies.variance.subarray(3));
 					if (!variance.every(Number.isFinite)) return null;
+					judgeSupport(sourceId, residentCommitted[sourceId]);
 					rootsBySource.push(residentCommitted[sourceId]!);
 					varianceBySource.push(variance);
 					gatheredBySource.push(tallies.gathered ? Array.from(tallies.gatheredScale) : []);
@@ -4329,6 +4387,7 @@ async function runProductionSession(
 						: null;
 				if (!variance) return null;
 				rootsBySource.push(sums ? sums.roots : residentCommitted[sourceId]!);
+				judgeSupport(sourceId, sums ? sums.roots : residentCommitted[sourceId]);
 				yield undefined;
 				const light = stayed ? null : gatheredLight?.read(sourceId);
 				const gathered = tallies
@@ -4362,10 +4421,13 @@ async function runProductionSession(
 						values: Ws6ObjectiveSlotValues[] | null,
 						drawnPerReplicate: readonly number[] | null,
 					) => {
-						const counted =
-							technique === 'forward' && drawnPerReplicate
-								? (scoredRoots?.read(sourceId, drawnPerReplicate) ?? null)
-								: null;
+						const roots =
+							technique === 'forward' && slotRootsOf(sourceId, drawnPerReplicate ?? undefined);
+						const counted = roots
+							? Array.from({ length: scoring!.table.goals }, (_, slot) =>
+									Array.from({ length: replicates }, (_, r) => roots(slot, r)),
+								)
+							: null;
 						own[technique] = {
 							variance: spread,
 							drawnPerReplicate,
@@ -4523,6 +4585,7 @@ async function runProductionSession(
 			const evidence: Ws6TerminalEvidence = {
 				varianceBySource,
 				...(gatheredBySource.some((scales) => scales.length) ? { gatheredBySource } : {}),
+				unprovenBySource,
 				casters,
 			};
 			return evidence;
@@ -4564,14 +4627,26 @@ async function runProductionSession(
 			.filter((cell) => cell.isLeaf)
 			.map((cell) => cell.cellId)
 			.sort();
-		/** Forward roots by the objectives they lit, for the tables. */
-		const scoredRoots =
-			wantsTables && kind === 'continuation' && plan?.terminalTargets
+		/** Forward roots by the objectives they lit: whether each has enough to be believed. */
+		const scoring =
+			kind === 'continuation' && plan?.terminalTargets
 				? await (async () => {
 						const targets = await openTargets(plan.terminalTargets!);
-						return targets && new Ws6ScoredRoots(targets, sortedLeafIds);
+						const cells = sortedLeafIds.length;
+						return (
+							targets && {
+								roots: new Ws6ScoredRoots(targets, sortedLeafIds),
+								table: scoredTable(
+									terminalSlots(cells, targets),
+									sortedLeafIds,
+									ws6GoalNames(targets, sortedLeafIds),
+								),
+							}
+						);
 					})()
 				: null;
+		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
+		const residentScored = new Map<string, ScoredRoots | null>();
 		const sortedLeafDomains = (() => {
 			const byId = new Map(
 				activeMesh.cells
@@ -4665,6 +4740,7 @@ async function runProductionSession(
 						replicates,
 						rootsPerReplicate: count,
 						firstOrdinal,
+						...(scoring ? { scored: scoring.table } : {}),
 						stopped: over,
 						clock,
 					});
@@ -4744,6 +4820,7 @@ async function runProductionSession(
 						replicates,
 						rootsPerReplicate,
 						firstOrdinal,
+						...(scoring ? { scored: scoring.table } : {}),
 						stopped: halted,
 						clock: sliceClock,
 					});
@@ -4770,6 +4847,12 @@ async function runProductionSession(
 			const res = traced;
 			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
+			const before = residentScored.get(sourceId);
+			if (scoring && before !== null) {
+				const counted: ScoredRoots = before ?? new Map();
+				const said = !!res.scored && addScoredRoots(counted, res.scored, scoring.table, replicates);
+				residentScored.set(sourceId, said ? counted : null);
+			}
 			if (uCollector?.active && res.undecidedDeposits.length > 0) {
 				uCollector.collect({ closedRoot: { deposits: res.undecidedDeposits } });
 			}
@@ -4816,10 +4899,11 @@ async function runProductionSession(
 					sourceId,
 					new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
 				);
-				scoredRoots?.forget(sourceId);
+				scoring?.roots.forget(sourceId);
 				labels.add('resident-source-replayed');
 			}
 			residentFields.delete(sourceId);
+			residentScored.delete(sourceId);
 			for (const { kept } of keptLights.get(sourceId) ?? []) kept.letGo();
 			keptLights.delete(sourceId);
 			delete residentCommitted[sourceId];
@@ -4902,7 +4986,7 @@ async function runProductionSession(
 				}
 				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
 				if (block.prepared.ok)
-					scoredRoots?.add(
+					scoring?.roots.add(
 						context.source.sourceId,
 						Number(replicateId.slice(1)),
 						block.prepared.value,

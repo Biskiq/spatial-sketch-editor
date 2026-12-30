@@ -9,6 +9,7 @@
 import {
 	evaluateWs6TerminalChecks,
 	ws6ObjectiveNumbers,
+	ws6Unproven,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalGroup,
 	type Ws6TerminalObjective,
@@ -118,7 +119,8 @@ export function reconcileWs6TerminalChecks(
 		let status: Ws6TerminalObjectiveStatus;
 		let cause: Ws6TerminalCause;
 		let residual: number | null = null;
-		if (target === 0 && se === 0) {
+		const unproven = ws6Unproven(evidence, gains, objective.objectiveId);
+		if (target === 0 && se === 0 && !unproven) {
 			if (ws6ProvenDark(objective.objectiveId, targets.sourceIds, gains, input.darkProofs)) {
 				status = 'met';
 				cause = 'met';
@@ -136,6 +138,10 @@ export function reconcileWs6TerminalChecks(
 			status = 'missed';
 			cause = diagnostic?.cause ?? 'unproven';
 			residual = diagnostic?.residual ?? null;
+		} else if (unproven) {
+			// Within target by roots that are too few to say so.
+			status = 'unsupported';
+			cause = 'unproven';
 		} else {
 			status = 'met';
 			cause = 'met';

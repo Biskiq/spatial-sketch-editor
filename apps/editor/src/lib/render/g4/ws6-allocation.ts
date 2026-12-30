@@ -13,6 +13,7 @@
 import type { BaseCells } from './receiver-areas';
 import { drainSteps } from '../optics/cooperative';
 import { validPlannedAims, type PlannedAims } from './path-budgets';
+import { ws6CommitmentIssues } from './ws6-plan-commitment';
 import {
 	compareCodeUnits,
 	encodeCanonicalElement,
@@ -760,6 +761,8 @@ export type Ws6ProductionPlanSource = {
 	readonly sourceId: string;
 	readonly targetRoots: number;
 	readonly targetPerReplicate: number;
+	/** Most roots that this source may have; `targetRoots` never passes it. */
+	readonly capRoots: number;
 	readonly exponent: number;
 	readonly sparse: boolean;
 	readonly unresolvedFlags: readonly string[];
@@ -823,6 +826,8 @@ export type Ws6ProductionPlan = {
 	readonly planKey: string;
 	readonly replicateCount: number;
 	readonly sources: readonly Ws6ProductionPlanSource[];
+	/** All roots that the plan traces, over every source and replicate. */
+	readonly workRoots: number;
 	readonly milestones: readonly Ws6MilestonePlan[];
 	readonly unresolvedFlags: readonly string[];
 	readonly planReasons: readonly string[];
@@ -868,6 +873,8 @@ type Ws6ProductionPlanInput = {
 	readonly sources: readonly {
 		readonly sourceId: string;
 		readonly targetRoots: number;
+		/** Most roots that this source may have; its target, where nothing says otherwise. */
+		readonly capRoots?: number;
 		readonly exponent: number;
 		readonly sparse?: boolean;
 		readonly unresolvedFlags?: readonly string[];
@@ -945,6 +952,13 @@ export function* ws6ProductionPlanSteps(
 				reason: 'target-mismatch',
 				message: `WS6 production plan target for ${source.sourceId} must equal 32768 * 2^${source.exponent}.`,
 			});
+		const capRoots = source.capRoots ?? source.targetRoots;
+		if (!Number.isSafeInteger(capRoots) || capRoots < source.targetRoots)
+			return freezeContract({
+				ok: false as const,
+				reason: 'target-over-cap',
+				message: `WS6 production plan target for ${source.sourceId} exceeds its cap.`,
+			});
 		if (source.aims && !validPlannedAims(source.aims))
 			return freezeContract({
 				ok: false as const,
@@ -1001,6 +1015,7 @@ export function* ws6ProductionPlanSteps(
 				sourceId: source.sourceId,
 				targetRoots: source.targetRoots,
 				targetPerReplicate: perReplicate,
+				capRoots,
 				exponent: source.exponent,
 				sparse: source.sparse === true,
 				unresolvedFlags: freezeContract([...(source.unresolvedFlags ?? [])].sort(compareCodeUnits)),
@@ -1148,6 +1163,7 @@ export function* ws6ProductionPlanSteps(
 		planKey,
 		replicateCount,
 		sources: freezeContract(planSources),
+		workRoots: planSources.reduce((sum, source) => sum + source.targetRoots, 0),
 		milestones: freezeContract(milestones),
 		unresolvedFlags: freezeContract(unresolvedFlags),
 		planReasons: freezeContract(planReasons),
@@ -1812,6 +1828,7 @@ export function ws6PlanKey(
 		sources.map((source) => [
 			source.sourceId,
 			source.targetRoots,
+			source.capRoots,
 			source.exponent,
 			source.sparse,
 			source.unresolvedFlags,
@@ -1868,6 +1885,7 @@ export function verifyWs6PlanForm(plan: Ws6ProductionPlan): Ws6PlanVerdict {
 	}
 	if (!Number.isSafeInteger(plan.replicateCount) || plan.replicateCount < 1)
 		issues.push('invalid-replicate-count');
+	else issues.push(...ws6CommitmentIssues(plan, WS6_CANONICAL_COMMIT_ROOTS));
 	for (const source of plan.sources) {
 		if (source.targetRoots !== source.targetPerReplicate * plan.replicateCount)
 			issues.push(`target-replicate-mismatch:${source.sourceId}`);

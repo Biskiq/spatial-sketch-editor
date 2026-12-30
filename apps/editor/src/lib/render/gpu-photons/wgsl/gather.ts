@@ -16,6 +16,11 @@ import { LANES_WGSL, TABLES_WGSL } from './lanes';
 import { GATHER_NOTE_WORDS, NOTE_WAY_WGSL, WORDS_WGSL } from './kept-gather';
 import { SHEET_WGSL } from './sheet';
 
+import { gatherPointsWgsl } from './gather-points';
+import { GATHER_ROWS } from './gather-rows';
+
+export { GATHER_ROWS };
+
 /** Words of what an item is asked, of its record and of one sample. */
 export const GATHER_ASKED = 8;
 export const GATHER_RECORD = 4;
@@ -32,8 +37,6 @@ export const GATHER_SAMPLE = 16;
 /** Words of a sample: direction, item and place there, first node, sheet ordinal, draw index, and weights. */
 export const SAMPLE = { direction: 0, key: 3, node: 4, sheet: 5, draw: 6, weights: 8 } as const;
 export const GATHER_UNIFORM_WORDS = 32;
-/** Rows of a source, a sheet, a triangle of a cell and a photon that lies on a surface. */
-export const GATHER_ROWS = { source: 3, sheet: 5, triangle: 3, lit: 6 } as const;
 export type GatherLaws = {
 	/** The estimators' own constants, which decide what each sample is worth. */
 	readonly photons: number;
@@ -149,6 +152,11 @@ const gatherWgsl = (laws: GatherLaws) => /* wgsl */ `
 const ANON = 0xfffffffeu;
 
 var<private> streamState: vec4u;
+/** The direct samples of this cell are points of a scrambled Sobol set. */
+var<private> evenPoints: bool;
+/** The way to a small light is the point's own, not the next draw's. */
+var<private> evenWay: bool;
+var<private> evenWayAt: vec2f;
 fn nextWord() -> u32 {
 	var s = streamState;
 	let t = s.x + s.y + s.w;
@@ -384,8 +392,9 @@ fn sampleSource(row: u32) -> Arrival {
 	let a = launch[row];
 	let b = launch[row + 1u];
 	if (b.w == 0.) {
-		let u1 = next();
-		let u2 = next();
+		var u1 = next();
+		var u2 = next();
+		if (evenWay) { u1 = evenWayAt.x; u2 = evenWayAt.y; }
 		return Arrival(select(a.xyz, coneOf(a.xyz, a.w, u1, u2), a.w > 0.), b.xyz, true);
 	}
 	// The halo of the sky, in proportion to its light.
@@ -718,17 +727,6 @@ fn cellCanReachDistant(header: vec4f, triCount: u32, sourceRow: u32) -> bool {
 	return false;
 }
 
-fn pointOn(header: vec4f, count: u32, u0: f32, u1: f32, u2: f32) -> Start {
-	let first = bitcast<u32>(header.w);
-	let wanted = u0 * launch[first + ${GATHER_ROWS.triangle}u * (count - 1u)].w;
-	var i = 0u;
-	while (i + 1u < count && wanted >= launch[first + ${GATHER_ROWS.triangle}u * i].w) { i++; }
-	let row = first + ${GATHER_ROWS.triangle}u * i;
-	let r = sqrt(u1);
-	let at = (1. - r) * launch[row].xyz + r * (1. - u2) * launch[row + 1u].xyz + r * u2 * launch[row + 2u].xyz;
-	return Start(at, header.xyz, ANON, 0u);
-}
-
 /** One sample of the light that comes by way of one sheet and one broad mirror. */
 fn gatherReflected(p: Start, row: u32, lit: u32, litCount: u32) {
 	if (litCount > 0u) {
@@ -840,6 +838,59 @@ var<workgroup> wgGatherU32: array<u32, 64>;
 var<workgroup> wgGatherF32: array<f32, 64>;
 var<workgroup> wgGatherF32b: array<f32, 64>;
 
+/** Draws \`n\` samples of the direct light of a source that a cell sees. */
+fn drawDirect(header: vec4f, count: u32, n: u32, source: u32, sky: bool) {
+				const LATTICE = vec4f(${laws.lattice.join(', ')});
+				let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
+				let shift = vec4f(s0, s1, s2, s3);
+				let word = nextWord();
+				var scramble = 0u;
+				if (evenPoints) { scramble = nextWord(); }
+				let runCell = sky || cellCanReachDistant(header, count, source);
+				for (var k = 0u; k < n && !lost && runCell; k++) {
+					var spread = fract(shift + f32(k) * LATTICE);
+					var p: Start;
+					if (evenPoints) {
+						for (var d = 0u; d < 4u; d++) { spread[d] = unit(sobolWord(k, scramble, d)); }
+						p = pointInside(header, count, spread.x, spread.y);
+						// By the ordinal alone, so that more samples keep the ones drawn before.
+						heroWord = word + reverseBits(k);
+					} else {
+						p = pointOnStratified(header, count, k, n, spread.xy);
+						heroWord = word + k * (0xffffffffu / n + 1u);
+					}
+					if (!sky) {
+						evenWay = evenPoints;
+						evenWayAt = spread.zw;
+						gatherAtPoint(p, source);
+						evenWay = false;
+						flushDrawEvidence();
+						continue;
+					}
+					for (var i = 0u; i < u.groupCount; i++) {
+						let group = numbers(u.groups + i);
+						var anyFront = false;
+						for (var j = 0u; j < group.y; j++) {
+							let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
+							let sc = s.centre - p.position;
+							if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
+								anyFront = true;
+								break;
+							}
+						}
+						if (!anyFront) { continue; }
+						let firstSheet = sheetAt(group.x);
+						if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
+							gatherFromSource(p, source, group, 1.);
+						}
+						for (var j = 0u; j < group.y; j++) {
+							gatherEvenSky(p, source, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
+						}
+					}
+					flushDrawEvidence();
+				}
+}
+
 /** Single-writer direct gather: one thread owns one (cell, batch) with workgroup coalescing of U-bands & sheet totals. */
 @compute @workgroup_size(64) fn gatherDirectReduced(
 	${FOLDED},
@@ -868,6 +919,17 @@ var<workgroup> wgGatherF32b: array<f32, 64>;
 	var itemDirect = false;
 	var cell = NONE;
 	var batchStream = NONE;
+	/** Of the direct samples of this item. */
+	var isDirect = false;
+	var usual = 0u;
+	var pilot = 0u;
+	var samplesTaken = 0u;
+	var ofSource = 0u;
+	var isSky = false;
+	var triangles = 0u;
+	var goalRow = 0u;
+	var cellHeader = vec4f(0.);
+	var savedState = vec4u(0u);
 
 	if (inBounds) {
 		item = u.first + g.x;
@@ -877,6 +939,7 @@ var<workgroup> wgGatherF32b: array<f32, 64>;
 		batchStream = what.z;
 		let header = launch[u.cells + cell];
 		let count = (bitcast<u32>(launch[u.cells + cell + 1u].w) - bitcast<u32>(header.w)) / ${GATHER_ROWS.triangle}u;
+		samplesTaken = what.y;
 		let cellMeta = numbers(u.spare1 + cell);
 		reduceArea = bitcast<f32>(cellMeta.x);
 		reduceMatRow = cellMeta.y;
@@ -895,47 +958,32 @@ ${laws.resident ? '		noting = numbers(u.planes + (batchStream >> 3u)).z > 0u;' :
 					flushDrawEvidence();
 				}
 			} else {
-				const LATTICE = vec4f(${laws.lattice.join(', ')});
-				let s0 = next(); let s1 = next(); let s2 = next(); let s3 = next();
-				let shift = vec4f(s0, s1, s2, s3);
-				let word = nextWord();
-				let runCell = sky || cellCanReachDistant(header, count, of_.x);
-				for (var k = 0u; k < what.y && !lost && runCell; k++) {
-					let spread = fract(shift + f32(k) * LATTICE);
-					let p = pointOnStratified(header, count, k, what.y, spread.xy);
-					heroWord = word + k * (0xffffffffu / what.y + 1u);
-					if (!sky) {
-						gatherAtPoint(p, of_.x);
-						flushDrawEvidence();
-						continue;
-					}
-					for (var i = 0u; i < u.groupCount; i++) {
-						let group = numbers(u.groups + i);
-						var anyFront = false;
-						for (var j = 0u; j < group.y; j++) {
-							let s = sheetAt(group.x + ${GATHER_ROWS.sheet}u * j);
-							let sc = s.centre - p.position;
-							if (dot(sc, p.normal) + abs(dot(s.u, p.normal)) + abs(dot(s.v, p.normal)) > 0.) {
-								anyFront = true;
-								break;
-							}
-						}
-						if (!anyFront) { continue; }
-						let firstSheet = sheetAt(group.x);
-						if (!isSmooth(Glass(1.5, sheetRoughness(firstSheet.material)))) {
-							gatherFromSource(p, of_.x, group, 1.);
-						}
-						for (var j = 0u; j < group.y; j++) {
-							gatherEvenSky(p, of_.x, group.x + ${GATHER_ROWS.sheet}u * j, spread.z, spread.w);
-						}
-					}
-					flushDrawEvidence();
+				isDirect = true;
+				usual = what.y;
+				ofSource = of_.x;
+				isSky = sky;
+				triangles = count;
+				cellHeader = header;
+				savedState = streamState;
+				goalRow = cellMeta.z;
+				evenPoints = goalRow != 0u;
+				// Cells small enough to be a peak keep the usual count, and so does a count of a few.
+				if (goalRow != 0u && usual >= 8u && reduceArea >= ${ADAPTIVE_AREA_M2}) {
+					pilot = usual / 8u;
+					// A stream of its own: none of these samples is light that anybody keeps.
+					streamState = streamState ^ vec4u(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu);
+					for (var i = 0u; i < 4u; i++) { nextWord(); }
+					drawDirect(header, count, pilot, of_.x, sky);
 				}
 			}
 		}
 
-		${laws.resident ? '' : 'roots[item] = vec4u(select(1u, 0u, lost), queries, 0u, 0u);'}
 		itemDirect = !lost && bitcast<i32>(what.w) >= 0;
+	}
+
+	${ADAPT_WGSL(laws)}
+	if (inBounds) {
+		${laws.resident ? '' : 'roots[item] = vec4u(select(1u, 0u, lost), queries, 0u, 0u);'}
 	}
 
 	// Uniform workgroup coalescing:
@@ -1040,6 +1088,75 @@ ${laws.resident ? KEEP_WGSL(laws) : ROWS_WGSL(laws)}
 }
 `;
 
+/** Cells under this area keep the usual count. */
+const ADAPTIVE_AREA_M2 = 0.005;
+/** How much of the allowed variance of a cell its own samples may make. */
+const ADAPTIVE_SHARE = 0.1;
+
+/**
+ * The eight batches of a cell agree on one count for all of them, a power of two between an eighth of
+ * the usual and the usual, by what their pilot samples say of their spread. The pilot's light is then
+ * dropped, and the samples are drawn from where the usual ones would be.
+ */
+const ADAPT_WGSL = (laws: GatherLaws) => /* wgsl */ `var adapting = isDirect && !lost && pilot > 0u;
+	wgGatherCell[lid.x] = select(NONE, cell, adapting);
+	wgGatherBatch[lid.x] = batchStream;
+	workgroupBarrier();
+	let batches = lid.x & ~7u;
+	for (var b = 0u; b < 8u && adapting; b++) {
+		adapting = wgGatherCell[batches + b] == cell && wgGatherBatch[batches + b] == wgGatherBatch[batches] + b;
+	}
+	var need = 0.;
+	for (var c = 0u; c < 3u; c++) {
+		wgGatherF32[lid.x] = select(0., accSum[c] / f32(max(pilot, 1u)), adapting);
+		workgroupBarrier();
+		if (adapting) {
+			let goal = bitcast<vec4f>(numbers(goalRow));
+			var mean = 0.;
+			for (var b = 0u; b < 8u; b++) { mean += wgGatherF32[batches + b]; }
+			mean /= 8.;
+			var squares = 0.;
+			for (var b = 0u; b < 8u; b++) { let off = wgGatherF32[batches + b] - mean; squares += off * off; }
+			if (squares > 0.) {
+				let allowed = select(goal.w * mean, max(goal[c], goal.w * mean), isSky);
+				let spread = squares / 7.;
+				need = max(need, select(f32(usual), spread * f32(pilot) / 8. * reduceArea / (${ADAPTIVE_SHARE} * allowed * allowed), allowed > 1e-18));
+			}
+		}
+		workgroupBarrier();
+	}
+	if (isDirect && !lost) {
+		accSum = vec3f(0.);
+		accLitMax = 0.;
+		accLitCount = 0u;
+		accShown = vec3f(0.);
+		accUMom = vec4f(0.);
+		for (var k = 0u; k < 36u; k++) { accUBands[k] = 0.; }
+		drawTotalSize = 0.;
+		for (var s = 0u; s < ${laws.trackedSheets}u; s++) {
+			drawSheetSize[s] = 0.;
+			sheetPos[s] = 0u;
+			sheetTot[s] = 0.;
+			sheetMax[s] = 0.;
+		}
+		streamState = savedState;
+		var taking = usual;
+		if (adapting) {
+			taking = max(1u, usual / 8u);
+			while (f32(taking) < need && taking < usual) { taking = min(usual, taking * 2u); }
+		}
+		samplesTaken = taking;
+		drawDirect(cellHeader, triangles, taking, ofSource, isSky);
+		itemDirect = !lost;
+		if (taking != usual) {
+			// As much light as the usual count would have summed.
+			let thin = f32(usual) / f32(taking);
+			accSum *= thin; accShown *= thin; accUMom *= thin; accLitMax *= thin;
+			for (var k = 0u; k < 36u; k++) { accUBands[k] *= thin; }
+			for (var s = 0u; s < ${laws.trackedSheets}u; s++) { sheetTot[s] *= thin; sheetMax[s] *= thin; }
+		}
+	}`;
+
 /** Leaves the light of an item as rows, for the thread that asked. */
 const ROWS_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds || lost) { return; }
 	let hasTag0 =
@@ -1139,7 +1256,7 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 	if (accLitCount > 0u) { noteLit(note, accLitCount, bitcast<u32>(accLitMax)); }
 	// What the next World needs to take this cell over: where its rays went, and its own evidence.
 	let own = place.z;
-	let items = own - 1u + ${GATHER_NOTE_WORDS}u * u.planeCells + (3u + 3u * u.noteCells.w) * (8u * cell + batch);
+	let items = own - 1u + ${GATHER_NOTE_WORDS}u * u.planeCells + (4u + 3u * u.noteCells.w) * (8u * cell + batch);
 	if (own > 0u && mirrored == 0u) {
 		for (var w = 0u; w < ${GATHER_NOTE_WORDS}u; w++) {
 			if (passed[w] != 0u) { atomicOr(&roots[own - 1u + ${GATHER_NOTE_WORDS}u * cell + w], passed[w]); }
@@ -1147,6 +1264,7 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 		atomicStore(&roots[items], queries);
 		atomicStore(&roots[items + 1u], accLitCount);
 		atomicStore(&roots[items + 2u], bitcast<u32>(accLitMax));
+		atomicStore(&roots[items + 3u], samplesTaken);
 	}
 	let base = place.x;
 	let sums = base + mirrored * ${GATHERED_PLANE.reflected}u * u.planeCells + (batch * u.planeCells + cell) * 3u;
@@ -1164,7 +1282,7 @@ const KEEP_WGSL = (laws: GatherLaws) => /* wgsl */ `	if (!inBounds) { return; }
 		if (sheetPos[s] == 0u) { continue; }
 		noteSheet(note, s, sheetPos[s], bitcast<u32>(sheetMax[s]), sheetTot[s] * scale);
 		if (own > 0u && mirrored == 0u) {
-			let at = items + 3u + 3u * s;
+			let at = items + 4u + 3u * s;
 			atomicStore(&roots[at], sheetPos[s]);
 			atomicStore(&roots[at + 1u], bitcast<u32>(sheetMax[s]));
 			atomicStore(&roots[at + 2u], bitcast<u32>(sheetTot[s]));
@@ -1194,5 +1312,6 @@ export const gatherProgram = (laws: GatherLaws): string =>
 		laws.resident ? KEEP_LAWS : '',
 		SHEET_WGSL,
 		airWgsl('launch', 'u.rects + 3u * u.rectCount'),
+		gatherPointsWgsl(),
 		gatherWgsl(laws),
 	].join('\n');

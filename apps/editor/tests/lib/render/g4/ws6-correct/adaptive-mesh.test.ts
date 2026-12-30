@@ -537,11 +537,13 @@ describe('WS6 adaptive transport mesh selection', () => {
 		const unnamed = {
 			contract: 'g4-ws6-production-plan/v1',
 			replicateCount: 2,
+			workRoots: 512,
 			sources: [
 				{
 					sourceId: 'sun',
 					targetRoots: 512,
 					targetPerReplicate: 256,
+					capRoots: 512,
 					exponent: 0,
 					sparse: false,
 					unresolvedFlags: [],

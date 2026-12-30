@@ -55,6 +55,9 @@ import type {
 } from '../g4/solve-help';
 import { ws6PilotDepositScores } from '../g4/ws6-pilots';
 import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
+import { openScoring, readBack, type ScoringBuffers } from './scored-buffers';
+import { litCounts } from './scored-counts';
+import { NOTE_LEAF_BITS } from './wgsl/scored-counts';
 import {
 	COMPUTE,
 	hasRoom,
@@ -599,7 +602,15 @@ export function createGpuResidentPhotons(options: {
 		{ exactKey, launchKey, world }: Pick<UndoEntry, 'exactKey' | 'launchKey' | 'world'>,
 		light: Omit<ResidentPhotonLight, 'elapsedMs'>,
 	) => {
-		const bytes = 4096 + (light.settled?.byteLength ?? 0) + 512 * light.undecidedDeposits.length;
+		const { lit, counts, notes, loose } = light.scored;
+		const bytes =
+			4096 +
+			(light.settled?.byteLength ?? 0) +
+			512 * light.undecidedDeposits.length +
+			counts.byteLength +
+			8 * lit.length +
+			(notes?.byteLength ?? 0) +
+			loose.byteLength;
 		let list = undoBySlot.get(slotKey);
 		if (!list) undoBySlot.set(slotKey, (list = []));
 		const drop = (at: number) => {
@@ -1028,13 +1039,14 @@ export function createGpuResidentPhotons(options: {
 			};
 
 			/** Pages of a source that are being replaced, until its light is kept or given up. */
-			type EditInHand = { edit: PageEdit | null };
+			type EditInHand = { edit: PageEdit | null; scoring: ScoringBuffers | null };
 			const traceKept = async (
 				{
 					sourceId,
 					replicates,
 					rootsPerReplicate,
 					firstOrdinal = 0,
+					scored,
 					stopped,
 					clock = createSliceClock(),
 				}: Parameters<NonNullable<ResidentPhotonSession['traceLight']>>[0],
@@ -1063,12 +1075,10 @@ export function createGpuResidentPhotons(options: {
 					launchBytes,
 					accumLeaf,
 					accumU,
-					metaOut,
 					notesOut,
 					asked,
 					uniform,
 					readbackMeta,
-					group,
 					leafBytes,
 					uBytes,
 					metaBytes,
@@ -1088,7 +1098,7 @@ export function createGpuResidentPhotons(options: {
 				const launchKey = pilotLaunchKeyOf(ctx, spatialGrid);
 				const slotKey = `${sourceId}|r${replicates}|f${firstOrdinal}|n${rootsPerReplicate}`;
 				const exactKey = hashString128(
-					`${worldKey}|${looksKey}|${launchKey}|${leafIdsHash}|${slotKey}`,
+					`${worldKey}|${looksKey}|${launchKey}|${leafIdsHash}|${slotKey}|${scored?.key ?? ''}`,
 				);
 				const undoList = undoBySlot.get(slotKey);
 				if (undoList) {
@@ -1125,6 +1135,33 @@ export function createGpuResidentPhotons(options: {
 				const invLeafQ = 1 / leafQ;
 				const invUQ = 1 / uQ;
 				const invLedgerQ = 1 / ledgerQ;
+
+				// Roots are counted by goal behind the meta, in a buffer of this call where there are goals.
+				inHand.scoring = scored
+					? await openScoring(device, capacity, scored, state.metaBytes, replicates)
+					: null;
+				if (done || !state) return null;
+				const scoring = inHand.scoring;
+				const metaOut = scoring?.meta ?? state.metaOut;
+				const group = scoring
+					? device.createBindGroup({
+							layout,
+							entries: [
+								uniform,
+								geomBuf,
+								matBuf,
+								launchBuf,
+								asked,
+								accumLeaf,
+								accumU,
+								metaOut,
+								notesOut,
+							].map((buffer, binding) => ({
+								binding,
+								resource: binding === 0 ? { buffer, size: 4 * RESIDENT_UNIFORM_WORDS } : { buffer },
+							})),
+						})
+					: state.group;
 
 				const undecidedList: { replicateIndex: number; ordinal: number }[] = [];
 				const casterStats = new Map<
@@ -1489,6 +1526,8 @@ export function createGpuResidentPhotons(options: {
 										words[o + 37] = sign > 0 ? dirty.length : 0;
 										words[o + 38] = from;
 										floats.set([leafQ, uQ, ledgerQ, sign], o + 16);
+										// What notes can name is counted from them, once they are all in place.
+										if (sign > 0) scoring?.words(words, o, false);
 										pieces.push(piece);
 										units += piece;
 										first += piece;
@@ -1568,6 +1607,7 @@ export function createGpuResidentPhotons(options: {
 								});
 								// Pass B adds what the new ones bring, and notes what they met.
 								if (repairOk) {
+									scoring?.clearCounts();
 									if (!(await traceAgain(newGroup, sourceRow, uniformsBase, 1))) return null;
 									const at = new Uint32Array(totalDirtyAll);
 									let from = 0;
@@ -1668,6 +1708,8 @@ export function createGpuResidentPhotons(options: {
 					enc.clearBuffer(metaOut, 0, metaBytes);
 					if (noted) enc.clearBuffer(notesOut, 0, notesBytes);
 					device.queue.submit([enc.finish()]);
+					// A repair that was given up has counted some.
+					scoring?.clearCounts();
 				}
 
 				for (let r = 0; !usedGpuRepair && r < replicates; r++) {
@@ -1713,6 +1755,7 @@ export function createGpuResidentPhotons(options: {
 							wf[17] = uQ;
 							wf[18] = ledgerQ;
 							wf[19] = 1;
+							scoring?.words(words, 0, true);
 							device.queue.writeBuffer(uniform, 0, words);
 							const enc = device.createCommandEncoder();
 							const pass = enc.beginComputePass();
@@ -1963,6 +2006,7 @@ export function createGpuResidentPhotons(options: {
 					const undecidedDeposits: KeptDeposit[] = [];
 					const undecidedLabels = new Set<string>();
 					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
+					const loose: number[] = [];
 					const undecidedLeafDeltas: {
 						readonly rep: number;
 						readonly randomizationId: string;
@@ -2040,6 +2084,14 @@ export function createGpuResidentPhotons(options: {
 									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 								}
 								if (depLeafIdx.length > 0) {
+									loose.push(replicateIndex, depLeafIdx.length);
+									for (const [i, leaf] of depLeafIdx.entries()) {
+										const mask = depVals.reduce(
+											(bits, lane, channel) => bits | (lane[i] ? 1 << channel : 0),
+											0,
+										);
+										loose.push((leaf | (mask << NOTE_LEAF_BITS)) >>> 0);
+									}
 									undecidedLeafDeltas.push({
 										rep: replicateIndex,
 										randomizationId: launchKey,
@@ -2131,6 +2183,22 @@ export function createGpuResidentPhotons(options: {
 						rootsPerReplicate,
 						kept,
 						settled: settledRoots,
+						scored: {
+							...(scoring
+								? {
+										key: scored!.key,
+										...litCounts(scored!, await scoring.readCounts(), replicates),
+									}
+								: { key: null, lit: [], counts: new Uint32Array() }),
+							// The kernel counted every root only where it knew the goals and traced them all.
+							notes:
+								noted && (!scoring || usedGpuRepair)
+									? await readBack(device, notesOut, 0, notesBytes)
+									: null,
+							stride: noteStride,
+							loose: Uint32Array.from(loose),
+							cellIds: places.leafIds,
+						},
 						ledger: {
 							launchPower: ledgerAcc.launchPower,
 							diffuseTerminatedPower: ledgerAcc.diffuseTerminatedPower,
@@ -2176,11 +2244,12 @@ export function createGpuResidentPhotons(options: {
 					}
 				},
 				async traceLight(input) {
-					const held: EditInHand = { edit: null };
+					const held: EditInHand = { edit: null, scoring: null };
 					try {
 						return await traceKept(input, held);
 					} finally {
 						held.edit?.release();
+						held.scoring?.release();
 					}
 				},
 				end,
@@ -2359,6 +2428,7 @@ export function createGpuResidentPhotons(options: {
 
 			return {
 				sourceId,
+				scored: light.scored,
 				replicateSums: {
 					roots: new Array<number>(replicates).fill(rootsPerReplicate),
 					dimension: 3,

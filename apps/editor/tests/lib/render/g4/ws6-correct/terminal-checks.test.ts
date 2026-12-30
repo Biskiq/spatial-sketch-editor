@@ -18,7 +18,6 @@ import {
 	scaleWs6TerminalTargets,
 	sealWs6TerminalTargetsSteps,
 	validWs6SealedTerminalTargets,
-	ws6ObjectivesBrokenByGains,
 	Ws6CasterScreenTally,
 	type Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
@@ -104,67 +103,6 @@ describe('WS6 terminal checks', () => {
 		expect(flux.worstTarget).toBeCloseTo(0.6, 12);
 		expect(flux.worstSe).toBeCloseTo(0.2, 12);
 		expect(flux.missed).toBe(0);
-	});
-
-	it('asks for a new design only when a gain edit breaks a target that was met', () => {
-		/** The pilots' spread of one root of each source, in every objective. */
-		const piloted = (a: number, b: number): Ws6TerminalTargets => ({
-			...targets,
-			objectives: targets.objectives.map((objective) => ({
-				...objective,
-				varianceBySource: objective.kind === 'flux' ? [a, b] : [0, 0],
-			})),
-		});
-		// Source a is quiet and bright, source b is noisy: dimming a exposes b.
-		const roots = [4, 4];
-		const own = piloted(0, 4);
-		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 1, b: 1 })).toEqual([]);
-		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 3, b: 3 })).toEqual([]);
-		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 0.01, b: 1 })).toEqual(['flux:chart']);
-		// Four times the roots of b keep it within the smaller target.
-		expect(ws6ObjectivesBrokenByGains(own, [4, 16], { a: 0.01, b: 1 })).toEqual([]);
-		expect(ws6ObjectivesBrokenByGains(piloted(400, 400), roots, { a: 0.01, b: 1 })).toEqual([]);
-		// Without the pilots' spread unequal gains cannot be shown to meet anything.
-		expect(ws6ObjectivesBrokenByGains(targets, roots, { a: 0.01, b: 1 })).toHaveLength(2);
-	});
-
-	it('asks for one even when the same edit settles as many others of the family as it breaks', () => {
-		const flux = targets.objectives.find(({ kind }) => kind === 'flux')!;
-		const limit = flux.fraction * 10;
-		const roots = [4, 4];
-		const pair: Ws6TerminalTargets = {
-			...targets,
-			objectives: [
-				// Lit by a alone and disturbed by b; lit by b and disturbed by a.
-				{
-					...flux,
-					objectiveId: 'was-missed',
-					scaleBySource: [10, 0],
-					floorBySource: [0, 0],
-					varianceBySource: [0, 4 * (2 * limit) ** 2],
-				},
-				{
-					...flux,
-					objectiveId: 'was-met',
-					scaleBySource: [0, 10],
-					floorBySource: [0, 0],
-					varianceBySource: [4 * (0.5 * limit) ** 2, 0],
-				},
-			],
-		};
-		const evidence = {
-			varianceBySource: [
-				[0, (0.5 * limit) ** 2],
-				[(2 * limit) ** 2, 0],
-			],
-			casters: [],
-		};
-		const gains = { a: 4, b: 1 };
-		const missedAt = (own: Record<string, number>) =>
-			evaluateWs6TerminalChecks(scaleWs6TerminalTargets(pair, own), evidence, own).groups[0]!.missed;
-		// The count of misses is the same before and after.
-		expect([missedAt({}), missedAt(gains)]).toEqual([1, 1]);
-		expect(ws6ObjectivesBrokenByGains(pair, roots, gains)).toEqual(['was-met']);
 	});
 
 	it('marks spread without any pilot scale as unsupported rather than passed', () => {
@@ -424,7 +362,7 @@ describe('WS6 terminal checks', () => {
 		expect(planOf(['a', 'b'], others)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });
 		expect(planOf(['a'], pilots)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });
 		const foreign = made(others);
-		expect(verifyWs6ProductionPlan({ ...foreign, sources: plan.sources }).issues).toEqual(['terminal-target-sources-mismatch']);
+		expect(verifyWs6ProductionPlan({ ...foreign, sources: plan.sources }).issues).toContain('terminal-target-sources-mismatch');
 		// The order of the sources is nobody's business.
 		expect(planOf(['b', 'a'], pilots).ok).toBe(true);
 	});

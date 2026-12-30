@@ -118,6 +118,8 @@ export type Ws6TerminalEvidence = {
 	readonly varianceBySource: readonly (readonly number[])[];
 	/** Light that receivers gathered, per source and objective: pilots trace none of it. */
 	readonly gatheredBySource?: readonly (readonly number[])[];
+	/** By source, the objectives that its roots are too few to vouch for. */
+	readonly unprovenBySource?: ReadonlyMap<string, ReadonlySet<string>>;
 	readonly casters: readonly Ws6CasterScreen[];
 	/** Of the whole field at the radiometry of this evidence. */
 	readonly fieldNoise?: Ws6FieldNoise;
@@ -128,8 +130,10 @@ export type Ws6TerminalGroup = {
 	readonly group: string;
 	readonly objectives: number;
 	readonly missed: number;
-	/** Objectives with sampled spread but no positive frozen target. */
+	/** Objectives with sampled spread but no positive frozen target, and those unproven. */
 	readonly unsupported: number;
+	/** Of the unsupported, those within target whose roots are too few to believe it. */
+	readonly unproven?: number;
 	readonly worstObjectiveId: string;
 	readonly worstSe: number;
 	readonly worstTarget: number;
@@ -597,10 +601,15 @@ export function evaluateWs6TerminalChecks(
 			groups.set(name, group);
 		}
 		group.objectives += 1;
+		const unproven = ws6Unproven(evidence, gains, objective.objectiveId);
 		// Nothing landed here in the pilot or in production.
-		if (target === 0 && se === 0) continue;
+		if (target === 0 && se === 0 && !unproven) continue;
 		if (target === 0) group.unsupported += 1;
 		else if (se > target) group.missed += 1;
+		else if (unproven) {
+			group.unsupported += 1;
+			group.unproven = (group.unproven ?? 0) + 1;
+		}
 		const ratio = target === 0 ? Number.POSITIVE_INFINITY : se / target;
 		if (ratio > group.worstRatio) {
 			group.worstRatio = ratio;
@@ -618,6 +627,17 @@ export function evaluateWs6TerminalChecks(
 		...fieldNoiseUnder(evidence.fieldNoise, squared),
 	});
 }
+
+/** Whether a source that still shines cannot vouch for the objective by its roots. */
+export const ws6Unproven = (
+	{ unprovenBySource }: Ws6TerminalEvidence,
+	gains: Readonly<Record<string, number>>,
+	objectiveId: string,
+): boolean => {
+	for (const [sourceId, unproven] of unprovenBySource ?? [])
+		if ((gains[sourceId] ?? 1) > 0 && unproven.has(objectiveId)) return true;
+	return false;
+};
 
 /** Whether this is a measurement of the noise of the field that can be held to its target. */
 export const validWs6FieldNoise = (noise: Ws6FieldNoise | undefined): noise is Ws6FieldNoise =>
@@ -686,44 +706,6 @@ export function ws6ObjectiveNumbers(
 		out.se[index] = Math.sqrt(variance);
 	}
 	return out;
-}
-
-/**
- * The objectives that the pilots of a design had met and a gain edit breaks, each by its own name:
- * one that a brighter source settles never hides another that it breaks. Both sides are asked of the
- * pilots, never of the light: production draws that judged themselves would keep the light that
- * happened to look quiet. Pilots see no gathered light and draw apart from production, so only the
- * change between the two sides is read. Misses that already existed are known refusals, not a reason
- * to sample again. Gains that differ cannot be judged without the pilots' spread.
- */
-export function ws6ObjectivesBrokenByGains(
-	targets: Ws6TerminalTargets,
-	/** Roots of each source over all replicates, in the order of `targets.sourceIds`. */
-	roots: readonly number[],
-	gains: Readonly<Record<string, number>>,
-): readonly string[] {
-	const own = targets.sourceIds.map((id) => gains[id] ?? 1);
-	// One gain for all moves every error and target alike.
-	if (own.every((gain) => gain === own[0] && gain > 0)) return [];
-	const misses = (objective: Ws6TerminalObjective, by: readonly number[]): boolean => {
-		let variance = 0;
-		let scale = 0;
-		let floor = 0;
-		for (let s = 0; s < by.length; s++) {
-			const spread = objective.varianceBySource![s]!;
-			if (spread > 0) variance += (by[s]! ** 2 * spread) / roots[s]!;
-			scale += by[s]! * objective.scaleBySource[s]!;
-			floor += by[s]! * objective.floorBySource[s]!;
-		}
-		const target = Math.max(objective.fraction * scale, objective.floorFraction * floor);
-		return Math.sqrt(variance) > target;
-	};
-	const unit = own.map(() => 1);
-	return targets.objectives.flatMap((objective) =>
-		!objective.varianceBySource || (misses(objective, own) && !misses(objective, unit))
-			? [objective.objectiveId]
-			: [],
-	);
 }
 
 /** Streaming sparse-screen tallies of one source's casters over production roots. */

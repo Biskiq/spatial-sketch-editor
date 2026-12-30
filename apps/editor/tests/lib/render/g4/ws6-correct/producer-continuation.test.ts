@@ -88,6 +88,7 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 			sourceId: 'sun',
 			targetRoots,
 			targetPerReplicate,
+			capRoots: targetRoots,
 			exponent: steps - 1,
 			sparse: false,
 			unresolvedFlags: [],
@@ -118,6 +119,7 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 		contract: 'g4-ws6-production-plan/v1',
 		replicateCount,
 		sources,
+		workRoots: targetRoots,
 		milestones,
 		unresolvedFlags: [],
 		planReasons: [],
@@ -495,7 +497,7 @@ describe('WS6 producer single continuation', () => {
 				id: 2,
 				epoch: fixture.epoch(),
 				// One milestone: no source may have more roots than the budget gives each.
-				job: fixture.causticJob({ ...COARSE, dominantRootsScale: 1 }),
+				job: fixture.causticJob({ ...COARSE, sourceHeadroom: 1 }),
 				stopped: () => false,
 			});
 			if (!planned.ok) throw new Error(JSON.stringify(planned.outcome));
@@ -517,7 +519,7 @@ describe('WS6 producer single continuation', () => {
 		}
 	}, 120_000);
 
-	it('reuses a retained design whose targets still hold and redesigns one without evidence', async () => {
+	it('reuses a retained design under a gain edit, with and without evidence to judge it by', async () => {
 		for (const [withTargets, budget] of [
 			[true, COARSE],
 			// A World too large for the cells asked for, so its mesh is a coarser one.
@@ -598,11 +600,11 @@ describe('WS6 producer single continuation', () => {
 					);
 					expect(answered.report.labels).toContain('relight-reused');
 				} else {
-					expect(edited.allocation.reason).not.toBe('relight-reused');
-					expect(edited.plan.terminalTargets).toBeTruthy();
-					expect(answered.report.labels).not.toContain('relight-reused');
-					// The new design replaces the old evidence, so it is not repeated.
-					expect((await allocate(25)).allocation.reason).toBe('relight-reused');
+					// A gain edit traces nothing, though the design kept no evidence to judge it by.
+					expect(edited.allocation.reason).toBe('relight-reused');
+					expect(edited.plan.terminalTargets).toBeUndefined();
+					expect(answered.report.roots).toBe(0);
+					expect(answered.report.terminal).toBeNull();
 				}
 			} finally {
 				store.releaseAll();

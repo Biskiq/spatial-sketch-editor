@@ -1,6 +1,6 @@
 /** CP3C.2 · what a brighter or dimmer light keeps: its moments, the pilots' verdict and the budget's. */
 import { describe, expect, it } from 'vitest';
-import { WS6_FIELD_NOISE_TARGET, validWs6FieldPilot, scaleWs6FieldPilot, ws6DominantSource, ws6FieldTargetsUnder, ws6GainAllocation, ws6MostRoots, ws6PilotSignal, ws6PlanAllocation, ws6ShortfallReason, type Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
+import { WS6_FIELD_NOISE_TARGET, validWs6FieldPilot, scaleWs6FieldPilot, ws6FieldTargetsUnder, ws6GainShortfall, ws6MostRoots, ws6PilotSignal, ws6PlanAllocation, ws6ShortfallReason, type Ws6FieldPilot } from '$lib/render/g4/ws6-field-targets';
 import { allocateCausticProductionPlan, openCausticContinuation } from '$lib/render/g4/ws6-caustic-continuation';
 import { createCausticRelightableStore } from '$lib/render/g4/relightable-store';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -40,14 +40,14 @@ describe('allocation of kept light under new gains', () => {
 		expect(ws6FieldTargetsUnder(own, CAP, { sky: 3, sun: 3 })).toEqual(ws6FieldTargetsUnder(own, CAP));
 	});
 
-	it('asks for a new design only once the noisy source outshines what its roots allow', () => {
+	it('says which sources the new gains ask more of than is kept', () => {
 		// The sun carries the light and the sky the noise.
 		const own = pilot(allowed(BASE) * 0.9, 0, [0.01, 0, 0, 0.99]);
 		const kept = { sky: BASE, sun: BASE };
-		expect(ws6GainAllocation(own, kept, CAP, {})).toEqual({ short: [], capped: [] });
-		expect(ws6GainAllocation(own, kept, CAP, { sky: 1.5 })).toEqual({ short: ['sky'], capped: [] });
-		// Without room for more roots there is nothing to design, only a shortfall to tell.
-		expect(ws6GainAllocation(own, kept, BASE, { sky: 1.5 })).toEqual({ short: [], capped: ['sky'] });
+		expect(ws6GainShortfall(own, kept, CAP, {})).toEqual([]);
+		expect(ws6GainShortfall(own, kept, CAP, { sky: 1.5 })).toEqual(['sky']);
+		// Room in the budget changes nothing: the kept roots are the ceiling of a gain edit.
+		expect(ws6GainShortfall(own, kept, BASE, { sky: 1.5 })).toEqual(['sky']);
 	});
 
 	it('still says of a reused plan that the budget kept a source from its target', () => {
@@ -60,21 +60,15 @@ describe('allocation of kept light under new gains', () => {
 		expect(under('unresolved-discovery').budgetCapped).toBe(false);
 	});
 
-	it('raises the ceiling of the one source that makes most of the noise, and only where the field misses', () => {
+	it('takes no more for one source than the headroom of the budget, and says no shortfall of it', () => {
 		const loud = allowed(CAP) * 2;
-		expect(ws6DominantSource(pilot(loud, loud / 10, [1, 0, 0, 0]), CAP)).toBe('sky');
-		expect(ws6DominantSource(pilot(loud, loud, [1, 0, 0, 0]), CAP)).toBeNull();
-		expect(ws6DominantSource(pilot(allowed(CAP) * 0.9, 0, [1, 0, 0, 0]), CAP)).toBeNull();
 		const budget = { replicates: 8, rootsPerReplicate: CAP / 8 };
-		expect([1, 4].map((dominantRootsScale) => ws6MostRoots({ ...budget, dominantRootsScale }))).toEqual([CAP, 4 * CAP]);
+		expect([1, 4].map((sourceHeadroom) => ws6MostRoots({ ...budget, sourceHeadroom }))).toEqual([CAP, 4 * CAP]);
 		expect(ws6MostRoots(budget)).toBe(CAP);
-		// Kept light that was given more is not short of it, nor capped by what the others may have.
+		// Kept light that was given more is not short of it.
 		const own = pilot(allowed(CAP) * 1.5, 0, [1, 0, 0, 0]);
-		expect(ws6GainAllocation(own, { sky: 2 ** 24, sun: BASE }, CAP, {})).toEqual({ short: [], capped: [] });
-		// Where a design may give the loudest source more, kept light below that is short of it.
-		const kept = { sky: CAP, sun: BASE };
-		expect(ws6GainAllocation(own, kept, CAP, {})).toEqual({ short: [], capped: ['sky'] });
-		expect(ws6GainAllocation(own, kept, CAP, {}, 4 * CAP)).toEqual({ short: ['sky'], capped: [] });
+		expect(ws6GainShortfall(own, { sky: 2 ** 24, sun: BASE }, CAP, {})).toEqual([]);
+		expect(ws6GainShortfall(own, { sky: CAP, sun: BASE }, CAP, {})).toEqual(['sky']);
 	});
 
 	it('takes no pilots that do not add up', () => {
@@ -152,7 +146,7 @@ describe('statistics of kept light under new gains', () => {
 
 describe('kept light on its way through a new solve', () => {
 	/** Solves, makes the moon `gain` times as bright, and solves again over what the first one kept. */
-	async function edited(gain: number, pilotOf?: (own: Ws6FieldPilot) => Ws6FieldPilot, after = 4096) {
+	async function edited(gain: number, pilotOf?: (own: Ws6FieldPilot) => Ws6FieldPilot) {
 		const fixture = await mirrorScene({ twoSources: true });
 		const moon = fixture.sources.lights.find((light) => light.kind === 'distant' && light.key === 'moon') as unknown as {
 			direction: number[];
@@ -194,7 +188,7 @@ describe('kept light on its way through a new solve', () => {
 			const first = await solve(4096, pilotOf);
 			moon.irradiance = moon.irradiance.map((value) => value * gain);
 			(fixture.sources as { key: string }).key = 'moon@edit';
-			return { first, second: await solve(after) };
+			return { first, second: await solve(4096) };
 		} finally {
 			relightable.releaseAll();
 		}
@@ -231,13 +225,21 @@ describe('kept light on its way through a new solve', () => {
 		expect(second.report.allocation).toEqual(second.allocation);
 	}, 60_000);
 
-	it('designs anew where the pilots ask for roots that the budget has', async () => {
-		const { first, second } = await edited(1.5, noisyMoon(0.9), 8192);
+	it.each([
+		['raised', 1.5],
+		['lowered', 0.25],
+	])('traces nothing for a %s source, though the pilots ask for more than is kept', async (_, gain) => {
+		const { first, second } = await edited(gain, noisyMoon(0.9));
 		expect(first.plan.sources.map(({ targetRoots }) => targetRoots)).toEqual([BASE, BASE]);
-		expect(second.allocation.reason).not.toBe('relight-reused');
-		expect(second.report.lifecycle.relight.mode).toBe('traced');
-		expect(second.report.roots).toBeGreaterThan(0);
-		expect(second.allocation.fieldPilot!.sources.map(({ sourceId }) => sourceId).sort()).toEqual(['moon', 'sun']);
-		expect(ws6PilotSignal(second.allocation.fieldPilot!)).toBeGreaterThan(0);
+		expect(second.allocation.reason).toBe('relight-reused');
+		expect(second.report.lifecycle.relight).toMatchObject({ mode: 'recombined', forwardSkipped: true });
+		expect(second.report.roots).toBe(0);
+		expect(second.plan.sources.map(({ targetRoots, capRoots }) => [targetRoots, capRoots])).toEqual([
+			[BASE, BASE],
+			[BASE, BASE],
+		]);
+		// The brighter moon asks for more than is kept, and the report says so.
+		// The first design said that its budget fell short of the moon, and that is said again.
+		expect(second.plan.planReasons).toContain(ws6ShortfallReason('moon'));
 	}, 60_000);
 });

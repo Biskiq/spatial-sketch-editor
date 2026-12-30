@@ -31,6 +31,7 @@ import {
 	type GatherSetup,
 } from './gather-block';
 import { resolveG4ExecutionMode } from './execution-mode';
+import { ws6GatherGoals, ws6GatherPilotSteps } from './ws6-gather-pilot';
 import { freezeReverseGatherSteps } from './reverse-gather-dispatch';
 import { openReverseGather } from './reverse-planar-gather';
 import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
@@ -173,6 +174,8 @@ export function* createGatheredLightSteps(input: {
 	};
 	/** The GPU gathers: see `device-gather` in `reverse-gather-dispatch.ts`. */
 	readonly deviceGather?: boolean;
+	/** A GPU may give a cell fewer samples than are asked for: see `GatherSetup.goals`. */
+	readonly adaptive?: boolean;
 	/** Kinds of source whose certified cells the reverse integral may own; else what production admits. */
 	readonly reverseAdmitted?: ReadonlySet<GatheredSource['kind']>;
 	/** Told every sample of light that stays with the cells. */
@@ -213,7 +216,25 @@ export function* createGatheredLightSteps(input: {
 		open: () => openReverseGather(input.ctx, input.sheets),
 		...(input.reverseAdmitted ? { admitted: input.reverseAdmitted } : {}),
 	});
+	const sky = input.sources.filter((source) => source.kind === 'sky');
+	const goals = input.adaptive
+		? ws6GatherGoals(
+				leaves,
+				yield* ws6GatherPilotSteps({
+					ctx: input.ctx,
+					mesh: input.mesh,
+					bindings: input.bindings,
+					leafPatchKeys: input.leafPatchKeys,
+					sheets: input.sheets,
+					sources: sky,
+					// Apart from the streams of this run.
+					seed: (input.seed ^ 0x9e3779b9) >>> 0,
+					shadingByMaterialId: input.shadingByMaterialId,
+				}),
+			)
+		: undefined;
 	const setup: GatherSetup = {
+		...(goals ? { goals } : {}),
 		cells,
 		reverse,
 		sources: input.sources,

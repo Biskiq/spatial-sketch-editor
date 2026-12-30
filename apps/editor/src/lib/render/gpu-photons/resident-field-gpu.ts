@@ -24,6 +24,7 @@ export {
 	type ResidentPageDirectory,
 };
 import { NOTE_LEAVES, NOTE_MANY_LEAVES } from './wgsl/resident-photons';
+import { NOTE_LEAF_MASK } from './wgsl/scored-counts';
 import type { OpticalCapacity } from '../optics/capacity';
 import {
 	hasRoom,
@@ -107,7 +108,8 @@ fn lostItsPlace(lit: vec4u) -> bool {
 	if (fu.leafCount == 0u) { return false; }
 	if (lit.x == ${NOTE_MANY_LEAVES}u) { return true; }
 	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) {
-		if (lit[k] < fu.leafCount && leafNow[lit[k]].x == NOWHERE) { return true; }
+		let leaf = lit[k] & ${NOTE_LEAF_MASK}u;
+		if (leaf < fu.leafCount && leafNow[leaf].x == NOWHERE) { return true; }
 	}
 	return false;
 }
@@ -196,7 +198,14 @@ fn casterNow(c: u32) -> u32 {
 	let n = renamed[2u * g.x].w;
 	renamed[2u * g.x].w = casterNow(n & 0xffffu) | (casterNow(n >> 16u) << 16u);
 	var lit = renamed[2u * g.x + 1u];
-	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) { if (lit[k] < re.leaves) { lit[k] = leafNames[lit[k]].x; } }
+	for (var k = 0u; k < ${NOTE_LEAVES}u; k++) {
+		// A cell keeps the channels that were noted of it under its new name.
+		let leaf = lit[k] & ${NOTE_LEAF_MASK}u;
+		if (leaf < re.leaves) {
+			let now = leafNames[leaf].x;
+			lit[k] = select(now | (lit[k] & ~${NOTE_LEAF_MASK}u), now, now == NOWHERE);
+		}
+	}
 	renamed[2u * g.x + 1u] = lit;
 }
 

@@ -13,6 +13,7 @@ import { U_BAND_STRIDE } from '$lib/render/g4/u-receiver-table';
 import { NODE_BAND, projectSpectralBundle, spectralBundleStride } from '$lib/render/g4/wavelength-lanes';
 import { openCausticContinuation, type ForwardTracerSetup } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuResidentPhotons } from '$lib/render/gpu-photons/resident-photons';
+import { addScoredRoots, scoredTable, type ScoredRoots } from '$lib/render/gpu-photons/scored-counts';
 import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { reflectsBroadly } from '$lib/render/g4/reflected-gather';
@@ -124,6 +125,18 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 	const leafIds = leaves.map((cell) => cell.cellId);
 	const leafAt = new Map(leafIds.map((id, i) => [id, i]));
 	const domains = leaves.map((cell) => cell.domainKey);
+	// Goals to count roots by: every cell and every domain, in each channel.
+	const goals = [...leafIds.keys()]
+		.map((leaf) => [leaf])
+		.concat([...new Set(domains)].map((domain) => [...leafIds.keys()].filter((leaf) => domains[leaf] === domain)))
+		.flatMap((cells) => [0, 1, 2].map((channel) => ({ cells, channel })));
+	const table = scoredTable(goals.map((goal, objective) => ({ ...goal, objective })), leafIds, goals.map((_, i) => `goal-${i}`));
+	const goalsOf = new Map<number, number[]>();
+	for (const [goal, { cells, channel }] of goals.entries())
+		for (const leaf of cells) {
+			const at = 3 * leaf + channel;
+			goalsOf.set(at, [...(goalsOf.get(at) ?? []), goal]);
+		}
 	const collectorOf = (sourceId: string) =>
 		createProductionUCollector({
 			...asked,
@@ -143,7 +156,7 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 			continue;
 		}
 		const trace = (firstOrdinal: number, rootsPerReplicate: number) =>
-			session.traceSource({ sourceId, replicates, rootsPerReplicate, firstOrdinal, stopped: () => false });
+			session.traceSource({ sourceId, replicates, rootsPerReplicate, firstOrdinal, scored: table, stopped: () => false });
 		const from = performance.now();
 		const whole = await trace(0, roots);
 		const gpuMs = performance.now() - from;
@@ -158,6 +171,7 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		const sums = new Float64Array(whole.replicateSums.sums.length);
 		const ledger = { launchPower: 0, absorbedPower: 0, escapedPower: 0, interceptedPower: 0, diffuseTerminatedPower: 0, rouletteResidual: 0, omittedMassBound: 0 };
 		const own = collectorOf(sourceId);
+		const counted = new Uint32Array(replicates * goals.length);
 		const cpuFrom = performance.now();
 		for (let r = 0; r < replicates; r++) {
 			const binding = validateForwardProducerBinding(ctx, `r${r}`, 0, roots);
@@ -165,6 +179,13 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 				const root = traceForwardRoot(ctx, `r${r}`, ordinal, binding);
 				for (const key of Object.keys(ledger) as (keyof typeof ledger)[]) ledger[key] += root.exclusiveBreakdown[key];
 				own.collect(root);
+				const lit = new Set<number>();
+				for (const deposit of root.closedRoot?.deposits ?? []) {
+					if (deposit.payload.kind !== 'spectral-bundle') continue;
+					for (const [c, value] of projectSpectralBundle(deposit.payload).entries())
+						if (value !== 0) for (const goal of goalsOf.get(3 * leafAt.get(deposit.leafId)! + c) ?? []) lit.add(goal);
+				}
+				for (const goal of lit) counted[r * goals.length + goal]! += 1;
 				for (const deposit of root.closedRoot?.deposits ?? []) {
 					if (deposit.payload.kind !== 'spectral-bundle') continue;
 					const at = (r * leafIds.length + leafAt.get(deposit.leafId)!) * 3;
@@ -182,6 +203,21 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 			}
 			return rows;
 		};
+		/** Counts that differ, as a share of all counts, and how many are above the CPU's. */
+		const countedAs = (result: ResidentPhotonSourceResult) => {
+			const theirs: ScoredRoots = new Map();
+			if (!result.scored || !addScoredRoots(theirs, result.scored, table, replicates)) return { apart: 1, above: -1 };
+			let [all, apart, above] = [0, 0, 0];
+			for (const [i, count] of counted.entries()) {
+				const own = theirs.get(table.names[i % goals.length]!)?.[Math.floor(i / goals.length)] ?? 0;
+				all += count;
+				apart += Math.abs(own - count);
+				above += Number(own > count);
+			}
+			return { apart: all > 0 ? apart / all : 0, above };
+		};
+		// The same roots with no goals known: they are counted from their notes afterwards.
+		const noted = await session.traceSource({ sourceId, replicates, rootsPerReplicate: roots, stopped: () => false });
 		const gpuU = collectorOf(sourceId);
 		collectInto(gpuU, whole, leafIds);
 		const [a, b] = [rowsOf(own, sourceId, replicates * roots), rowsOf(gpuU, sourceId, replicates * roots)];
@@ -189,6 +225,8 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 			kind,
 			roots: replicates * roots,
 			undecided: whole.undecidedCount,
+			scored: countedAs(whole),
+			scoredOfNotes: noted && countedAs(noted),
 			light: movedOf(cells(sums), cells(whole.replicateSums.sums), 0, 3),
 			glossy: { rows: a.rows.size, withheld: [a.withheldReason, b.withheldReason], power: movedOf(a.rows, b.rows, 3, 4), moments: movedOf(a.rows, b.rows, 0, 3), bands: movedOf(a.rows, b.rows, 4, 4 + U_BAND_STRIDE) },
 			ledger: Math.max(...(Object.keys(ledger) as (keyof typeof ledger)[]).map((key) => Math.abs(whole.ledger[key] - ledger[key]) / ledger.launchPower)),
@@ -223,7 +261,8 @@ export async function domainOfDimCells() {
 
 /** Everything of a source that its roots decide, as text: two of the same roots have to agree in every bit. */
 const textOf = (result: ResidentPhotonSourceResult) => {
-	const { elapsedMs: _, ...kept } = result;
+	// What roots are counted by depends on how they were traced; the counts have their own check.
+	const { elapsedMs: _, scored: __, ...kept } = result;
 	return Object.fromEntries(
 		Object.entries(kept).map(([part, value]) => [
 			part,

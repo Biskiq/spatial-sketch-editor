@@ -18,7 +18,6 @@ import { createWs6FluxObjective, summarizeWs6PilotVariance } from '$lib/render/g
 import {
 	evaluateWs6TerminalChecks,
 	scaleWs6TerminalTargets,
-	ws6ObjectivesBrokenByGains,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalObjective,
 	type Ws6TerminalTargets,
@@ -602,7 +601,6 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		};
 		const evidence: Ws6TerminalEvidence = { varianceBySource: [[0], [20]], casters: [] };
 		// Moon noise does not scale the frozen sun-only target, so raising the moon gain breaks it.
-		expect(ws6ObjectivesBrokenByGains(targets, [4, 4], { moon: 3 })).toEqual(['o']);
 		const scaled = scaleWs6TerminalTargets(targets, { moon: 3 });
 		const reconciled = reconcileWs6TerminalChecks({ targets: scaled, evidence, gains: { moon: 3 } });
 		expect(reconciled.objectives[0]).toMatchObject({ target: 10, se: Math.sqrt(180), status: 'missed' });

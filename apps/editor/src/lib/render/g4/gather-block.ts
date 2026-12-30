@@ -191,6 +191,11 @@ export type GatherSetup = {
 	readonly surfaces: ReadonlyMap<string, SurfaceShading>;
 	/** Cells whose direct light the reverse integral owns, settled before any draw. */
 	readonly reverse?: ReverseGatherDispatch;
+	/**
+	 * What a GPU holds each cell to, four numbers to a cell: it then takes as few of the direct
+	 * samples that are asked for as meet that, by a small gather of its own.
+	 */
+	readonly goals?: Float32Array;
 };
 
 export type GatherRequest = {

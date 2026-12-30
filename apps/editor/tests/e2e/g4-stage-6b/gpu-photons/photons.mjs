@@ -101,6 +101,7 @@ const PARTS = {
 	'gather-repair': ['gallery', 'misty'],
 	'gather-owned': ['gallery'],
 	'gather-fallback': null,
+	points: null,
 	sheets: null,
 	light: LIT,
 	pilots: LIT,
@@ -249,6 +250,15 @@ try {
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather beside the integral, ${edit}  ${JSON.stringify(sum)}`);
 			}
 		}
+		// Even points stay even on triangles of unlike size; the control shows that the check can fail.
+		if (parts.includes('points'))
+			for (const { name, share, place } of await page.evaluate(() => window.samplePoints())) {
+				report('points');
+				const even = share <= 2e-3 && place <= 5e-3;
+				const pass = name === 'inside' ? even : !even;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  points ${name}  share off ${share.toExponential(2)}  mean place off ${place.toExponential(2)}`);
+			}
 		// Blocks that come back to the CPU: each cell once, however much the planes already hold.
 		for (const samples of parts.includes('gather-fallback') ? [16, 128] : []) {
 			for (const { edit, kind, sources, ...sum } of await page.evaluate(([n, only]) => window.gatherFallback(n, only), [samples, process.env.KINDS])) {
@@ -387,8 +397,22 @@ try {
 			failed ||= !whole;
 			console.log(`${whole ? 'pass' : 'FAIL'}  ${name} pilots  ${JSON.stringify(sum)} ${missing.join('; ')}`);
 		}
+		if (parts.includes('gather'))
+			for (const name of worldsOf('gather')) {
+				const result = await page.evaluate(([world]) => window.adapted(world, 20000, 16), [name]);
+				for (const [id, own] of Object.entries(result.sources ?? {})) {
+					const pass = own.far <= 0.01 * own.cells && Math.abs(own.gpu - own.cpu) <= 5 * own.se + 1e-3 * own.cpu;
+					failed ||= !pass;
+					console.log(`${pass ? 'pass' : 'FAIL'}  ${name} adaptive gather ${id.slice(-24)}  cells ${own.cells}  far ${own.far}  light ${own.cpu.toPrecision(5)} → ${own.gpu.toPrecision(5)} ± ${own.se.toPrecision(2)}`);
+				}
+				if (result.refused) {
+					failed = true;
+					console.log(`FAIL  ${name} adaptive gather  ${result.refused}`);
+				}
+			}
 		for (const name of worldsOf('resident')) {
-			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, Number(process.env.ROOTS ?? RESIDENT_ROOTS[name] ?? 1024)]);
+			const roots = Number(process.env.ROOTS ?? RESIDENT_ROOTS[name] ?? 1024);
+			const result = await page.evaluate(([world, roots]) => window.resident(world, roots), [name, roots]);
 			if (process.env.VERBOSE) console.log(JSON.stringify(result, null, 1));
 			const limit = RESIDENT[name];
 			const near = ({ moved, total }) => moved <= limit.moved && total <= limit.total;
@@ -398,7 +422,9 @@ try {
 					continue;
 				}
 				report('resident');
-				const pass = !sum.refused && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
+				// Counted by the kernel as the CPU counts them; from notes never more, where paths are the same.
+				const counts = sum.scored?.apart <= APART[name] && (roots > 65536 || sum.scoredOfNotes?.apart <= APART[name]);
+				const pass = !sum.refused && counts && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
 			}

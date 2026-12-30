@@ -1,4 +1,5 @@
 /** G4 Stage 6b WS8 · what a production session asks of the workers that help it. */
+import type { ScoredOfLight, ScoredTable } from '../gpu-photons/scored-counts';
 import type { GpuBuffer, GpuDevice } from '../gpu-view/device';
 import type { JointMoment } from './joint-moments';
 import type { SliceClock } from '../optics/cooperative';
@@ -40,6 +41,8 @@ export type ResidentPhotonLedger = {
 
 export type ResidentPhotonSourceResult = {
 	readonly sourceId: string;
+	/** What its roots are counted by; absent where nobody counted them. */
+	readonly scored?: ScoredOfLight;
 	readonly replicateSums: Ws6ReplicateLeafSums;
 	readonly meanExtensive: Float64Array;
 	readonly domainMoments: ReadonlyMap<
@@ -135,6 +138,8 @@ export type ResidentPhotonLight = PhotonSummary & {
 	readonly kept: KeptLight;
 	/** `[slot, low, high, 0]` of the roots that the CPU had to finish, to add to the rows of cells. */
 	readonly settled: Uint32Array | null;
+	/** What its roots are counted by, for the goals that they lit. */
+	readonly scored: ScoredOfLight;
 	/** Brings it to the CPU, for whoever cannot read it where it is. */
 	mirror(stopped?: () => boolean): Promise<ResidentPhotonSourceResult | null>;
 };
@@ -157,6 +162,8 @@ export type ResidentPhotonSession = {
 		readonly replicates: number;
 		readonly rootsPerReplicate: number;
 		readonly firstOrdinal?: number;
+		/** The goals whose lit roots are counted; without them the notes of the roots are kept. */
+		readonly scored?: ScoredTable;
 		/** Counts the work of this thread. */
 		readonly clock?: SliceClock;
 		readonly stopped: () => boolean;
