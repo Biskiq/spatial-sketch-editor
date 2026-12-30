@@ -4718,23 +4718,21 @@ async function runProductionSession(
 			.map((cell) => cell.cellId)
 			.sort();
 		/** Forward roots by the objectives they lit: whether each has enough to be believed. */
-		const scoring =
-			kind === 'continuation' && plan?.terminalTargets
-				? await (async () => {
-						const targets = await openTargets(plan.terminalTargets!);
-						const cells = sortedLeafIds.length;
-						return (
-							targets && {
-								roots: new Ws6ScoredRoots(targets, sortedLeafIds),
-								table: scoredTable(
-									terminalSlots(cells, targets),
-									sortedLeafIds,
-									ws6GoalNames(targets, sortedLeafIds),
-								),
-							}
-						);
-					})()
-				: null;
+		const openScoringOfPlan = async () => {
+			if (kind !== 'continuation' || !plan?.terminalTargets) return null;
+			const targets = await openTargets(plan.terminalTargets);
+			return (
+				targets && {
+					roots: new Ws6ScoredRoots(targets, sortedLeafIds),
+					table: scoredTable(
+						terminalSlots(sortedLeafIds.length, targets),
+						sortedLeafIds,
+						ws6GoalNames(targets, sortedLeafIds),
+					),
+				}
+			);
+		};
+		let scoring = await openScoringOfPlan();
 		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
 		const residentScored = new Map<string, ScoredRoots | null>();
 		const sortedLeafDomains = (() => {
@@ -6429,6 +6427,8 @@ async function runProductionSession(
 			identity = whole.value;
 			const refused = await admitPlan(identity);
 			if (refused) return failOpen(refused);
+			// A look has no goals; what it traced is counted from the notes of its roots.
+			scoring = await openScoringOfPlan();
 			if (
 				!startsWithLook(plan!, look) ||
 				causticDesignKey(scene, identity.job) !== causticDesignKey(scene, job)

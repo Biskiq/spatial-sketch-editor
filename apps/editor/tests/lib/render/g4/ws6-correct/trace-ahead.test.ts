@@ -25,7 +25,7 @@ type Behaviour = {
 /** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
 function resident({ answer, onAsk, stays }: Behaviour) {
 	const asked: Asked[] = [];
-	const state = { ended: 0, tracing: 0, together: 0, kept: 0 };
+	const state = { ended: 0, tracing: 0, together: 0, kept: 0, counted: [] as string[] };
 	const help: SolveHelp = {
 		beginSolve: () => ({
 			refused: () => null,
@@ -37,9 +37,10 @@ function resident({ answer, onAsk, stays }: Behaviour) {
 			end: () => {},
 			...(stays ? { lightSolver: async () => null } : {}),
 			residentPhotons: ({ mesh, replicates }) => {
-				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, stopped }) => {
+				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, scored, stopped }) => {
 					const own = { sourceId, rootsPerReplicate, firstOrdinal };
 					asked.push(own);
+					if (scored) state.counted.push(`${sourceId}|${firstOrdinal}`);
 					onAsk?.(own);
 					state.together = Math.max(state.together, ++state.tracing);
 					await new Promise((resolve) => setTimeout(resolve, 5));
@@ -180,7 +181,7 @@ describe('the next look, traced ahead', () => {
 		expect(refused.final).toEqual(served.final);
 		// The session has one set of buffers.
 		for (const { gpu, capacity } of [served, refused]) {
-			expect(gpu.state).toEqual({ ended: 1, tracing: 0, together: 1, kept: 0 });
+			expect(gpu.state).toMatchObject({ ended: 1, tracing: 0, together: 1, kept: 0 });
 			expect(capacity.stats().used.cpu).toBe(0);
 		}
 	}, 120_000);
@@ -215,8 +216,12 @@ describe('the first look, begun before the plan is made', () => {
 		expect(before.gpu.asked).toEqual(after.gpu.asked);
 		expect(before.first).toEqual(after.first);
 		expect(before.final).toEqual(after.final);
-		expect(before.gpu.state).toEqual({ ended: 1, tracing: 0, together: 1, kept: 0 });
+		expect(before.gpu.state).toMatchObject({ ended: 1, tracing: 0, together: 1, kept: 0 });
 		expect(before.capacity.stats().used.cpu).toBe(0);
+		// Roots traced under the plan are counted by goal, also where a look was traced without one.
+		const planned = after.gpu.asked.filter(({ firstOrdinal }) => firstOrdinal > 0).length;
+		expect(planned).toBeGreaterThan(0);
+		expect(before.gpu.state.counted).toHaveLength(planned);
 	}, 120_000);
 
 	it('makes way for a new solve when the plan aims otherwise', async () => {
