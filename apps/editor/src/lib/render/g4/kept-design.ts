@@ -43,6 +43,8 @@ export type DesignStore = {
 	/** The design of `from` serves the lights of `key` too, which differ by these gains. */
 	scaled(from: string, key: string, gains: Gains): void;
 	find(key: string): KeptDesign | null;
+	/** Lets go of the design that serves `key`, with all that it serves. */
+	drop(key: string): void;
 	/** How the last solve aimed the paths of each light. */
 	aims(): AimsBySource | null;
 	/** The receivers that a design was just made for, or a kept one fitted to. */
@@ -135,6 +137,10 @@ export function createDesignStore(capacity: OpticalCapacity): DesignStore {
 			const { design, keys } = held[0]!;
 			const gains = keys.get(key);
 			return gains ? { ...design, key, gains } : design;
+		},
+		drop(key) {
+			const entry = held.find(({ keys }) => keys.has(key));
+			if (entry) forget((design) => design === entry.design);
 		},
 		aims() {
 			const last = held[0]?.design.plan.sources ?? [];

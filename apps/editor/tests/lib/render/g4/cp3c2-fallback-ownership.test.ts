@@ -150,6 +150,7 @@ function seededPlanes(
 		reads: () => reads,
 		planes: {
 			sheetPaths: paths,
+			failed: () => false,
 			notes: async () => (reads++, input.sources.map(() => ({ direct: empty(), reflected: empty() }))),
 			read: async (source: number) => {
 				reads++;
@@ -170,6 +171,7 @@ function filledPlanes(input: Awaited<ReturnType<typeof east>>, light: GatheredLi
 	const notes = (seed: number) => ({ lit: some(2 * GATHER_BATCHES, seed), queries: 100 + seed, sheetLit: some(3 * GATHER_BATCHES * sheetPaths.length, seed) });
 	return {
 		sheetPaths,
+		failed: () => false,
 		notes: async () => input.sources.map((_, s) => ({ direct: notes(s), reflected: notes(s + 10) })),
 		read: async (source: number) => some(GATHERED_PLANE.values * light.cellIds.length, 3 * source + 1),
 	} as unknown as GatheredPlanes;
@@ -293,6 +295,86 @@ describe('light through a fallback', () => {
 		expect(mine.deposits).toEqual(whole.deposits);
 		expect(new Set(mine.deposits.map(({ sourceId }) => sourceId)).size).toBe(input.sources.length);
 		expect(mine.light.work.queries).toBe(whole.light.work.queries);
+		input.dispose();
+	});
+
+	it('takes nothing from planes that failed, and keeps nothing that it took before it knew', async () => {
+		const input = await east();
+		const sources = input.sources.length;
+		/** Planes of a GPU that reports a fault once `after` of them were read; its data still looks fine. */
+		const faulty = (own: GatheredLight, after: number) => {
+			let reads = 0;
+			const planes = filledPlanes(input, own);
+			return { ...planes, failed: () => reads >= after, read: (source: number) => (reads++, planes.read(source)) } as GatheredPlanes;
+		};
+		for (let after = 0; after <= sources; after++) {
+			const mine = await gather(input, 16, () => false);
+			expect(await mine.light.bringHere(faulty(mine.light, after))).toBe(false);
+			expect(mine.light.away).toBe(true);
+			// Where nothing was added yet, sound planes still serve; else what is here cannot be told apart.
+			expect(await mine.light.bringHere(filledPlanes(input, mine.light))).toBe(after <= 1);
+		}
+		input.dispose();
+	});
+
+	it('gives up light of planes that fail between two tries, whatever the next one brings', async () => {
+		const input = await east();
+		const whole = await gather(input, 16, () => false);
+		expect(await whole.light.bringHere(filledPlanes(input, whole.light))).toBe(true);
+		/** One source of the first planes is here, and the second did not come. Nobody knows of a fault. */
+		const half = async () => {
+			const mine = await gather(input, 16, () => false);
+			const sound = filledPlanes(input, mine.light);
+			const gpu = { failed: false };
+			const first = {
+				...sound,
+				failed: () => gpu.failed,
+				read: async (source: number) => (source === 1 ? null : sound.read(source)),
+			} as GatheredPlanes;
+			expect(await mine.light.bringHere(first)).toBe(false);
+			const added = mine.deposits.length;
+			expect(added).toBeGreaterThan(0);
+			expect(added).toBeLessThan(whole.deposits.length);
+			return { ...mine, sound, first, gpu, added };
+		};
+		const silent = (own: GatheredPlanes) => ({ ...own, notes: async () => null }) as GatheredPlanes;
+
+		// Without a fault other planes of the same light go on where the first ones ended.
+		const healthy = await half();
+		expect(await healthy.light.bringHere(silent(healthy.first))).toBe(false);
+		expect(await healthy.light.bringHere(null)).toBe(false);
+		expect(await healthy.light.bringHere(healthy.sound)).toBe(true);
+		expectSame(healthy.light, whole.light);
+		expect(healthy.deposits).toEqual(whole.deposits);
+
+		type Half = Awaited<ReturnType<typeof half>>;
+		const tries: Record<string, (own: Half) => (GatheredPlanes | null)[]> = {
+			'other planes at once': ({ sound }) => [sound],
+			'planes that say nothing, then others': ({ first, sound }) => [silent(first), sound],
+			'others that say nothing, then sound ones': ({ sound }) => [silent(sound), sound],
+			'no planes, then others': ({ sound }) => [null, sound],
+		};
+		for (const [name, planesOf] of Object.entries(tries)) {
+			const mine = await half();
+			mine.gpu.failed = true;
+			for (const planes of [...planesOf(mine), mine.sound])
+				expect(await mine.light.bringHere(planes), name).toBe(false);
+			expect(mine.light.away, name).toBe(true);
+			expect(mine.deposits, name).toHaveLength(mine.added);
+		}
+
+		// The report comes while others answer: before their notes, with them, and after their light.
+		const during: Record<string, (own: Half) => Partial<GatheredPlanes>> = {
+			'null notes': ({ gpu }) => ({ notes: async () => ((gpu.failed = true), null) }),
+			notes: ({ gpu, sound }) => ({ notes: () => ((gpu.failed = true), sound.notes()) }),
+			light: ({ gpu, sound }) => ({ read: (source) => ((gpu.failed = true), sound.read(source)) }),
+		};
+		for (const [name, over] of Object.entries(during)) {
+			const mine = await half();
+			expect(await mine.light.bringHere({ ...mine.sound, ...over(mine) } as GatheredPlanes), name).toBe(false);
+			expect(await mine.light.bringHere(mine.sound), name).toBe(false);
+			expect(mine.deposits, name).toHaveLength(mine.added);
+		}
 		input.dispose();
 	});
 

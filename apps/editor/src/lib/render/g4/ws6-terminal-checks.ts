@@ -9,7 +9,7 @@
  */
 import type { Ws6FieldNoise } from './ws6-field-noise';
 import { freezeContract } from './contract';
-import type { Ws6RegionKind } from './ws6-allocation';
+import { WS6_REPLICATE_COUNT, type Ws6RegionKind } from './ws6-allocation';
 import { ValueHasher } from './value-hasher';
 
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
@@ -383,6 +383,17 @@ export function* openWs6TerminalTargetsSteps(
 	return { ...header, objectives };
 }
 
+/** The same targets in bytes that nobody else holds: a check of them holds for as long as they are kept. */
+export const ownWs6SealedTerminalTargets = (
+	sealed: Ws6SealedTerminalTargets,
+): Ws6SealedTerminalTargets =>
+	Object.freeze({
+		contract: sealed.contract,
+		digest: sealed.digest,
+		bytes: new Uint8Array(sealed.bytes),
+		ends: new Uint32Array(sealed.ends),
+	});
+
 /** Whether the bytes of a sealed target set are those that were sealed, in small steps. */
 export function* intactWs6SealedTerminalTargetsSteps(
 	sealed: Ws6SealedTerminalTargets,
@@ -615,8 +626,8 @@ export const validWs6FieldNoise = (noise: Ws6FieldNoise | undefined): noise is W
 	noise.relativeRms >= 0 &&
 	noise.target === WS6_FIELD_NOISE_TARGET &&
 	noise.met === noise.relativeRms <= WS6_FIELD_NOISE_TARGET &&
-	Number.isSafeInteger(noise.contrasts) &&
-	noise.contrasts > 0;
+	// Eight replicates have seven contrasts between them; any other number is of another measurement.
+	noise.contrasts === WS6_REPLICATE_COUNT - 1;
 
 /** The noise is relative, so one gain for all sources keeps it. Others weigh them anew. */
 function fieldNoiseUnder(

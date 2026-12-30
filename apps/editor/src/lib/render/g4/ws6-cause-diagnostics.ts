@@ -8,7 +8,7 @@
  * - `variance`: the replay settles below the target and agrees with production on the mean, by more
  *   roots in the very streams that spread this objective. They are then all that was missing.
  *   The replay has to score every stream that brings the objective light in either solve: in every
- *   replicate, by at least 32 counted roots. One that it did not score has no spread to show, however
+ *   replicate, by at least 32 counted roots of that replicate. One that it did not score has no spread to show, however
  *   many roots it drew, and the spread that production happened to see bounds nothing either. So one
  *   such stream leaves the whole objective open, whatever the others say.
  * - `bias`: production, or the replay, disagrees with an independent reference by more than their
@@ -16,7 +16,13 @@
  *
  * Everything else stays `unproven`. A cause never changes a verdict: a miss stays a miss.
  */
-import { WS6_ATTRIBUTION_TECHNIQUES, type Ws6TerminalReplicates } from './ws6-attribution';
+import {
+	denseWs6Replicates,
+	validWs6ScoredCounts,
+	validWs6StreamRoots,
+	WS6_ATTRIBUTION_TECHNIQUES,
+	type Ws6TerminalReplicates,
+} from './ws6-attribution';
 import type { Ws6ObjectiveDiagnostics } from './ws6-terminal-reconciliation';
 import { WS6_SPARSE_POSITIVE_ROOT_MINIMUM, type Ws6TerminalObjective } from './ws6-terminal-checks';
 
@@ -66,8 +72,8 @@ type Stream = {
 	readonly roots: readonly number[] | null;
 	/** By objective and slot; a slot that was given twice is no evidence. */
 	readonly slots: ReadonlyMap<string, readonly number[] | null>;
-	/** The roots that lit a slot over all replicates, where somebody counted them; not checked. */
-	readonly scored: ReadonlyMap<string, number>;
+	/** The roots of each replicate that lit a slot, where somebody counted them; not checked. */
+	readonly scored: ReadonlyMap<string, readonly number[]>;
 };
 
 const slotKey = (objectiveId: string, slot: number): string => `${objectiveId}\0${slot}`;
@@ -84,11 +90,11 @@ function streamsOf(
 		if (!WS6_ATTRIBUTION_TECHNIQUES.includes(technique) || streams.has(name))
 			return { refusal: 'capture-techniques-invalid' };
 		const own = new Map<string, readonly number[] | null>();
-		const scored = new Map<string, number>();
-		for (const { objectiveId, slot, values, scoredRoots } of slots) {
+		const scored = new Map<string, readonly number[]>();
+		for (const { objectiveId, slot, values, scoredRootsPerReplicate } of slots) {
 			const key = slotKey(objectiveId, slot);
 			own.set(key, own.has(key) ? null : values);
-			if (scoredRoots !== undefined) scored.set(key, scoredRoots);
+			if (scoredRootsPerReplicate !== undefined) scored.set(key, scoredRootsPerReplicate);
 		}
 		streams.set(name, { roots, slots: own, scored });
 		seen.add(sourceId);
@@ -105,26 +111,18 @@ const momentOf = (values: readonly number[]): SlotMoment => {
 	return { mean, variance: squares / (n * (n - 1)) };
 };
 
-/** Moments of one objective by stream and slot; `null` unless every stream fills every slot. */
+/** Moments of one objective by stream and slot; `null` unless every stream has all replicates of each. */
 function momentsOf(
 	streams: ReadonlyMap<string, Stream>,
 	objective: Ws6TerminalObjective,
 ): ReadonlyMap<string, readonly SlotMoment[]> | null {
 	const out = new Map<string, readonly SlotMoment[]>();
-	let replicates = 0;
 	for (const [name, { roots, slots }] of streams) {
+		if (!validWs6StreamRoots(roots)) return null;
 		const own: SlotMoment[] = [];
 		for (let slot = 0; slot < slotCount(objective); slot++) {
 			const values = slots.get(slotKey(objective.objectiveId, slot));
-			if (!values) return null;
-			replicates ||= values.length;
-			if (
-				values.length < 2 ||
-				values.length !== replicates ||
-				(roots && roots.length !== replicates) ||
-				!values.every(Number.isFinite)
-			)
-				return null;
+			if (!values || !denseWs6Replicates(values, Number.isFinite)) return null;
 			own.push(momentOf(values));
 		}
 		out.set(name, own);
@@ -159,7 +157,7 @@ const sameNumbers = (a: ArrayLike<number> | null, b: ArrayLike<number> | null): 
 	a === b || (!!a && !!b && a.length === b.length && Array.from(a).every((v, i) => v === b[i]));
 
 /** One question: the same number of the same cells, by their names and not by their places. */
-const sameObjective = (
+export const sameWs6Objective = (
 	a: Ws6TerminalObjective,
 	aCells: readonly string[],
 	b: Ws6TerminalObjective,
@@ -186,7 +184,7 @@ function sharedObjectives(a: Ws6TerminalReplicates, b: Ws6TerminalReplicates): R
 	if (!a.leafIds || !b.leafIds) return out;
 	for (const own of a.targets.objectives) {
 		const other = others.get(own.objectiveId);
-		if (other && sameObjective(own, a.leafIds, other, b.leafIds)) out.add(own.objectiveId);
+		if (other && sameWs6Objective(own, a.leafIds, other, b.leafIds)) out.add(own.objectiveId);
 	}
 	return out;
 }
@@ -215,21 +213,21 @@ export function ws6ReplayRefusal(
 
 /** Whether a stream gave a slot any light. Deposits that cancel still did, where they were counted. */
 const contributes = ({ slots, scored }: Stream, key: string): boolean =>
-	slots.get(key)!.some((value) => value !== 0) || (scored.get(key) ?? 0) !== 0;
+	slots.get(key)!.some((value) => value !== 0) ||
+	(scored.get(key)?.some((count) => count !== 0) ?? false);
 
 /**
- * Why a stream's own roots do not support what it says of a slot, or `null` when they do. A replicate
- * at zero is dark, or its deposits cancelled; the count is of all replicates together and cannot tell
- * which. Without a count, light in every replicate proves one root in each and no more.
+ * Why a stream's own roots do not support what it says of a slot, or `null` when they do. The spread
+ * is between replicates, so each of them has to be supported by itself: roots of one do not make up
+ * for another, and their sum proves nothing. A replicate at zero is dark, or its deposits cancelled.
+ * Without a count, light in every replicate proves one root in each and no more.
  */
-function unsupportedBy({ roots, slots, scored }: Stream, key: string): string | null {
-	const count = scored.get(key);
-	const drawn = roots?.reduce((sum, own) => sum + own, 0) ?? Infinity;
-	if (count !== undefined && !(Number.isSafeInteger(count) && count >= 0 && count <= drawn))
-		return 'support-invalid';
-	if (slots.get(key)!.some((value) => value === 0)) return 'support-unobserved';
-	if (count === undefined) return 'support-uncounted';
-	return count < WS6_SPARSE_POSITIVE_ROOT_MINIMUM ? 'support-sparse' : null;
+function unsupportedBy({ slots, scored }: Stream, key: string): string | null {
+	const values = slots.get(key)!;
+	const counts = scored.get(key);
+	if (values.some((value) => value === 0)) return 'support-unobserved';
+	if (!counts) return 'support-uncounted';
+	return counts.some((count) => count < WS6_SPARSE_POSITIVE_ROOT_MINIMUM) ? 'support-sparse' : null;
 }
 
 /** The gravest reason comes first: what was not seen before what was not counted. */
@@ -250,7 +248,10 @@ function unsupportedObjective(
 	for (const [name, stream] of streams)
 		for (let slot = 0; slot < slotCount(objective); slot++) {
 			const key = slotKey(objective.objectiveId, slot);
-			if (lit(name, key)) found.add(unsupportedBy(stream, key));
+			// A count that cannot be is no evidence of darkness either.
+			const counts = stream.scored.get(key);
+			if (counts && !validWs6ScoredCounts(counts, stream.roots)) found.add('support-invalid');
+			else if (lit(name, key)) found.add(unsupportedBy(stream, key));
 		}
 	return SUPPORT_REASONS.find((reason) => found.has(reason)) ?? null;
 }
@@ -290,6 +291,8 @@ function replayOf(
 			variance[slot]! += more ? again.variance : Math.max(own[slot]!.variance, again.variance);
 		}
 	}
+	if (unsupportedObjective(objective, production, () => false))
+		return { refusal: 'production-support-invalid' };
 	const unsupported = unsupportedObjective(
 		objective,
 		replay,

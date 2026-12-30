@@ -22,6 +22,7 @@ import {
 } from '$lib/render/g4/caustic-producer';
 import {
 	createWs6ProductionPlan,
+	ws6PlanKey,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
@@ -113,9 +114,8 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 			})),
 		),
 	}));
-	return {
+	const plan = {
 		contract: 'g4-ws6-production-plan/v1',
-		planKey: 'tiny-producer-plan',
 		replicateCount,
 		sources,
 		milestones,
@@ -123,6 +123,7 @@ function tinyPlan(replicateCount = 2, perStep = 256, steps = 1): Ws6ProductionPl
 		planReasons: [],
 		deterministicZeroSources: [],
 	} as unknown as Ws6ProductionPlan;
+	return { ...plan, planKey: ws6PlanKey(plan) };
 }
 
 function expectReleased(released: readonly CausticReleaseState[]) {
@@ -364,7 +365,7 @@ describe('WS6 producer single continuation', () => {
 			shading: job.shading.map(([id, own]) => [id, { ...own, labels: [...own.labels, 'textured-shading-approximate'] }] as const),
 		}) as typeof job;
 		const budget = { replicates: 2, rootsPerReplicate: 256, cellSizeM: 0.5, maxLeaves: 2048 } as const;
-		const plan = {
+		const unnamed = {
 			...tinyPlan(2, 256, 1),
 			partitionRefinement: {
 				baseCellSizeM: 0.5,
@@ -389,6 +390,7 @@ describe('WS6 producer single continuation', () => {
 				partitionGeneration: 'g4-receiver-partition/v1:0160fe19e4599875',
 			},
 		} as Ws6ProductionPlan;
+		const plan = { ...unnamed, planKey: ws6PlanKey(unnamed) };
 		const capacity = createOpticalCapacity({ gpu: 16 * 1024 * 1024, cpu: 16 * 1024 * 1024 });
 		const store = createCausticRelightableStore(capacity);
 		try {

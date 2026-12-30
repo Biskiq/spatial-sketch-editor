@@ -1126,7 +1126,7 @@ export function* ws6ProductionPlanSteps(
 	}
 	if (
 		input.terminalTargets &&
-		!sameSources(
+		!sameWs6Sources(
 			input.terminalTargets.sourceIds,
 			planSources.map(({ sourceId }) => sourceId),
 		)
@@ -1136,33 +1136,12 @@ export function* ws6ProductionPlanSteps(
 			reason: 'terminal-target-sources-mismatch',
 			message: 'WS6 terminal targets must be of exactly the sources of the plan.',
 		});
-	const planKeyParts: unknown[] = [
-		'g4-ws6-production-plan/v1',
-		replicateCount,
-		planSources.map((source) => [
-			source.sourceId,
-			source.targetRoots,
-			source.exponent,
-			source.sparse,
-			source.unresolvedFlags,
-			source.planReasons,
-			...(source.aims ? [['g4-path-budget/v1', source.aims]] : []),
-		]),
-	];
-	if (partitionRefinement)
-		planKeyParts.push([
-			'g4-ws6-partition/v1',
-			partitionRefinement.baseCellSizeM,
-			...(partitionRefinement.coarserAreas ? [partitionRefinement.coarserAreas] : []),
-			partitionRefinement.splitRounds,
-			partitionRefinement.partitionGeneration,
-		]);
-	if (terminalTargets) planKeyParts.push([TARGETS_IN_KEY, terminalTargets.digest]);
-	if (input.oneLook) planKeyParts.push(['g4-ws6-one-look/v1']);
-	else if (input.twoLooks) planKeyParts.push(['g4-ws6-two-looks/v1']);
-	if (input.planReasons?.length) planKeyParts.push(['g4-ws6-plan-reasons/v1', planReasons]);
 	yield;
-	const planKey = encodeCanonicalTuple(planKeyParts);
+	const planKey = ws6PlanKey(
+		{ replicateCount, sources: planSources, partitionRefinement, terminalTargets, planReasons },
+		input.oneLook ? 'one' : input.twoLooks ? 'two' : 'all',
+		Boolean(input.planReasons?.length),
+	);
 	yield;
 	const plan = freezeContract({
 		contract: 'g4-ws6-production-plan/v1' as const,
@@ -1805,8 +1784,77 @@ export type Ws6PlanVerdict = { readonly ok: boolean; readonly issues: readonly s
 /** Names the seal of the terminal targets in a plan key. */
 const TARGETS_IN_KEY = 'g4-ws6-terminal-targets/v1';
 
+type PlanLooks = 'all' | 'one' | 'two';
+const LOOKS_IN_KEY = {
+	all: [],
+	one: [['g4-ws6-one-look/v1']],
+	two: [['g4-ws6-two-looks/v1']],
+} satisfies Record<PlanLooks, readonly unknown[]>;
+
+/** The key that names a plan: all that it says, and what was asked for by name when it was made. */
+export function ws6PlanKey(
+	{
+		replicateCount,
+		sources,
+		partitionRefinement: partition,
+		terminalTargets,
+		planReasons,
+	}: Pick<
+		Ws6ProductionPlan,
+		'replicateCount' | 'sources' | 'partitionRefinement' | 'terminalTargets' | 'planReasons'
+	>,
+	looks: PlanLooks = 'all',
+	withReasons = false,
+): string {
+	return encodeCanonicalTuple([
+		'g4-ws6-production-plan/v1',
+		replicateCount,
+		sources.map((source) => [
+			source.sourceId,
+			source.targetRoots,
+			source.exponent,
+			source.sparse,
+			source.unresolvedFlags,
+			source.planReasons,
+			...(source.aims ? [['g4-path-budget/v1', source.aims]] : []),
+		]),
+		...(partition
+			? [
+					[
+						'g4-ws6-partition/v1',
+						partition.baseCellSizeM,
+						...(partition.coarserAreas ? [partition.coarserAreas] : []),
+						partition.splitRounds,
+						partition.partitionGeneration,
+					],
+				]
+			: []),
+		...(terminalTargets ? [[TARGETS_IN_KEY, terminalTargets.digest]] : []),
+		...LOOKS_IN_KEY[looks],
+		...(withReasons ? [['g4-ws6-plan-reasons/v1', planReasons]] : []),
+	]);
+}
+
+/**
+ * Whether a plan has the key that names it, letter for letter. It does not keep how many looks were
+ * asked for, or whether its reasons were given with it, so the end of the key says which to compare.
+ */
+function hasOwnKey(plan: Ws6ProductionPlan): boolean {
+	const { planKey, milestones, planReasons } = plan;
+	const ends = (parts: readonly unknown[]) =>
+		parts.length > 0 && planKey.endsWith(`,${parts.map(encodeCanonicalElement).join(',')}]]`);
+	const reasons = [['g4-ws6-plan-reasons/v1', planReasons]];
+	const withReasons = ends(reasons);
+	const looks = (['one', 'two'] as const).find((own) =>
+		ends([...LOOKS_IN_KEY[own], ...(withReasons ? reasons : [])]),
+	);
+	if ((looks === 'one' && milestones.length > 1) || (looks === 'two' && milestones.length > 2))
+		return false;
+	return planKey === ws6PlanKey(plan, looks, withReasons);
+}
+
 /** Whether both name the same sources, each once, in whatever order. */
-const sameSources = (a: readonly string[], b: readonly string[]): boolean =>
+export const sameWs6Sources = (a: readonly string[], b: readonly string[]): boolean =>
 	a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
 
 /**
@@ -1865,23 +1913,24 @@ export function verifyWs6PlanForm(plan: Ws6ProductionPlan): Ws6PlanVerdict {
 			issues.push('invalid-partition-generation');
 	}
 	const targets = plan.terminalTargets;
+	/** Says more of a key that is not the plan's own; what the key holds never vouches for it. */
+	const named = (part: unknown) => plan.planKey.includes(encodeCanonicalElement(part));
 	if (targets === undefined) {
-		if (plan.planKey.includes(encodeCanonicalElement(TARGETS_IN_KEY)))
-			issues.push('missing-terminal-targets');
+		if (named(TARGETS_IN_KEY)) issues.push('missing-terminal-targets');
 	} else if (!validWs6SealedTerminalTargets(targets)) issues.push('invalid-terminal-targets');
 	else {
-		if (!plan.planKey.includes(encodeCanonicalElement([TARGETS_IN_KEY, targets.digest])))
-			issues.push('terminal-targets-of-another-plan');
-		const named = ws6SealedTargetSources(targets);
+		if (!named([TARGETS_IN_KEY, targets.digest])) issues.push('terminal-targets-of-another-plan');
+		const sourceIds = ws6SealedTargetSources(targets);
 		if (
-			!named ||
-			!sameSources(
-				named,
+			!sourceIds ||
+			!sameWs6Sources(
+				sourceIds,
 				plan.sources.map(({ sourceId }) => sourceId),
 			)
 		)
 			issues.push('terminal-target-sources-mismatch');
 	}
+	if (issues.length === 0 && !hasOwnKey(plan)) issues.push('plan-key-mismatch');
 	return { ok: issues.length === 0, issues };
 }
 

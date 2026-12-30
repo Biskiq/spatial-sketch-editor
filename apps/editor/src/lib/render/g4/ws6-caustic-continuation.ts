@@ -154,7 +154,11 @@ import {
 	screenGatheredSheets,
 	ws6TerminalMomentsSteps,
 	ws6TerminalVarianceSteps,
+	intactWs6SealedTerminalTargetsSteps,
 	openWs6TerminalTargetsSteps,
+	ownWs6SealedTerminalTargets,
+	validWs6SealedTerminalTargets,
+	ws6SealedTargetSources,
 	scaleWs6TerminalTargets,
 	type Ws6SealedTerminalTargets,
 	type Ws6TerminalTargets,
@@ -220,6 +224,7 @@ import {
 } from './launch-guide';
 import {
 	createWs6ProductionPlan,
+	sameWs6Sources,
 	ws6ProductionPlanSteps,
 	verifyWs6ProductionPlanSteps,
 	WS6_BASE_ROOTS,
@@ -844,9 +849,23 @@ function trustedWs6AllocationReport(
 		unresolvedFlags: [...supplied.unresolvedFlags],
 		budgetCapped: supplied.budgetCapped,
 		receiver: { ...supplied.receiver },
-		...(validWs6FieldPilot(supplied.fieldPilot) ? { fieldPilot: supplied.fieldPilot } : {}),
+		...(validWs6FieldPilot(
+			supplied.fieldPilot,
+			plan.sources.map(({ sourceId }) => sourceId),
+		)
+			? { fieldPilot: supplied.fieldPilot }
+			: {}),
 	};
 }
+
+/** The plan with targets of its own, where they have the form of any. */
+const withOwnTargets = (plan: Ws6ProductionPlan): Ws6ProductionPlan =>
+	plan.terminalTargets && validWs6SealedTerminalTargets(plan.terminalTargets)
+		? Object.freeze({
+				...plan,
+				terminalTargets: ownWs6SealedTerminalTargets(plan.terminalTargets),
+			})
+		: plan;
 
 async function runProductionSession(
 	input: ProductionSessionInput,
@@ -978,12 +997,64 @@ async function runProductionSession(
 		await yieldTask();
 		sliceClock.beginUnit();
 	};
-	/** Terminal targets travel sealed; `null` means the session was cancelled. */
+	/**
+	 * Copies of sealed targets that this session made and then held against their seals. Nothing else is
+	 * opened. Whoever handed the targets in may change its own bytes at any time, also while they are
+	 * looked over, so the copy comes first and never leaves before the last step has read it.
+	 */
+	const vouched = new WeakSet<Ws6SealedTerminalTargets>();
+	/**
+	 * Holds a plan with its targets against their seals, and gives the plan with targets of this
+	 * session's own; `null` means the session was cancelled.
+	 */
+	const verifyPlan = async (
+		given: Ws6ProductionPlan,
+	): Promise<
+		| { readonly ok: true; readonly plan: Ws6ProductionPlan }
+		| { readonly ok: false; readonly issues: readonly string[] }
+		| null
+	> => {
+		const own = withOwnTargets(given);
+		const found = await runCooperativeSteps(verifyWs6ProductionPlanSteps(own), sliceClock, halted);
+		if (!found) return null;
+		if (!found.value.ok) return { ok: false, issues: found.value.issues };
+		if (own.terminalTargets) vouched.add(own.terminalTargets);
+		return { ok: true, plan: own };
+	};
+	/**
+	 * Targets that were kept beside finished light, as this session's own; `broken` unless they are
+	 * those that were sealed, of these sources. `null` means the session was cancelled.
+	 */
+	const verifyKeptTargets = async (
+		kept: Ws6SealedTerminalTargets,
+		sources: readonly string[],
+	): Promise<Ws6SealedTerminalTargets | 'broken' | null> => {
+		if (!validWs6SealedTerminalTargets(kept)) return 'broken';
+		const sealed = ownWs6SealedTerminalTargets(kept);
+		const intact = await runCooperativeSteps(
+			intactWs6SealedTerminalTargetsSteps(sealed),
+			sliceClock,
+			halted,
+		);
+		if (!intact) return null;
+		const named = intact.value && ws6SealedTargetSources(sealed);
+		if (!named || !sameWs6Sources(named, sources)) return 'broken';
+		vouched.add(sealed);
+		return sealed;
+	};
+	/**
+	 * Terminal targets travel sealed; `null` means the session was cancelled. Opened targets may be
+	 * sealed again under another digest, so bytes that nobody held against theirs never get that far.
+	 */
 	const openTargets = async (
 		sealed: Ws6SealedTerminalTargets,
-	): Promise<Ws6TerminalTargets | null> =>
-		(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
-		null;
+	): Promise<Ws6TerminalTargets | null> => {
+		if (!vouched.has(sealed)) throw new Error('ws6-terminal-targets-unverified');
+		return (
+			(await runCooperativeSteps(openWs6TerminalTargetsSteps(sealed), sliceClock, halted))?.value ??
+			null
+		);
+	};
 	/** The same design for the receivers of this scene. */
 	const fitDesign = async (design: KeptDesign, base: ReceiverMesh) => {
 		sliceClock.beginUnit('ws6-fit-design');
@@ -1347,20 +1418,17 @@ async function runProductionSession(
 	});
 
 	let plan = null as Ws6ProductionPlan | null;
+	/** The targets beside the kept light that this session uses, where its plan brings none. */
+	let keptTargets = null as Ws6SealedTerminalTargets | null;
 	/** Takes a plan as the one of this session; what it says is wrong with it otherwise. */
 	const admitPlan = async (
 		cont: OpenCausticContinuationInput,
 	): Promise<CausticContinuationRefusal | null> => {
-		const verified = await runCooperativeSteps(
-			verifyWs6ProductionPlanSteps(cont.plan),
-			sliceClock,
-			halted,
-		);
-		if (!verified) return cancelled();
-		const planCheck = verified.value;
+		const planCheck = await verifyPlan(cont.plan);
+		if (!planCheck) return cancelled();
 		if (!planCheck.ok)
 			return refuse('withheld', 'ws6-continuation-invalid-plan', planCheck.issues.join(','));
-		const own = cont.plan;
+		const own = planCheck.plan;
 		plan = own;
 		if (
 			!cont.continuationId ||
@@ -1573,7 +1641,17 @@ async function runProductionSession(
 	const designs = kind === 'direct' ? null : (observers.designs ?? null);
 	/** Only finished light is worth keeping. */
 	const keptLanes = kind === 'continuation' ? observers.lanes : undefined;
-	const keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
+	let keptDesign = kind === 'allocate' && designs ? keptDesignFor(designs, scene, job) : null;
+	if (keptDesign) {
+		const intact = await verifyPlan(keptDesign.plan);
+		if (!intact) return { ok: false, outcome: cancelled() };
+		if (!intact.ok) {
+			// What it says is not what was designed: it goes, and the pilots are asked again.
+			designs!.drop(keptDesign.key);
+			keptDesign = null;
+			labels.add('ws6-design-broken');
+		} else keptDesign = { ...keptDesign, plan: intact.plan };
+	}
 	if (kind === 'continuation') {
 		const frozenPlan = plan!;
 		const admittedSet = new Set(sourceIds);
@@ -1799,13 +1877,34 @@ async function runProductionSession(
 		if (tracesFreshPlan) relightMissReason = 'fresh-design';
 		if (relightStore && relightContext && !tracesFreshPlan) {
 			await relightStore.dropLost();
-			const lookup = relightStore.acquire(relightContext);
+			const found = relightStore.acquire(relightContext);
+			let broken = false;
+			keptTargets = null;
+			if (found.hit) {
+				relightEntry = found.entry;
+				relightPinned = true;
+				const design = found.entry.ws6Design;
+				// A plan brings targets of its own; without one, those beside the light are what it is held to.
+				if (design?.terminalTargets && !plan?.terminalTargets) {
+					const own = await verifyKeptTargets(
+						design.terminalTargets,
+						design.sources.map(({ sourceId }) => sourceId),
+					);
+					if (!own) return failOpen(cancelled());
+					if (own === 'broken') broken = true;
+					else keptTargets = own;
+				}
+				if (broken) {
+					releaseRelightPin();
+					relightEntry = null;
+				}
+			}
+			const lookup = broken ? { hit: false as const, reason: 'retained-targets-broken' } : found;
 			if (lookup.hit) {
 				relightEntry = lookup.entry;
 				relightGains = { ...lookup.gains };
 				if (Object.values(relightGains).some((gain) => gain !== 1))
 					labels.add('relight-gains-changed');
-				relightPinned = true;
 				if (!plannedPartition && relightEntry.partitionRefinement)
 					plannedPartition = relightEntry.partitionRefinement;
 				sourceIds = [...relightEntry.orderedSourceIds];
@@ -1851,10 +1950,8 @@ async function runProductionSession(
 				dominantRoots,
 				relightGains!,
 			);
-			const retainedTargets = design?.terminalTargets
-				? await openTargets(design.terminalTargets)
-				: null;
-			if (design?.terminalTargets && !retainedTargets) return failOpen(cancelled());
+			const retainedTargets = keptTargets && (await openTargets(keptTargets));
+			if (keptTargets && !retainedTargets) return failOpen(cancelled());
 			// Missing diagnostics cannot show that the new gains still meet their
 			// targets. Without room for more roots a new design could not help.
 			const rootsOf = retainedTargets?.sourceIds.map(
@@ -3675,14 +3772,15 @@ async function runProductionSession(
 					flags: planFlags,
 				});
 				const prevPlanningSeal = designs?.planning() ?? null;
-				let allocatedPlan: Ws6ProductionPlan;
-				if (
-					prevPlanningSeal &&
-					prevPlanningSeal.sealedKey === sealedKey &&
-					prevPlanningSeal.sealedPlan
-				) {
-					allocatedPlan = prevPlanningSeal.sealedPlan;
-				} else {
+				let allocatedPlan =
+					prevPlanningSeal?.sealedKey === sealedKey ? prevPlanningSeal.sealedPlan : null;
+				if (allocatedPlan) {
+					const intact = await verifyPlan(allocatedPlan);
+					if (!intact) return failOpen(cancelled());
+					// The solve would refuse it, now and each time that it was found here again.
+					allocatedPlan = intact.ok ? intact.plan : null;
+				}
+				if (!allocatedPlan) {
 					const sealing = ws6ProductionPlanSteps({
 						sources: planSources,
 						replicateCount: WS6_REPLICATE_COUNT,
@@ -3801,7 +3899,12 @@ async function runProductionSession(
 								leaves: activeMesh.leafCount,
 								bytes: receiverAccountedBytes,
 							}),
-							...(validWs6FieldPilot(pilot) ? { fieldPilot: pilot } : {}),
+							...(validWs6FieldPilot(
+								pilot,
+								frozenPlan.sources.map(({ sourceId }) => sourceId),
+							)
+								? { fieldPilot: pilot }
+								: {}),
 						};
 						labels.add('ws6-allocation-frozen');
 						if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
@@ -3811,7 +3914,8 @@ async function runProductionSession(
 						if (!designs.find(designed))
 							designs.keep({
 								key: designed,
-								plan: frozenPlan,
+								// What is kept for others is not what the steps of this session read.
+								plan: withOwnTargets(frozenPlan),
 								allocation: trusted,
 								cellIds: leaves.map((cell) => cell.cellId).sort(compareCodeUnits),
 							});
@@ -4258,17 +4362,17 @@ async function runProductionSession(
 						values: Ws6ObjectiveSlotValues[] | null,
 						drawnPerReplicate: readonly number[] | null,
 					) => {
-						const roots = drawnPerReplicate?.reduce((sum, count) => sum + count, 0);
 						const counted =
-							technique === 'forward' && roots
-								? (scoredRoots?.read(sourceId, roots) ?? null)
+							technique === 'forward' && drawnPerReplicate
+								? (scoredRoots?.read(sourceId, drawnPerReplicate) ?? null)
 								: null;
 						own[technique] = {
 							variance: spread,
 							drawnPerReplicate,
 							scoringReplicates:
 								values?.map((slot) => slot.values.filter((value) => value !== 0).length) ?? null,
-							scoredRoots: counted,
+							scoredRoots:
+								counted?.map((own) => own.reduce((sum, count) => sum + count, 0)) ?? null,
 						};
 						if (values)
 							replicateTechniques.push({
@@ -4276,7 +4380,7 @@ async function runProductionSession(
 								technique,
 								roots: drawnPerReplicate,
 								slots: counted
-									? values.map((slot, at) => ({ ...slot, scoredRoots: counted[at]! }))
+									? values.map((slot, at) => ({ ...slot, scoredRootsPerReplicate: counted[at]! }))
 									: values,
 							});
 					};
@@ -4797,7 +4901,12 @@ async function runProductionSession(
 					};
 				}
 				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
-				if (block.prepared.ok) scoredRoots?.add(context.source.sourceId, block.prepared.value);
+				if (block.prepared.ok)
+					scoredRoots?.add(
+						context.source.sourceId,
+						Number(replicateId.slice(1)),
+						block.prepared.value,
+					);
 				if (kind === 'continuation') {
 					const tally = casterScreens.get(context.source.sourceId)!;
 					const replicate = Number(replicateId.slice(1));
@@ -4964,6 +5073,11 @@ async function runProductionSession(
 			const late = lateSolveOf(light, sharedCapacity, (bytes) => {
 				observers.onLightBrought?.(bytes);
 			});
+			// The solve read the planes where they are, and its own watch over the GPU began after theirs.
+			if (gatheredPlanes?.failed()) {
+				late.letGo();
+				return 'gathered-failed';
+			}
 			const evidence = new Map<string, ReturnType<GatheredLight['evidenceOf']>>();
 			for (const sourceId of gatheredLight?.sourceIds ?? [])
 				evidence.set(
@@ -5133,13 +5247,9 @@ async function runProductionSession(
 					if (allocationReport.budgetCapped) labels.add('ws6-allocation-capped');
 				}
 				const retainedEvidence = retained.ws6Design?.terminalEvidence;
-				const sealedRetainedTargets = retained.ws6Design?.terminalTargets;
-				if (!holdScratch && (plan?.terminalTargets || sealedRetainedTargets) && retainedEvidence) {
-					const openedTargets = plan?.terminalTargets
-						? await openTargets(plan.terminalTargets)
-						: sealedRetainedTargets
-							? await openTargets(sealedRetainedTargets)
-							: null;
+				const sealedTargets = plan?.terminalTargets ?? keptTargets;
+				if (!holdScratch && sealedTargets && retainedEvidence) {
+					const openedTargets = await openTargets(sealedTargets);
 					if (!openedTargets) return cancelled();
 					// A continuation relight plan already carries targets scaled by its
 					// gains; a direct relight reuses the retained sealed targets and

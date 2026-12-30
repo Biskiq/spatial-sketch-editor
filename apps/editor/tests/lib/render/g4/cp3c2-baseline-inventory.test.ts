@@ -228,7 +228,7 @@ describe('CP3C.2 six-family baseline inventory', () => {
 			],
 		};
 		const scored = new Ws6ScoredRoots(targets, ['a', 'b']);
-		scored.add('sun', {
+		const block = {
 			count: 4,
 			leaves: {
 				names: ['b', 'a'],
@@ -237,10 +237,18 @@ describe('CP3C.2 six-family baseline inventory', () => {
 				ends: Uint32Array.of(2, 2, 3, 3),
 				sums: Float64Array.of(1, 0, 0, 1, 0, 0, 0, 0, 5),
 			},
-		});
-		expect(scored.read('sun', 4)).toEqual([1, 1]);
-		expect(scored.read('sun', 8)).toBeNull();
+		};
+		scored.add('sun', 0, block);
+		expect(scored.read('sun', [4])).toEqual([[1], [1]]);
+		expect(scored.read('sun', [8])).toBeNull();
+		// Replicates stay apart, and each has to be counted whole: their sum hides what one lacks.
+		scored.add('sun', 1, block);
+		scored.add('sun', 1, block);
+		expect(scored.read('sun', [4, 8])).toEqual([[1, 2], [1, 2]]);
+		expect(scored.read('sun', [8, 4])).toBeNull();
+		expect(scored.read('sun', [6, 6])).toBeNull();
+		expect(scored.read('sun', [4])).toBeNull();
 		scored.forget('sun');
-		expect(scored.read('sun', 4)).toBeNull();
+		expect(scored.read('sun', [4, 8])).toBeNull();
 	});
 });

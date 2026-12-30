@@ -853,6 +853,7 @@ export function createGpuGatherTracer(options: {
 			cells,
 			sheetPaths,
 			at,
+			failed: held.failed,
 			letGo() {
 				const settled = offer?.settle(whole && !held.failed());
 				// What is kept of the planes is copied out of them first.
@@ -862,18 +863,16 @@ export function createGpuGatherTracer(options: {
 			async notes() {
 				whole = false;
 				const found = await notes();
+				// A fault may have come before the copy or during it: either way nobody knows what was copied.
 				whole = found !== null && !held.failed();
-				return found;
+				return whole ? found : null;
 			},
 			async read(source) {
 				const { from, count, quantum } = at[source]!;
-				if (count === 0) return new Float64Array(cells * GATHERED_PLANE.values);
-				const own = await mapped(device, rows, 8 * from, 8 * count);
-				return (
-					own &&
-					Float64Array.from({ length: cells * GATHERED_PLANE.values }, (_, i) =>
-						i < count ? ((own[2 * i + 1]! | 0) * 2 ** 32 + own[2 * i]!) / quantum : 0,
-					)
+				const own = count > 0 ? await mapped(device, rows, 8 * from, 8 * count) : NO_WORDS;
+				if (!own || held.failed()) return null;
+				return Float64Array.from({ length: cells * GATHERED_PLANE.values }, (_, i) =>
+					i < count ? ((own[2 * i + 1]! | 0) * 2 ** 32 + own[2 * i]!) / quantum : 0,
 				);
 			},
 			provenanceOf,
@@ -974,6 +973,8 @@ export function createGpuGatherTracer(options: {
 		},
 	} satisfies Pick<PhotonHelp, 'gather'> & Record<string, unknown>;
 }
+
+const NO_WORDS = new Uint32Array(0);
 
 type KeptPlanes = Pick<GatheredPlanes, 'cells' | 'sheetPaths' | 'at' | 'provenanceOf'> & {
 	readonly words: number;

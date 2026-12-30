@@ -78,10 +78,18 @@ describe('allocation of kept light under new gains', () => {
 	});
 
 	it('takes no pilots that do not add up', () => {
-		expect(validWs6FieldPilot(pilot(1, 1, [1, 0, 0, 1]))).toBe(true);
-		expect(validWs6FieldPilot(pilot(1, 1, [1, 0, 0]))).toBe(false);
-		expect(validWs6FieldPilot(pilot(Number.NaN, 1, [1, 0, 0, 1]))).toBe(false);
-		expect(validWs6FieldPilot(undefined)).toBe(false);
+		const valid = (own: unknown, sourceIds = ['sun', 'sky']) => validWs6FieldPilot(own, sourceIds);
+		const own = pilot(1, 1, [1, 0, 0, 1]);
+		expect(valid(own)).toBe(true);
+		expect(valid(pilot(1, 1, [1, 0, 0]))).toBe(false);
+		expect(valid(pilot(Number.NaN, 1, [1, 0, 0, 1]))).toBe(false);
+		expect(valid(undefined)).toBe(false);
+		// Pilots of one source twice, or of other sources than the plan has, say nothing of the plan.
+		const named = (...ids: string[]) => ({ ...own, sources: own.sources.map((source, i) => ({ ...source, sourceId: ids[i]! })) });
+		expect(valid(named('moon', 'moon'))).toBe(false);
+		expect(valid(named('sun', 'sun'))).toBe(false);
+		expect(valid(named('sun', 'moon'))).toBe(false);
+		expect(valid(own, ['sun', 'sky', 'moon'])).toBe(false);
 	});
 });
 
@@ -132,7 +140,7 @@ describe('statistics of kept light under new gains', () => {
 		const { fieldNoise: _, ...unmeasured } = evidence;
 		expect(evaluateWs6TerminalChecks(targets, unmeasured, {}).fieldNoiseUnresolved).toBe('unmeasured');
 		// Nor does a number that is none, a looser target or a verdict of its own pass for a measurement.
-		for (const broken of [{ relativeRms: Number.NaN }, { relativeRms: -0.01 }, { target: 0.5 }, { relativeRms: 0.06 }, { met: false }, { contrasts: 0 }]) {
+		for (const broken of [{ relativeRms: Number.NaN }, { relativeRms: -0.01 }, { target: 0.5 }, { relativeRms: 0.06 }, { met: false }, { contrasts: 0 }, { contrasts: 1 }, { contrasts: 6 }, { contrasts: 8 }]) {
 			const told = evaluateWs6TerminalChecks(targets, { ...evidence, fieldNoise: { ...fieldNoise, ...broken } }, {});
 			expect([told.fieldNoise, told.fieldNoiseUnresolved]).toEqual([undefined, 'unmeasured']);
 		}

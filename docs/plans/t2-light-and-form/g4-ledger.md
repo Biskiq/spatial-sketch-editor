@@ -10,7 +10,7 @@
 
 ### Current handoff
 
-The [recovery over `0be738746`](#c2-recovery-over-0be738746) is the latest change; read it first. The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
+The [corrections over `603d451ed`](#c2-checkpoint-1-second-corrections) are the latest change; read them first. The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
 
 ### C2 dispatch
 
@@ -34,6 +34,51 @@ node "$probes/c2-east.mjs"
 
 **Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
 
+<a id="c2-checkpoint-1-second-corrections"></a>
+### C2 checkpoint 1, corrections over `603d451ed`
+
+**Scope.** Correctness only, after the independent review of `603d451ed`, which held checkpoint 1 on three findings, and the re-review of the first corrections, which held it on three more. No estimator, coverage, allocation-policy or accuracy change. **Every scene still finishes `limited`.** This waits for independent re-review.
+
+| Finding | Correction | Evidence |
+| --- | --- | --- |
+| The floor of 32 scored roots was checked on the sum of the replicates | Roots are counted, kept and checked per replicate (`ws6-scored-roots.ts`, `ws6-cause-diagnostics.ts`). Each of the eight needs 32. A missing, short or impossible count leaves the miss `unproven`. | `cp3c2-cause-diagnostics`: `[1,1,1,1,1,1,1,249]`, 4 each, and one replicate at 31 are refused; 32 each passes |
+| Kept targets were opened unchecked and sealed again under a valid digest | A worker opens only targets that it has held against their digest in the same session. That covers a kept design, a plan served from kept light, and a direct relight. A broken design is dropped and the World designed again (`ws6-design-broken`). Broken light is a miss and is traced again (`retained-targets-broken`). | `cp3c2-kept-targets`: one goal changed in the kept bytes, all three routes |
+| The incremental planning cache handed out its sealed plan unchecked (found here) | It is verified before reuse, and sealed anew when broken. Admission already refused such a plan, so it never reached the light, but it would have been served and refused each time. | `cp3c2-kept-targets`, the design case |
+| A plan key was matched by substring | The whole key is computed again from the plan and compared exactly: `plan-key-mismatch` (`ws6-allocation.ts`). | `terminal-checks`: junk before, after and inside the key, and other roots under the same key |
+| A field pilot could name one source twice, or foreign ones | It must name exactly the sources of the plan, each once (`ws6-field-targets.ts`). | `cp3c2-gain-reuse` |
+| Planes were still used after the GPU reported a fault | The planes tell of the fault, and their notes and light read as nothing from then on. Light is taken only if no fault is known before, between and after the copies. A fault after part was added is terminal. A solve on the GPU's planes checks again once it ends (`gather-tracer.ts`, `gathered-light.ts`, `ws6-caustic-continuation.ts`). | `cp3c2-fallback-ownership`; GPU `gather-fallback`: an error injected before the notes, after them and after the first source, 3 of 3 refused |
+| A field-noise measurement could claim any number of contrasts | Eight replicates have seven, and nothing else is accepted (`ws6-terminal-checks.ts`). | `cp3c2-gain-reuse`: 0, 1, 6 and 8 are refused |
+
+The new tests for kept targets, exact keys, pilots, faulted planes and contrasts fail on `603d451ed`.
+
+**Findings of the re-review.**
+
+| Finding | Correction | Evidence |
+| --- | --- | --- |
+| Targets were checked once, but their bytes stayed the caller's. Changed after admission, they altered the published terminal report | A worker copies sealed targets first, checks the copy, and opens nothing else until the last step. That holds for an admitted plan, a kept design and the targets beside kept light. The design store gets another copy (`ws6-caustic-continuation.ts`, `ws6-terminal-checks.ts`). | `cp3c2-kept-targets`: the caller's bytes and those of the store are changed after admission, and again before the last step. The terminal report, accuracy, inventory and reconciliation are those of an untouched solve. Changes during admission are refused, or came after the copy |
+| Seven or two replicates, and lists with missing entries, passed as evidence | Values, roots and counts need one valid entry for each of eight replicates, asked for place by place (`ws6-attribution.ts`, `ws6-cause-diagnostics.ts`). The ownership analysis refuses such a capture whole: it used to read missing slots as zero. | `cp3c2-cause-diagnostics`: 7, 2 and 9 replicates, missing values, roots and counts, in production and in the replay |
+| The replay's runs were pooled without a check of each. Runs of 1,024 and 8,192 roots gave an SE of 9 against a target of 10, where weighting by roots gives 14.44 | `ws6-replay-pooling.ts` checks each run before it adds anything of it. Runs need known and equal roots per replicate; others are refused and not weighted. So are runs with a malformed count, a shared salt or design epoch, or other cells. `c2-mounted-causes.ts` uses it. | `cp3c2-cause-diagnostics`: that exact pair in both orders, unequal, uneven and unknown roots, and counts that only a sum would hide |
+| Light taken from planes that failed later stayed, when the next try had no notes or other planes | The light answers to every set of planes that it was taken from, before and after each wait. Once one of them fails, no try succeeds. Sound planes still complete it exactly once (`gathered-light.ts`). | `cp3c2-fallback-ownership`: four orders of retry, and faults told during another device's notes and light; GPU `gather-fallback` with two devices, with and without a fault |
+| The fault check after a solve on the GPU's planes had no test | None needed | `cp3c2-resident-solve-fault`: a fault told once the solve is back lets go of it and withholds with `gathered-light-lost`; without the fault, the same solve is used |
+
+With the copy, the record of where light came from and the check after the solve taken out, the regressions of all three fail. The third finding was shown through the retry API only. The session withholds at the first failed transfer, and no corrupted mounted publication was shown.
+
+**Checks of this working tree.** `tests/lib/render` 400 files, 3,319 tests; `test:arch` 293; `svelte-check` 0 errors; GPU `gather-fallback` 24 of 24, with 3 injected faults and 2 retries on a second device besides. The mounted suite was not run.
+
+**Limits of these corrections.** A fault that the GPU reports only after the check that follows its solve is left to the solver's own watch. The fault after a solve is tested with a stand-in for the GPU, not on a device. `c2-mounted-causes.ts` was loaded but not run on real captures, which the repository does not hold; older ones without counts still prove nothing.
+
+**Mounted evidence.** None qualifies `603d451ed` or this tree. The 331 of 347 [below](#c2-checkpoint-1-corrections) is historical: both manifests record inputs that changed while they ran.
+
+**Carried forward.**
+
+- No mounted miss has a proven cause: the replay captures hold no root counts, and a new one must count them per replicate.
+- Hall field noise is 5.99% at the fixed budget, against 5%.
+- The repair ceiling of 65,536 roots is the limit of a safe retrace and stays. Its cost is not measured.
+- The matte court has one failed presence gate and 13 that were not observed. The page crash there is unexplained.
+- The telemetry limit is still exceeded.
+- What makes up the time of a Stage Undo belongs to C3.
+- The full qualification runs on the corrected head at integrated acceptance.
+
 <a id="c2-checkpoint-1-corrections"></a>
 ### C2 checkpoint 1, corrections over `46c269cbc`
 
@@ -41,9 +86,9 @@ node "$probes/c2-east.mjs"
 
 | Finding | Correction | Evidence |
 | --- | --- | --- |
-| One supported stream carried a variance verdict for all | Every stream that contributes in production or in the replay must be scored in every replicate of the replay, with at least 32 counted roots in each. Otherwise the miss is `unproven` and the reason is named: `replay-support-invalid`, `-unobserved`, `-sparse` or `-uncounted` (`ws6-cause-diagnostics.ts`). A wider spread is no longer taken instead: it does not bound what was never seen. | `cp3c2-cause-diagnostics`: missing and invalid counts, 31 and 32 roots, signed cancellation, dark, sparse and unequal streams, the all-zero control |
+| One supported stream carried a variance verdict for all | Every stream that contributes in production or in the replay must be scored in every replicate of the replay, with at least 32 counted roots in each ([held only in sum until later](#c2-checkpoint-1-second-corrections)). Otherwise the miss is `unproven` and the reason is named: `replay-support-invalid`, `-unobserved`, `-sparse` or `-uncounted` (`ws6-cause-diagnostics.ts`). A wider spread is no longer taken instead: it does not bound what was never seen. | `cp3c2-cause-diagnostics`: missing and invalid counts, 31 and 32 roots, signed cancellation, dark, sparse and unequal streams, the all-zero control |
 | Field noise that was not measured left the solve unlimited | A missing or malformed measurement is `unmeasured` and publishes `field-noise-unresolved` (`ws6-terminal-checks.ts`, `ws6-delivery.ts`). | `terminal-checks`, `cp3c2-gain-reuse` |
-| Sealed targets could be altered, or belong to other sources | The worker recomputes the digest wherever a plan is admitted. Every check also requires that the plan key names that digest and that both have the same sources (`ws6-allocation.ts`). The page's thread checks only the form and the binding, because the digest costs about 0.65 ms per MB. | `terminal-checks`: a pilot variance of 11 changed to 9,999, and a foreign source set, are refused |
+| Sealed targets could be altered, or belong to other sources | The worker recomputes the digest wherever a plan is admitted ([kept targets were missed](#c2-checkpoint-1-second-corrections)). Every check also requires that the plan key names that digest and that both have the same sources (`ws6-allocation.ts`). The page's thread checks only the form and the binding, because the digest costs about 0.65 ms per MB. | `terminal-checks`: a pilot variance of 11 changed to 9,999, and a foreign source set, are refused |
 | A retained design carried pilots at the wrong gain | Pilots are scaled by the gains the design is fitted to. This holds after eviction, on the next reuse and for further gain edits (`ws6-caustic-continuation.ts`). | `kept-design`, `cp3c2-gain-reuse` |
 | A cancelled return to the CPU lost light, and its retry claimed success | A request is dropped only once its light is added, so a retry goes on where it stopped. Each source is taken from the planes once. A failure in the middle of adding is terminal. Regathering has its own timings, `gather-again-sum` and `-cnt` (`gathered-light.ts`). | `cp3c2-fallback-ownership`; GPU `gather-fallback`, below |
 | Stage Undo after a view switch solved again | Materials that draw one surface with different reflections now share one name, so a handover that renames the drawn one renames all of them (`drawable-id.ts`). | `scene-entity-representation`, and the journeys below |
@@ -75,11 +120,11 @@ Undo reports `relight-reused` in the two corrected runs with reuse, and in neith
 
 - Run `20261230T000345Z-ac419f`: 314 of 347 gates, both root gates included (32,768 per replicate; 1,835,008 roots, committed once). It ran on the contents of `46c269cbc` before they were committed, one file differing in whitespace, and ended when the page crashed in the matte court, which left the 17 artwork gates unobserved.
 - Run `20261230T003336Z-376b50`, from clean `46c269cbc`: artwork 17 of 17, matte court failing as before. The crash did not recur and its cause is unknown. These corrections began while it ran, with file watching off, so that every module came from `46c269cbc` is not proven.
-- The two together observe 331 of 347. Open: 14 matte-court gates, the telemetry limit, and `clean-source`. They are two runs and not one pass.
+- The two together observe 331 of 347. Both manifests record inputs that changed during the run. Open: 14 matte-court gates, the telemetry limit, and `clean-source`. They are two runs and not one pass.
 
 **Identities.** Runs by manifest SHA-256: `ac419f` `3b9e6f2266db`, `376b50` `edcd83ad3cd8`. Captures by SHA-256, not kept in the repository: gallery `2af369f9deaa`, replays `56fd2f6d335a`, `8a3b34ae14a4`, `9173da516bf2`, `5430149a8677`; Hall `6c545b1322e8`, replays `320cc441fdc4`, `b0b10d2948f7`, `475bb6212e5b`, `e2663fa75ed1`.
 
-**Still open here.** Hall field noise is 5.99% at the fixed budget. Undo of a reused World verifies its targets' form and binding, not their digest. The matte court and the telemetry limit are older than this pass.
+**Still open here.** Hall field noise is 5.99% at the fixed budget. The matte court and the telemetry limit are older than this pass.
 
 <a id="c2-recovery-over-0be738746"></a>
 ### C2 recovery over `0be738746`

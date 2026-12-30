@@ -411,6 +411,15 @@ describe('WS6 terminal checks', () => {
 		expect(issues(resealed)).toEqual(['terminal-targets-of-another-plan']);
 		expect(issues(undefined)).toEqual(['missing-terminal-targets']);
 
+		// A key that only contains the right name is another key.
+		const keyed = (planKey: string) => verifyWs6ProductionPlan({ ...plan, planKey }).issues;
+		for (const planKey of [`junk${plan.planKey}`, `${plan.planKey}junk`, plan.planKey.replace('[', '[["str","junk"],')])
+			expect(keyed(planKey)).toEqual(['plan-key-mismatch']);
+		// The key names the roots too.
+		expect(
+			verifyWs6ProductionPlan({ ...plan, sources: plan.sources.map((source) => ({ ...source, exponent: 1 })) }).issues,
+		).toEqual(['plan-key-mismatch']);
+
 		const others = { ...pilots, sourceIds: ['a', 'c'] };
 		expect(planOf(['a', 'b'], others)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });
 		expect(planOf(['a'], pilots)).toMatchObject({ ok: false, reason: 'terminal-target-sources-mismatch' });

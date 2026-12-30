@@ -192,11 +192,13 @@ export type GatheredPlanes = {
 		readonly count: number;
 		readonly quantum: number;
 	}[];
-	/** `null` when some light is not in them. */
+	/** Whether the GPU has reported a fault since they were begun: any of them may be unwritten then. */
+	failed(): boolean;
+	/** `null` when some light is not in them, or they failed. */
 	notes(): Promise<
 		readonly { readonly direct: GatheredNotes; readonly reflected: GatheredNotes }[] | null
 	>;
-	/** Brings the values of a source here, for when the CPU has to go on with them. */
+	/** Brings the values of a source here, for when the CPU has to go on with them; `null` as above. */
 	read(source: number): Promise<Float64Array | null>;
 	/** Optional immutable per-cell provenance lookup for canonical reuse verification. */
 	readonly provenanceOf?: (source: number) =>

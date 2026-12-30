@@ -260,6 +260,21 @@ try {
 				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, ${samples} samples, ${edit}, ${kind}  ${JSON.stringify({ ...sum, sources })}`);
 			}
 		}
+		if (parts.includes('gather-fallback') && !process.env.KINDS)
+			for (const { when, ...sum } of await page.evaluate(() => window.gatherFaulted(16))) {
+				const pass = !sum.brought && sum.away && sum.failed && !sum.notes && sum.reads === 0;
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, a fault ${when}  ${JSON.stringify(sum)}`);
+			}
+		if (parts.includes('gather-fallback') && !process.env.KINDS)
+			for (const { fault, ...sum } of await page.evaluate(() => window.gatherReplaced(16))) {
+				// Sound light of two devices is added up once; after a fault of the first nothing makes it whole.
+				const [partial, silent, ...later] = sum.tries;
+				const pass =
+					sum.sources > 1 && sum.reads === 1 && sum.whole && !partial && !silent && sum.away === fault && sum.same === !fault && later.every((brought) => brought === !fault);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, other planes after ${fault ? 'a fault' : 'a missed copy'}  ${JSON.stringify(sum)}`);
+			}
 		for (const name of worldsOf('gather-repair')) {
 			const edits = await page.evaluate(([world, cells]) => window.gatherRepaired(world, cells), [name, Number(process.env.CELLS ?? 6000)]);
 			for (const { edit, ...sum } of edits) {

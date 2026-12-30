@@ -13,7 +13,7 @@ import {
 	WS6_FIELD_NOISE_TARGET,
 	ws6FieldTargets,
 } from '$lib/render/g4/ws6-field-targets';
-import { createWs6ProductionPlan, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
+import { createWs6ProductionPlan, ws6PlanKey, type Ws6ProductionPlan } from '$lib/render/g4/ws6-allocation';
 import { createPilotEpochRegistry } from '$lib/render/g4/receiver-epochs';
 import { ws6PublishedReplyFlags } from '$lib/render/g4/ws6-delivery';
 import {
@@ -534,9 +534,8 @@ describe('WS6 adaptive transport mesh selection', () => {
 		expect(refinement).toBeDefined();
 		if (!refinement) return;
 		expect(refinement.splitRounds.length).toBeGreaterThan(0);
-		const plan = {
+		const unnamed = {
 			contract: 'g4-ws6-production-plan/v1',
-			planKey: 'adaptive-replay-plan',
 			replicateCount: 2,
 			sources: [
 				{
@@ -585,6 +584,7 @@ describe('WS6 adaptive transport mesh selection', () => {
 			deterministicZeroSources: [],
 			partitionRefinement: refinement,
 		} as unknown as Ws6ProductionPlan;
+		const plan = { ...unnamed, planKey: ws6PlanKey(unnamed) };
 		const opened = await openCausticContinuation({
 			scene: fixture.world.scene,
 			d1: fixture.host,

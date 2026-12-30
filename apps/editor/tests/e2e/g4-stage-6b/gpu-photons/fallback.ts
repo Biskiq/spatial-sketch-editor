@@ -194,3 +194,95 @@ export async function gatherFallback(samples: number, only?: string) {
 	}
 	return results;
 }
+
+/** Has a device report an error that nobody caught. */
+const report = (device: unknown) =>
+	(device as EventTarget).dispatchEvent(
+		new (globalThis as unknown as { GPUUncapturedErrorEvent: new (type: string, init: { error: unknown }) => Event }).GPUUncapturedErrorEvent('uncapturederror', {
+			error: new (globalThis as unknown as { GPUValidationError: new (message: string) => unknown }).GPUValidationError('injected'),
+		}),
+	);
+
+/** An error that the GPU reports of nobody's work in particular, at three moments while its planes are read. */
+export async function gatherFaulted(samples: number) {
+	const input = await world(0);
+	const results = [];
+	for (const when of ['before the notes', 'after the notes', 'after the first source'] as const) {
+		// A device of its own: what it reports stays with it.
+		const device = (await openDevice())!;
+		const tracer = createGpuGatherTracer({ device: async () => device });
+		const mine = await solve(input, tracer, samples, 'whole');
+		await device.queue.onSubmittedWorkDone();
+		const planes = mine.held!.kept!()!;
+		const fail = () => report(device);
+		if (when === 'before the notes') fail();
+		const brought = await mine.light.bringHere({
+			...planes,
+			async notes() {
+				const notes = await planes.notes();
+				if (when === 'after the notes') fail();
+				return notes;
+			},
+			async read(source) {
+				const plane = await planes.read(source);
+				if (when === 'after the first source') fail();
+				return plane;
+			},
+		});
+		results.push({
+			when,
+			brought,
+			away: mine.light.away,
+			failed: planes.failed(),
+			notes: (await planes.notes()) !== null,
+			reads: (await Promise.all(input.sources.map((_, source) => planes.read(source)))).filter((plane) => plane !== null).length,
+		});
+		mine.held!.end();
+		planes.letGo();
+		tracer.release();
+	}
+	return results;
+}
+
+/**
+ * The first source of one device is taken and the others do not come. Then its fault is told, or none,
+ * and the light of a second, sound device is offered instead.
+ */
+export async function gatherReplaced(samples: number) {
+	const input = await world(0);
+	const results = [];
+	for (const fault of [false, true]) {
+		const runs = [];
+		for (let i = 0; i < 2; i++) {
+			const device = (await openDevice())!;
+			const tracer = createGpuGatherTracer({ device: async () => device });
+			const own = await solve(input, tracer, samples, 'whole');
+			await device.queue.onSubmittedWorkDone();
+			runs.push({ ...own, device, tracer, planes: own.held!.kept!()! });
+		}
+		const [first, second] = runs as [(typeof runs)[number], (typeof runs)[number]];
+		let reads = 0;
+		const tries = [
+			await first.light.bringHere({
+				...first.planes,
+				read: async (source) => (source === 0 ? (reads++, first.planes.read(source)) : null),
+			}),
+		];
+		if (fault) report(first.device);
+		tries.push(await first.light.bringHere({ ...second.planes, notes: async () => null }));
+		tries.push(await first.light.bringHere(second.planes));
+		tries.push(await first.light.bringHere(second.planes));
+		const whole = await second.light.bringHere(second.planes);
+		const same = input.sources.every(({ sourceId }) => {
+			const [a, b] = [first.light.read(sourceId), second.light.read(sourceId)];
+			return a !== null && b !== null && a.batches.sums.every((value, i) => value === b.batches.sums[i]);
+		});
+		results.push({ fault, sources: input.sources.length, reads, tries, whole, same, away: first.light.away });
+		for (const { held, planes, tracer } of runs) {
+			held!.end();
+			planes.letGo();
+			tracer.release();
+		}
+	}
+	return results;
+}

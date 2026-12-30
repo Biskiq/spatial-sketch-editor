@@ -421,12 +421,25 @@ export function* createGatheredLightSteps(input: {
 
 	/** Sources whose planes were added here already. */
 	const fromPlanes = new Set<number>();
-	/** Adding threw half way: nobody can tell what is here, and trying again would count it twice. */
+	/** The planes that they were taken from. Until all light is here, and after, these answer for it. */
+	const takenFrom = new Set<GatheredPlanes>();
+	/**
+	 * Adding threw half way, or some was added from planes that failed: nobody can tell what is here,
+	 * and trying again would count it twice.
+	 */
 	let torn = false;
 	const whole = (change: () => void) => {
 		torn = true;
 		change();
 		torn = false;
+	};
+	/**
+	 * Whether what is here can no longer be trusted. A GPU may report a fault long after its light was
+	 * taken, and neither other planes nor a retry make that light good.
+	 */
+	const spoiled = (): boolean => {
+		for (const planes of takenFrom) if (planes.failed()) torn = true;
+		return torn;
 	};
 
 	/**
@@ -459,22 +472,28 @@ export function* createGatheredLightSteps(input: {
 		return true;
 	}
 
-	/** Adds what the planes hold of every source, each once however often this is tried. */
+	/**
+	 * Adds what the planes hold of every source, each once however often this is tried. Planes that
+	 * failed after some of them was added may have been wrong already then, so nothing of that counts.
+	 */
 	async function takePlanes(
 		planes: GatheredPlanes | null,
 		stopped: () => boolean,
 	): Promise<boolean> {
 		const notes = await planes?.notes();
-		if (!planes || !notes) return false;
+		if (spoiled() || !planes || !notes) return false;
 		for (const entry of entries) {
 			if (fromPlanes.has(entry.index)) continue;
 			const plane = await planes.read(entry.index);
-			if (!plane || released || stopped()) return false;
+			if (spoiled() || !plane || planes.failed() || released || stopped()) return false;
+			takenFrom.add(planes);
 			whole(() => {
 				addPlane(entry, plane, planes, notes);
 				fromPlanes.add(entry.index);
 			});
 		}
+		// The report of a fault may come after the last copy.
+		if (spoiled() || planes.failed()) return false;
 		here += there.length;
 		there.length = 0;
 		return true;
@@ -694,7 +713,7 @@ export function* createGatheredLightSteps(input: {
 			const before = bringing;
 			const own = (async () => {
 				await before.catch(() => {});
-				if (torn || released) return false;
+				if (spoiled() || released) return false;
 				if (there.length === 0) return true;
 				// Only planes that nothing was computed beside can be taken as they are.
 				if (here === 0) return takePlanes(planes, stopped);

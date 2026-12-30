@@ -10,7 +10,12 @@
 import { WS6_BROAD_RADIUS_SCALE, ws6RetainedNoise } from './receiver-bandwidth';
 import type { CausticAllocationReport } from './caustic-producer';
 import { compareCodeUnits } from './contract';
-import { WS6_BASE_ROOTS, WS6_TARGET_CAP_ROOTS, type Ws6ProductionPlan } from './ws6-allocation';
+import {
+	sameWs6Sources,
+	WS6_BASE_ROOTS,
+	WS6_TARGET_CAP_ROOTS,
+	type Ws6ProductionPlan,
+} from './ws6-allocation';
 import { WS6_FIELD_NOISE_TARGET } from './ws6-terminal-checks';
 
 export { WS6_FIELD_NOISE_TARGET };
@@ -230,7 +235,11 @@ export function ws6PlanAllocation(
 	};
 }
 
-export function validWs6FieldPilot(value: unknown): value is Ws6FieldPilot {
+/** Whether these are pilots of exactly these sources, each once. */
+export function validWs6FieldPilot(
+	value: unknown,
+	sourceIds: readonly string[],
+): value is Ws6FieldPilot {
 	const pilot = value as Partial<Ws6FieldPilot> | null | undefined;
 	if (!pilot || !Array.isArray(pilot.sources) || !Array.isArray(pilot.products)) return false;
 	const { sources, products } = pilot;
@@ -245,6 +254,10 @@ export function validWs6FieldPilot(value: unknown): value is Ws6FieldPilot {
 				source.meanWork > 0 &&
 				Number.isFinite(source.rootNoise) &&
 				source.rootNoise >= 0,
+		) &&
+		sameWs6Sources(
+			sources.map(({ sourceId }) => sourceId),
+			sourceIds,
 		)
 	);
 }

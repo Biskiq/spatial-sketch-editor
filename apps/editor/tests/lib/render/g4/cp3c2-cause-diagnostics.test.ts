@@ -10,7 +10,12 @@ import type {
 	Ws6TerminalObjective,
 	Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
-import type { Ws6TerminalReplicates } from '$lib/render/g4/ws6-attribution';
+import {
+	analyzeWs6Attribution,
+	ws6CaptureDefect,
+	type Ws6TerminalReplicates,
+} from '$lib/render/g4/ws6-attribution';
+import { createWs6ReplayPool } from '$lib/render/g4/ws6-replay-pooling';
 
 const REPLICATES = 8;
 
@@ -44,8 +49,8 @@ const targetsOf = (...objectives: Ws6TerminalObjective[]): Ws6TerminalTargets =>
 	requiredCasters: [[]],
 });
 
-/** Roots enough to speak for a slot, unless it is dark. */
-const scoredBy = (values: readonly number[]) => (values.some((value) => value !== 0) ? 512 : 0);
+/** In each replicate, roots enough to speak for a slot, unless it is dark there. */
+const scoredBy = (values: readonly number[]) => values.map((value) => (value !== 0 ? 64 : 0));
 
 const capture = (
 	targets: Ws6TerminalTargets,
@@ -65,7 +70,7 @@ const capture = (
 				technique: 'forward',
 				roots: new Array<number>(REPLICATES).fill(count),
 				slots: targets.objectives.flatMap(({ objectiveId }, i) =>
-					values[i]!.map((own, slot) => ({ objectiveId, slot, values: own, scoredRoots: scoredBy(own) })),
+					values[i]!.map((own, slot) => ({ objectiveId, slot, values: own, scoredRootsPerReplicate: scoredBy(own) })),
 				),
 			},
 		],
@@ -205,7 +210,7 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 						objectiveId: targets.objectives[i]!.objectiveId,
 						slot: 0,
 						values: spread(mean, se),
-						scoredRoots: scoredBy([mean, se]),
+						scoredRootsPerReplicate: scoredBy(spread(mean, se)),
 					})),
 				};
 			}),
@@ -267,10 +272,10 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 		expect(diagnoseWs6Misses(production, { replay: scored }).get('rare')).toHaveProperty('variance');
 	});
 
-	/** The same solve with another count of the roots that lit each slot of one technique. */
+	/** The same solve with other counts, one or one per replicate, of the roots that lit one technique. */
 	const counted = (
 		own: Ws6TerminalReplicates,
-		scoredRoots: number | undefined,
+		scored: number | readonly number[] | undefined,
 		technique = 'forward',
 	): Ws6TerminalReplicates => ({
 		...own,
@@ -279,18 +284,24 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 				? stream
 				: {
 						...stream,
-						slots: stream.slots.map(({ scoredRoots: _, ...slot }) =>
-							scoredRoots === undefined ? slot : { ...slot, scoredRoots },
+						slots: stream.slots.map(({ scoredRootsPerReplicate: _, ...slot }) =>
+							scored === undefined
+								? slot
+								: {
+										...slot,
+										scoredRootsPerReplicate:
+											typeof scored === 'number' ? slot.values.map(() => scored) : scored,
+									},
 						),
 					},
 		),
 	});
 
-	it('needs 32 counted roots, and takes neither a missing nor an impossible count for them', () => {
+	it('needs 32 counted roots in every replicate, and takes no missing or impossible count', () => {
 		const targets = targetsOf(flux('miss'));
 		const production = capture(targets, [[spread(50, 12)]]);
 		const replay = capture(targets, [[spread(50, 2)]], REPLAY);
-		const verdict = (count: number | undefined) => {
+		const verdict = (count: number | readonly number[] | undefined) => {
 			const own = counted(replay, count);
 			return [
 				ws6ReplayAdmission(production, own).get('miss'),
@@ -299,11 +310,17 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 		};
 		expect(verdict(31)).toEqual(['replay-support-sparse', 0]);
 		expect(verdict(32)).toEqual([null, 1]);
+		// Together they are 32, or 256; not one replicate, or only one, has what it needs.
+		expect(verdict(4)).toEqual(['replay-support-sparse', 0]);
+		expect(verdict([1, 1, 1, 1, 1, 1, 1, 249])).toEqual(['replay-support-sparse', 0]);
+		expect(verdict([31, 33, 33, 33, 33, 33, 33, 33])).toEqual(['replay-support-sparse', 0]);
+		for (const short of [[], [256], new Array<number>(REPLICATES - 1).fill(64)])
+			expect(verdict(short)).toEqual(['replay-support-invalid', 0]);
 		// Eight lit replicates prove eight roots.
 		expect(verdict(undefined)).toEqual(['replay-support-uncounted', 0]);
-		for (const invalid of [Number.NaN, -1, 32.5, Infinity, REPLICATES * 4096 + 1])
+		for (const invalid of [Number.NaN, -1, 32.5, Infinity, 4097])
 			expect(verdict(invalid)).toEqual(['replay-support-invalid', 0]);
-		expect(verdict(REPLICATES * 4096)).toEqual([null, 1]);
+		expect(verdict(4096)).toEqual([null, 1]);
 	});
 
 	/** Forward spreads too widely; gathered light adds a little, or much. */
@@ -392,5 +409,187 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 		expect(diagnoseWs6Misses(production, { references }).get('miss')).toHaveProperty('bias');
 		for (const count of [31, undefined])
 			expect(diagnoseWs6Misses(counted(production, count), { references }).size).toBe(0);
+	});
+});
+
+describe('CP3C.2 evidence of all eight replicates', () => {
+	const targets = targetsOf(flux('miss'));
+	const production = capture(targets, [[spread(50, 12)]]);
+	type Parts = {
+		readonly values: readonly number[];
+		readonly roots: readonly number[] | null;
+		readonly counts: readonly number[] | undefined;
+	};
+	/** One stream of one goal, with something wrong in it. */
+	const broken = (own: Ws6TerminalReplicates, over: Partial<Parts>): Ws6TerminalReplicates => ({
+		...own,
+		techniques: own.techniques.map((stream) => ({
+			...stream,
+			...('roots' in over ? { roots: over.roots! } : {}),
+			slots: stream.slots.map((slot) => ({
+				...slot,
+				...(over.values ? { values: over.values } : {}),
+				...('counts' in over ? { scoredRootsPerReplicate: over.counts } : {}),
+			})),
+		})),
+	});
+	/** The same list with no entry at one place: its length is right, and `every` never sees it. */
+	const holed = (values: readonly number[]): readonly number[] => {
+		const out = [...values];
+		delete out[3];
+		return out;
+	};
+	const flat = (count: number, length = REPLICATES) => new Array<number>(length).fill(count);
+	const settled = spread(50, 2);
+	const replay = capture(targets, [[settled]], REPLAY);
+	/** Every way in which a capture of eight replicates can fall short, and what is said of it. */
+	const DEFECTS: readonly (readonly [string, Partial<Parts>, string])[] = [
+		['seven replicates', { values: settled.slice(0, 7), roots: flat(4096, 7), counts: flat(64, 7) }, 'roots-invalid'],
+		['two replicates', { values: settled.slice(0, 2), roots: flat(4096, 2), counts: flat(64, 2) }, 'roots-invalid'],
+		['nine replicates', { values: [...settled, 50], roots: flat(4096, 9), counts: flat(64, 9) }, 'roots-invalid'],
+		['seven values', { values: settled.slice(0, 7) }, 'replicates-incomplete'],
+		['seven values without roots', { values: settled.slice(0, 7), roots: null, counts: undefined }, 'replicates-incomplete'],
+		['a missing value', { values: holed(settled) }, 'replicates-incomplete'],
+		['a missing root count', { roots: holed(flat(4096)) }, 'roots-invalid'],
+		['a replicate without roots', { roots: [0, ...flat(4096, 7)] }, 'roots-invalid'],
+		['a missing scored count', { counts: holed(flat(64)) }, 'counts-invalid'],
+		['nothing but missing scored counts', { counts: new Array<number>(REPLICATES) }, 'counts-invalid'],
+		['seven scored counts', { counts: flat(64, 7) }, 'counts-invalid'],
+	];
+
+	it.each(DEFECTS)('takes no evidence from %s, of either solve', (_, over, defect) => {
+		expect(diagnoseWs6Misses(production, { replay }).get('miss')).toHaveProperty('variance');
+		const short = broken(replay, over);
+		expect(ws6CaptureDefect(short)).toBe(defect);
+		expect(() => analyzeWs6Attribution(short)).toThrow(`ws6-attribution-invalid-capture:${defect}`);
+		expect(ws6ReplayAdmission(production, short).get('miss')).toMatch(
+			defect === 'counts-invalid' ? 'replay-support-invalid' : 'replay-slots-incomplete',
+		);
+		expect(diagnoseWs6Misses(production, { replay: short }).size).toBe(0);
+		const wide = spread(50, 12);
+		const values = over.values && (over.values.length === REPLICATES ? holed(wide) : wide.slice(0, over.values.length));
+		const first = broken(production, { ...over, ...(values ? { values } : {}) });
+		expect(ws6ReplayAdmission(first, replay).get('miss')).toMatch(
+			defect === 'counts-invalid' ? 'production-support-invalid' : 'replay-slots-incomplete',
+		);
+		const references = new Map([['miss', { physicalKey: 'room', slot: 0, mean: 500, standardError: 1 }]]);
+		expect(diagnoseWs6Misses(first, { replay, references }).size).toBe(0);
+		// Nor is it hidden behind a sound run of the same pool.
+		const pool = createWs6ReplayPool();
+		expect(pool.add('a', replay)).toBeNull();
+		expect(pool.add('b', { ...short, designEpoch: 'other' })).toBe(`run-${defect}`);
+		expect(pool.read()!.techniques).toEqual(replay.techniques);
+		expect(createWs6ReplayPool().add('b', short)).toBe(`run-${defect}`);
+	});
+
+	it('takes no evidence from seven or two replicates that both solves agree on', () => {
+		for (const n of [7, 2]) {
+			const cut = (own: Ws6TerminalReplicates, count: number) =>
+				broken(own, { values: own.techniques[0]!.slots[0]!.values.slice(0, n), roots: flat(count, n), counts: flat(64, n) });
+			const [first, second] = [cut(production, 1024), cut(replay, 4096)];
+			expect(ws6ReplayAdmission(first, second).get('miss')).toBe('replay-slots-incomplete');
+			expect(diagnoseWs6Misses(first, { replay: second }).size).toBe(0);
+		}
+	});
+
+	it('analyses no capture that lacks a slot, or gives one twice', () => {
+		const two = targetsOf(flux('miss'), flux('other'));
+		const own = capture(two, [[settled], [settled]]);
+		expect(ws6CaptureDefect(own)).toBeNull();
+		const slotsAs = (change: (slots: Ws6TerminalReplicates['techniques'][number]['slots']) => typeof slots) => ({
+			...own,
+			techniques: own.techniques.map((stream) => ({ ...stream, slots: change(stream.slots) })),
+		});
+		expect(ws6CaptureDefect(slotsAs((slots) => slots.slice(0, 1)))).toBe('slots-incomplete');
+		expect(ws6CaptureDefect(slotsAs((slots) => [slots[0]!, slots[0]!]))).toBe('slots-invalid');
+		expect(ws6CaptureDefect({ ...own, techniques: [] })).toBe('misses-sources');
+	});
+
+	const runOf = (name: string, values: readonly number[], count = 2048) =>
+		capture(targets, [[values]], { designEpoch: name, count });
+
+	it('pools runs of equal roots into the mean, the roots and the counts of all of them', () => {
+		const pool = createWs6ReplayPool();
+		expect(pool.read()).toBeNull();
+		const [a, b] = [spread(52, 3), spread(48, 1)];
+		expect(pool.add('a', runOf('run-a', a))).toBeNull();
+		expect(pool.add('b', runOf('run-b', b))).toBeNull();
+		expect(pool.runs).toBe(2);
+		const pooled = pool.read()!;
+		expect(pooled.designEpoch).toBe('run-a+run-b');
+		const [stream] = pooled.techniques;
+		expect(stream!.roots).toEqual(flat(4096));
+		expect(stream!.slots[0]!.values).toEqual(a.map((value, r) => (value + b[r]!) / 2));
+		expect(stream!.slots[0]!.scoredRootsPerReplicate).toEqual(flat(128));
+		expect(ws6ReplayRefusal(production, pooled)).toBeNull();
+		expect(diagnoseWs6Misses(production, { replay: pooled }).get('miss')).toHaveProperty('variance');
+		// Reading is not adding, and one run that nobody counted leaves the pool uncounted.
+		expect(pool.read()).toEqual(pooled);
+		expect(pool.add('c', broken(runOf('run-c', b), { counts: undefined }))).toBeNull();
+		const uncounted = pool.read()!;
+		expect(uncounted.techniques[0]!.slots[0]).not.toHaveProperty('scoredRootsPerReplicate');
+		expect(ws6ReplayAdmission(production, uncounted).get('miss')).toBe('replay-support-uncounted');
+	});
+
+	it('refuses runs whose roots are not equal: their average is not the mean of all roots', () => {
+		const pool = createWs6ReplayPool();
+		expect(pool.add('a', runOf('run-a', settled))).toBeNull();
+		const before = pool.read();
+		for (const count of [1024, 4096])
+			expect(pool.add('b', runOf('run-b', settled, count))).toBe('run-budget-differs');
+		expect(pool.add('b', broken(runOf('run-b', settled), { roots: [1024, 3072, ...flat(2048, 6)] }))).toBe('run-budget-uneven');
+		expect(pool.add('b', broken(runOf('run-b', settled), { roots: null }))).toBe('run-budget-unknown');
+		expect(pool.runs).toBe(1);
+		expect(pool.read()).toEqual(before);
+		// The third run is held against one of the others, not against their sum.
+		expect(pool.add('b', runOf('run-b', settled))).toBeNull();
+		expect(pool.add('c', runOf('run-c', settled, 4096))).toBe('run-budget-differs');
+		expect(pool.add('c', runOf('run-c', settled))).toBeNull();
+	});
+
+	it('names no variance from 1,024 and 8,192 roots, whose plain average alone meets the target', () => {
+		const [few, many] = [spread(50, 2), spread(50, 16)];
+		const seOf = (values: readonly number[]) => {
+			const mean = values.reduce((sum, value) => sum + value, 0) / REPLICATES;
+			return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (REPLICATES * (REPLICATES - 1)));
+		};
+		const average = few.map((value, r) => (value + many[r]!) / 2);
+		const byRoots = few.map((value, r) => (1024 * value + 8192 * many[r]!) / 9216);
+		// The target is 10.
+		expect(seOf(average)).toBeCloseTo(9, 10);
+		expect(seOf(byRoots)).toBeCloseTo(130 / 9, 10);
+		const verdict = (values: readonly number[]) =>
+			diagnoseWs6Misses(production, { replay: capture(targets, [[values]], { designEpoch: 'pool', count: 9216 }) }).get('miss');
+		expect(verdict(average)).toHaveProperty('variance');
+		expect(verdict(byRoots)).toBeUndefined();
+		const runs = [runOf('few', few, 1024), runOf('many', many, 8192)];
+		for (const [first, second] of [runs, [...runs].reverse()]) {
+			const pool = createWs6ReplayPool();
+			expect(pool.add('first', first!)).toBeNull();
+			expect(pool.add('second', second!)).toBe('run-budget-differs');
+			expect(diagnoseWs6Misses(production, { replay: pool.read()! }).size).toBe(0);
+		}
+	});
+
+	it('looks at the counts of every run, which a sum would hide', () => {
+		const pool = createWs6ReplayPool();
+		expect(pool.add('a', broken(runOf('run-a', settled), { counts: flat(100) }))).toBeNull();
+		// Together 95, 100.5 + 99.5 and 2,148 of 4,096: each would pass.
+		for (const bad of [-5, 0.5, 2049, Number.NaN])
+			expect(pool.add('b', broken(runOf('run-b', settled), { counts: [bad, ...flat(100, 7)] }))).toBe('run-counts-invalid');
+		expect(pool.runs).toBe(1);
+	});
+
+	it('pools only other streams of one question', () => {
+		const pool = createWs6ReplayPool();
+		const sound = runOf('run-b', settled);
+		expect(pool.add('a', runOf('run-a', settled))).toBeNull();
+		expect(pool.add('a', sound)).toBe('run-salt-not-its-own');
+		expect(pool.add(null, sound)).toBe('run-salt-not-its-own');
+		expect(pool.add('b', runOf('run-a', settled))).toBe('run-streams-not-its-own');
+		expect(pool.add('b', { ...sound, physicalKey: 'other room' })).toBe('run-identity-differs');
+		expect(pool.add('b', { ...sound, leafIds: ['cell-b', 'cell-a'] })).toBe('run-objectives-differ');
+		expect(pool.add('b', { ...sound, techniques: sound.techniques.map((own) => ({ ...own, technique: 'gather' as const })) })).toBe('run-techniques-differ');
+		expect(pool.add('b', sound)).toBeNull();
 	});
 });

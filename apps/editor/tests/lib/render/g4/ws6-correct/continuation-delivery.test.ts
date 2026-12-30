@@ -42,6 +42,7 @@ import type { CausticResidentPublished } from '$lib/render/g4/resident-generatio
 import type { D1Settled } from '$lib/render/skylight/bounce-d1';
 import {
 	createWs6ProductionPlan,
+	ws6PlanKey,
 	type Ws6ProductionPlan,
 } from '$lib/render/g4/ws6-allocation';
 import {
@@ -139,9 +140,8 @@ function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6Produc
 			})),
 		),
 	}));
-	return {
+	const plan = {
 		contract: 'g4-ws6-production-plan/v1',
-		planKey: 'tiny-plan',
 		replicateCount,
 		sources,
 		milestones,
@@ -149,6 +149,7 @@ function tinyPlan(steps = 2, replicateCount = 2, sourceIds = ['sun']): Ws6Produc
 		planReasons: [],
 		deterministicZeroSources: [],
 	} as unknown as Ws6ProductionPlan;
+	return { ...plan, planKey: ws6PlanKey(plan) };
 }
 
 function allocationFor(plan: Ws6ProductionPlan): CausticAllocationReport {

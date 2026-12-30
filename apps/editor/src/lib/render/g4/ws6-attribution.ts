@@ -8,6 +8,7 @@
  * is attributed to the streams that were not substituted. Targets are never
  * changed by an arm; zero-target support obligations remain separate.
  */
+import { WS6_REPLICATE_COUNT } from './ws6-allocation';
 import type {
 	Ws6ReplicateLeafSums,
 	Ws6TerminalObjective,
@@ -26,8 +27,8 @@ export type Ws6ObjectiveSlotValues = {
 	readonly objectiveId: string;
 	readonly slot: number;
 	readonly values: readonly number[];
-	/** Roots that lit the slot over all replicates; absent where nobody counted. */
-	readonly scoredRoots?: number;
+	/** Roots that lit the slot, one count per replicate as in `values`; absent where nobody counted. */
+	readonly scoredRootsPerReplicate?: readonly number[];
 };
 
 export type Ws6TechniqueReplicates = {
@@ -134,6 +135,76 @@ const familyOf = (objective: Ws6TerminalObjective): string =>
 
 const objectiveSlotKey = (objectiveId: string, slot: number) => `${objectiveId}\0${slot}`;
 
+/**
+ * Whether there is one valid entry for each of the eight replicates. Every place is asked for: the
+ * methods of an array pass over places that hold nothing.
+ */
+export function denseWs6Replicates(
+	values: readonly number[] | null | undefined,
+	valid: (value: number, replicate: number) => boolean,
+): boolean {
+	if (!Array.isArray(values) || values.length !== WS6_REPLICATE_COUNT) return false;
+	for (let r = 0; r < WS6_REPLICATE_COUNT; r++)
+		if (typeof values[r] !== 'number' || !valid(values[r], r)) return false;
+	return true;
+}
+
+/** Roots or draws of a stream: some in every replicate, or `null` where only means were kept. */
+export const validWs6StreamRoots = (roots: readonly number[] | null): boolean =>
+	roots === null || denseWs6Replicates(roots, (count) => Number.isSafeInteger(count) && count > 0);
+
+/** Counted roots of a slot, of which no replicate can have more than it drew. */
+export const validWs6ScoredCounts = (
+	counts: readonly number[],
+	roots: readonly number[] | null,
+): boolean =>
+	denseWs6Replicates(
+		counts,
+		(count, r) =>
+			Number.isSafeInteger(count) && count >= 0 && count <= (roots ? roots[r]! : Infinity),
+	);
+
+/**
+ * What is missing or malformed in a capture, or `null` when every stream in it has eight replicates
+ * of every slot of every objective, and every source has a stream.
+ */
+export function ws6CaptureDefect(capture: Ws6TerminalReplicates): string | null {
+	const { targets, techniques, missingSources } = capture;
+	if (missingSources.length > 0) return 'misses-sources';
+	const slotsNeeded = new Set<string>();
+	for (const objective of targets.objectives)
+		for (let slot = 0; slot < slotCount(objective); slot++)
+			slotsNeeded.add(objectiveSlotKey(objective.objectiveId, slot));
+	const streams = new Set<string>();
+	const lit = new Set<string>();
+	for (const { sourceId, technique, roots, slots } of techniques) {
+		const name = `${sourceId}\0${technique}`;
+		if (
+			!targets.sourceIds.includes(sourceId) ||
+			!WS6_ATTRIBUTION_TECHNIQUES.includes(technique) ||
+			streams.has(name)
+		)
+			return 'techniques-invalid';
+		streams.add(name);
+		lit.add(sourceId);
+		if (!validWs6StreamRoots(roots)) return 'roots-invalid';
+		const found = new Set<string>();
+		for (const { objectiveId, slot, values, scoredRootsPerReplicate } of slots) {
+			const key = objectiveSlotKey(objectiveId, slot);
+			if (!slotsNeeded.has(key) || found.has(key)) return 'slots-invalid';
+			found.add(key);
+			if (!denseWs6Replicates(values, Number.isFinite)) return 'replicates-incomplete';
+			if (
+				scoredRootsPerReplicate !== undefined &&
+				!validWs6ScoredCounts(scoredRootsPerReplicate, roots)
+			)
+				return 'counts-invalid';
+		}
+		if (found.size !== slotsNeeded.size) return 'slots-incomplete';
+	}
+	return targets.sourceIds.every((id) => lit.has(id)) ? null : 'misses-sources';
+}
+
 function sampleVarianceOfMean(values: readonly number[]): number {
 	const n = values.length;
 	if (n < 2) return 0;
@@ -228,13 +299,6 @@ function objectiveTarget(
 	);
 }
 
-function initialReplicates(capture: Ws6TerminalReplicates): number {
-	let replicates = 0;
-	for (const technique of capture.techniques)
-		for (const slot of technique.slots) replicates = Math.max(replicates, slot.values.length);
-	return replicates;
-}
-
 /**
  * Analyse a production replicate capture. `independent-stream` arms add
  * variances by source and technique (the production assumption); every
@@ -246,8 +310,9 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 	// A stream that was not captured is unknown, not zero.
 	if (capture.missingSources.length > 0)
 		throw new Error(`ws6-attribution-incomplete-capture:${capture.missingSources.join()}`);
-	const replicates = initialReplicates(capture);
-	if (replicates < 2) throw new Error('ws6-attribution-needs-two-replicates');
+	const defect = ws6CaptureDefect(capture);
+	if (defect) throw new Error(`ws6-attribution-invalid-capture:${defect}`);
+	const replicates = WS6_REPLICATE_COUNT;
 	const sources = targets.sourceIds;
 	const zeroValues = () => new Array<number>(replicates).fill(0);
 	type MapByKey = Map<string, readonly number[]>;
@@ -256,14 +321,11 @@ export function analyzeWs6Attribution(capture: Ws6TerminalReplicates): Ws6Attrib
 		for (const technique of WS6_ATTRIBUTION_TECHNIQUES)
 			maps.set(`${sourceId}\0${technique}`, new Map());
 	for (const entry of capture.techniques) {
-		const map = maps.get(`${entry.sourceId}\0${entry.technique}`);
-		if (!map) continue;
-		for (const slot of entry.slots) {
-			const values = slot.values;
-			if (values.length === replicates)
-				map.set(objectiveSlotKey(slot.objectiveId, slot.slot), values);
-		}
+		const map = maps.get(`${entry.sourceId}\0${entry.technique}`)!;
+		for (const slot of entry.slots)
+			map.set(objectiveSlotKey(slot.objectiveId, slot.slot), slot.values);
 	}
+	/** A technique that a source does not use has no stream, and brings nothing. */
 	const valuesOf = (
 		sourceId: string,
 		technique: Ws6AttributionTechnique,

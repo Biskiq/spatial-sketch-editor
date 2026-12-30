@@ -2,19 +2,26 @@
  * G4 · CP3C.2 the forward roots that lit an objective, counted from their own deposits.
  *
  * A technique launches one number of roots for a whole source; how many of them reached a region is
- * another number, and only the roots themselves tell it. Evidence only: nobody counts unless an
- * observer asked for the full tables.
+ * another number, and only the roots themselves tell it. Replicates are counted apart, since the
+ * roots of one say nothing of another. Evidence only: nobody counts unless an observer asked for the
+ * full tables.
  */
 import type { PreparedOrderedBlock } from './measure-types';
 import type { Ws6TerminalTargets } from './ws6-terminal-checks';
 
+type Counted = {
+	/** Per replicate and slot. */
+	readonly roots: Map<number, Float64Array>;
+	/** Roots looked at, per replicate. */
+	readonly counted: Map<number, number>;
+	readonly seen: Int32Array;
+	stamp: number;
+};
+
 export class Ws6ScoredRoots {
 	private readonly slotsByLeaf = new Map<string, number[]>();
 	private readonly channelOf: number[] = [];
-	private readonly bySource = new Map<
-		string,
-		{ readonly roots: Float64Array; readonly seen: Int32Array; counted: number; stamp: number }
-	>();
+	private readonly bySource = new Map<string, Counted>();
 
 	constructor(targets: Ws6TerminalTargets, leafIds: readonly string[]) {
 		for (const { kind, leaves, channel } of targets.objectives) {
@@ -30,19 +37,20 @@ export class Ws6ScoredRoots {
 		}
 	}
 
-	/** One block of `count` consecutive roots, also those that lit nothing. */
-	add(sourceId: string, { leaves, count }: Pick<PreparedOrderedBlock, 'leaves' | 'count'>): void {
+	/** One block of `count` consecutive roots of one replicate, also those that lit nothing. */
+	add(
+		sourceId: string,
+		replicate: number,
+		{ leaves, count }: Pick<PreparedOrderedBlock, 'leaves' | 'count'>,
+	): void {
+		const slots = this.channelOf.length;
 		let own = this.bySource.get(sourceId);
 		if (!own) {
-			const slots = this.channelOf.length;
-			own = {
-				roots: new Float64Array(slots),
-				seen: new Int32Array(slots),
-				counted: 0,
-				stamp: 0,
-			};
+			own = { roots: new Map(), counted: new Map(), seen: new Int32Array(slots), stamp: 0 };
 			this.bySource.set(sourceId, own);
 		}
+		let roots = own.roots.get(replicate);
+		if (!roots) own.roots.set(replicate, (roots = new Float64Array(slots)));
 		const { names, place, sums, ends } = leaves;
 		const dimension = place.length ? sums.length / place.length : 0;
 		let entry = 0;
@@ -53,10 +61,10 @@ export class Ws6ScoredRoots {
 					if (own.seen[slot] === own.stamp) continue;
 					if (!sums[entry * dimension + this.channelOf[slot]!]) continue;
 					own.seen[slot] = own.stamp;
-					own.roots[slot]! += 1;
+					roots[slot]! += 1;
 				}
 		}
-		own.counted += count;
+		own.counted.set(replicate, (own.counted.get(replicate) ?? 0) + count);
 	}
 
 	/** What was counted of a source is taken back: its roots are traced again elsewhere. */
@@ -64,9 +72,23 @@ export class Ws6ScoredRoots {
 		this.bySource.delete(sourceId);
 	}
 
-	/** Per objective slot; `null` unless every one of the source's `drawn` roots was counted. */
-	read(sourceId: string, drawn: number): readonly number[] | null {
+	/**
+	 * Per objective slot, one count per replicate; `null` unless every root that each replicate drew
+	 * was counted, and no other.
+	 */
+	read(
+		sourceId: string,
+		drawnPerReplicate: readonly number[],
+	): readonly (readonly number[])[] | null {
 		const own = this.bySource.get(sourceId);
-		return own && own.counted === drawn ? Array.from(own.roots) : null;
+		if (
+			!own ||
+			drawnPerReplicate.some((drawn, r) => (own.counted.get(r) ?? 0) !== drawn) ||
+			[...own.counted.keys()].some((r) => !(r in drawnPerReplicate))
+		)
+			return null;
+		return this.channelOf.map((_, slot) =>
+			drawnPerReplicate.map((_, r) => own.roots.get(r)?.[slot] ?? 0),
+		);
 	}
 }
