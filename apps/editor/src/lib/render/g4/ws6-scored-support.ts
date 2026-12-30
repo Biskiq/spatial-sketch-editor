@@ -1,9 +1,10 @@
 /**
- * Whether enough forward roots of a source reached each objective for its spread to be believed. A
- * goal that few roots lit, or none where the pilots saw light, says little of its own error: it is
- * unproven, never met. No target moves.
+ * Whether the forward roots of a source reached each objective in every replicate. Where one saw
+ * light that another missed, or the pilots saw light and no root did, the spread between replicates
+ * says little of the error: the goal is unproven, never met. No target moves. This detects collapse
+ * only; it does not certify convergence (ws6-statistics.md, "Goal support in one solve").
  */
-import { WS6_SPARSE_POSITIVE_ROOT_MINIMUM, type Ws6TerminalTargets } from './ws6-terminal-checks';
+import type { Ws6TerminalTargets } from './ws6-terminal-checks';
 
 /** Roots of one replicate that lit one scored slot of the objectives. */
 export type Ws6SlotRoots = (slot: number, replicate: number) => number;
@@ -22,8 +23,8 @@ export function ws6GoalNames(
 }
 
 /**
- * The objectives, by name, that the roots of one source cannot vouch for: a cell that it lit was lit
- * by too few roots in some replicate, or the pilots saw it light the objective and no root did.
+ * The objectives, by name, that the roots of one source cannot vouch for: a cell that it lit got no
+ * root in some replicate, or the pilots saw it light the objective and no root did.
  * Without counts, every objective that the pilots saw it light is unproven.
  */
 export function ws6UnprovenObjectives(
@@ -42,16 +43,11 @@ export function ws6UnprovenObjectives(
 		let lit = false;
 		for (const end = at + slots; at < end; at++) {
 			if (!roots) continue;
-			let fewest = Infinity;
-			let most = 0;
-			for (let r = 0; r < replicates; r++) {
-				const count = roots(at, r);
-				fewest = Math.min(fewest, count);
-				most = Math.max(most, count);
-			}
-			if (most === 0) continue;
+			let seen = 0;
+			for (let r = 0; r < replicates; r++) if (roots(at, r) > 0) seen += 1;
+			if (seen === 0) continue;
 			lit = true;
-			if (fewest < WS6_SPARSE_POSITIVE_ROOT_MINIMUM) unproven.add(objective.objectiveId);
+			if (seen < replicates) unproven.add(objective.objectiveId);
 		}
 		if (!lit && expected && !(roots && elsewhere)) unproven.add(objective.objectiveId);
 	}

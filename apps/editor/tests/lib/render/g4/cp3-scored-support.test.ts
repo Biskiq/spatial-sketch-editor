@@ -1,4 +1,4 @@
-/** CP3 · a goal that too few roots lit is unproven, however the roots were counted. */
+/** CP3 · a goal that a replicate missed is unproven, however the roots were counted. */
 import { describe, expect, it } from 'vitest';
 import {
 	addScoredRoots,
@@ -150,15 +150,14 @@ describe('WS6 scored roots', () => {
 		expect([...counted.keys()]).toEqual(['tile:0']);
 	});
 
-	it('asks thirty-two roots of every replicate, of every lit cell of a peak', () => {
+	it('asks a root of every replicate, of every lit cell of a peak', () => {
 		const counts = (by: (slot: number, r: number) => number) =>
 			[...ws6UnprovenObjectives(targets, 0, by, R)].sort();
-		expect(counts(() => 32)).toEqual([]);
-		expect(counts((slot, r) => (slot === 0 && r === 7 ? 31 : 32))).toEqual(['tile:0']);
-		// One replicate that holds them all proves nothing of the others.
-		expect(counts((slot, r) => (slot === 0 ? (r === 7 ? 249 : 1) : 40))).toEqual(['tile:0']);
+		expect(counts(() => 1)).toEqual([]);
+		// One replicate that missed it, however many roots the others hold.
+		expect(counts((slot, r) => (slot === 0 && r === 7 ? 0 : 249))).toEqual(['tile:0']);
 		// Slot 3 is the second cell of the peak.
-		expect(counts((slot) => (slot === 3 ? 4 : 40))).toEqual(['peak:0']);
+		expect(counts((slot, r) => (slot === 3 && r === 0 ? 0 : 40))).toEqual(['peak:0']);
 		// A cell that no root lit is not sparse beside cells that were seen.
 		expect(counts((slot) => (slot === 3 ? 0 : 40))).toEqual([]);
 	});

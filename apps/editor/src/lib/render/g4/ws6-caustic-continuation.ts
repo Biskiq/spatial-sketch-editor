@@ -4430,10 +4430,10 @@ async function runProductionSession(
 				drawn: readonly number[] | undefined,
 			): Ws6SlotRoots | null => {
 				if (!scoring) return null;
+				const { table, roots } = scoring;
 				const own = residentScored.get(sourceId);
-				if (own !== undefined)
-					return own && ((slot, r) => own.get(scoring.table.names[slot]!)?.[r] ?? 0);
-				const counted = drawn && scoring.roots.read(sourceId, drawn);
+				if (own !== undefined) return own && ((slot, r) => own.get(table.names[slot]!)?.[r] ?? 0);
+				const counted = drawn && roots.read(sourceId, drawn);
 				return counted ? (slot, r) => counted[slot]![r]! : null;
 			};
 			const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
