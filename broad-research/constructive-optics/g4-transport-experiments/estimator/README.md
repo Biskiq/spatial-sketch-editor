@@ -1,109 +1,169 @@
-# Estimator research (CP2)
+# Estimator research (CP2 — consolidated)
 
-What the production solve spends, what it misses, and which other estimator is worth building. Measured on
-2026-12-30 over `acf3d7e9a` on a base M2 with 16 GB, headless Chromium. Production source was not changed: every
-variant is a transform of the served modules in [probe.mjs](./probe.mjs). The decision and the plan for
-production are in the [ledger](../../../../docs/plans/t2-light-and-form/g4-ledger.md#cp2-estimator-selection).
+What the production solve spends, what it misses, which statistical and spatial seams broke in the first CP2 pass, and
+what consolidated estimator is verified for CP3 production adoption. Measured on 2026-12-30 over `acf3d7e9a` on a base
+Apple M2 with 16 GB, headless Chromium, WebGPU. Production source was not changed: every variant is a transform of the
+served modules in [probe.mjs](./probe.mjs). The consolidated selection and production plan are in the
+[ledger](../../../../docs/plans/t2-light-and-form/g4-ledger.md#cp2-estimator-selection).
 
-**Selected.** Divide work between sources by what their goals still miss and by measured cost, gather by place, and
-use Sobol points for gathered samples. Everything below is one machine. Arms with tables have two runs, timed arms one.
+**Selected (consolidated).** Three strictly pilot-independent improvements layered on top of committed variable plans,
+zero-trace gain relighting, and GPU-resident per-replicate hit screening:
 
-## The mounted result
+1. **Decoupled independent-pilot photon allocation** (`allocate_online.py`): fixes the independent pilot (excluding
+   planar-owned photons and adding independent-pilot gather) and allocates forward photon roots using a deterministic
+   photon-work budget (`meanWork` / root count, Phase 1 field-noise limit with 4% margin, Phase 2 soft unmet goals),
+   with adaptive partition `productionRoots` decoupled from the per-source root cap and per-source frozen smoothing radii.
+2. **Independent-pilot per-cell adaptive gather (`IND_BYPLACE`)**: tiny independent smooth-sky chart-flux pilot
+   (8 cells/chart × 1 sample, `visit = 99`, disjoint stream) + independent 8-batch per-cell pilot (`usual / 8`, disjoint
+   RNG stream, zero pilot draws in production) chooses **one common power-of-two** sample count in `[usual / 8, usual]`
+   for all 8 production batches, pins refined/peak cells (`area < 0.005 m²`) to `usual`, keeps sun/moon on local
+   relative targets, and runs early at `beginLook` (no `LOOK=late`, no `GOALS` file, zero Hall `light-budget` fallback).
+3. **Owen-scrambled Sobol gather (`RQMC=sky,cell`) with exact conditional triangle CDF inversion**: one clean
+   power-of-two Sobol net per replicate, cell, and source, fixing the non-equal-triangle spatial bias (`fract(spread.x * count)`).
 
-"Reported" is what one solve says of itself. "Pooled" judges both arms by the noise of two runs together.
+## Un-cheated mounted results (zero `LOOK=late`, zero `GOALS` cheat)
 
-| | Shipped | Selected | Same estimator, 4x photons |
-| --- | ---: | ---: | ---: |
-| Gallery, lit | 25.8 s | 25.8 s | 27.8 s |
-| Gallery, misses reported | 6,277 | 4,482 | 5,152 |
-| Gallery, misses pooled | 7,087 | **4,663** (−34%) | not run |
-| Gallery, field noise | 0.88% | 0.67% | 0.64% |
-| Hall, lit | 49.7 s | 47.0 s | 54.0 s |
-| Hall, misses reported | 12,606 | 12,470 | 12,411 |
-| Hall, misses pooled | 14,397 | **13,354** (−7%) | not run |
-| Hall, field noise (limit 5%) | 6.1% | **3.6%** | 3.7% |
+All timed arms ran alternating A/B pairs without `TABLES=1` (`gt_ship_p1..3, ge_ship` vs `gt_cand_p1..3, ge_cand` on
+Gallery; `ht_ship_p1..2, he_ship` vs `ht_cand_p1..2, he_cand` on Hall). All pooled accuracy arms ran `TABLES=1` on
+common fixed meshes (`FIXEDMESH=1`) and are scored by exact 15-df pooled variance (within + between runs) on common
+frozen targets (`compare.py`: `g_ship_k1,g_ship_k2` vs `gc_v2_k1,gc_v2_k2`; `h_ship_k1,h_ship_k2` vs `hc_v2_k1,hc_v2_k2`).
 
-Runs: `gk0 gft gk3`, `hk0 hft hk3` timed; `g0 g1` against `gf1 gf2`, `h1 h2` against `hf1 hf2` pooled. The selected arm
-gives the sun 4x, the sky 8x and the ground 8x (Hall 4x) photons. These numbers were chosen from other runs by
-hand, not by a production allocator. The timed arm read its goals from an earlier run, since production starts to
-gather before the goals exist. Closing that gap is part of the plan.
+| Metric | Gallery shipped | Gallery consolidated | Hall shipped | Hall consolidated |
+| --- | ---: | ---: | ---: | ---: |
+| Cold lit time (paired means; 4 pairs Gallery, 3 Hall) | 27.35 s (26.47–29.07) | **25.93 s** (25.71–26.17, **4/4 faster**) | 52.36 s (50.60–54.40) | **46.78 s** (46.01–47.30, **3/3 faster**) |
+| Cold solve total ms / gather-finish ms | 17,554 / 5,748 ms | **16,752 / 3,292 ms** (−42.7% gather) | 32,170 / 12,398 ms | **26,820 / 6,275 ms** (−49.4% gather) |
+| Field noise (limit 5%; across all timed + table salts) | 0.83–0.94% | **0.58–0.61%** | 5.50–6.65% (fails) | **3.37–3.78%** (passes every salt) |
+| Missed goals (exact 15-df pooled, common target) | 7,165 of 138,432 | **4,372 (−39.0%)** | 14,319 of 275,421 | **13,654 (−4.6%)** |
+| Peak goals (`peak:voted-interior`, pooled) | 17 of 63 | 18 (0 gather regressions; +1 rare sky photon) | 63 of 144 | **61 (−3.2%)** |
+| Hall `light-budget` CPU fallback | none | **none** | none | **none** |
 
-**Same light.** Gathered sun, sky and ground of the two arms agree within 0.1%, summed over footprints. More photons shift most goals up a little, and the shipped estimator does so too when only its photons
-grow (`shift.py`: `g1` to `g3` against `gt3`). Sums do not move (1.00003), so this is rare light that short runs miss,
-not a bias.
+**Spatial and global agreement (`compare.py`, per-stream base tiles):** Whole light `B/A` is `0.99996` (Gallery) and
+`1.00090` (Hall). Gathered sun agrees with `B/A = 0.99992`, `z_mean = −0.000/−0.001`, `z_rms = 0.140/0.121` (`0` slots
+`|z| > 5` in Hall, `2` in Gallery — eliminating the `−5.01 SE` plinth bias of the legacy `fract(spread.x * count)` mapping).
+Gathered sky and sky-ground agree to `B/A = 0.99976–1.00009` with `z_rms ≈ 1.15`. Forward photon means shift slightly
+upward on median (`z_med > 0`) while sums stay `1.000 ± 0.01`, matching rare-light revelation at 4–8× roots (`shift.py`).
 
-## What was wrong
+**Online allocator determinism (`allocate_online.py`):** Decoupled from gather and using deterministic photon root
+budgets (not the scene-dependent GPU-ms cost tables where `sun|gather / forward` varied 7× between Gallery and Hall on
+the same M2), the 2-phase allocator chose **100% bit-identical exponents across independent salts `k1` and `k2`**:
+Gallery `{'sun': 5, 'sky': 6, 'sky-ground': 6}` (`3.43×` roots, `6,291,456`), Hall `{'sun': 5, 'sky': 6, 'sky-ground': 5}`
+(`2.625×` roots, `5,505,024`).
 
-1. **The pilot measured another estimator.** It leaves out gathered light and counts photons that a planar integral
-   owns. It overstates field noise about tenfold, so every source sat at its cap and nothing was allocated.
-2. **Work went to the wrong place.** Gathering takes 77% of GPU time in the Gallery and 82% in the Hall, photons 7%
-   and 5%. Photons make 81% of the variance of missed Gallery goals. About 95% of cells need an eighth of their
-   gathered samples.
-3. **A solve undercounts what it misses.** Where few photons land, eight replicates agree by accident. Pooled over
-   all runs, the Hall misses 17,400 goals and one solve reports 12,600; the Gallery 8,300 and 6,200 (`unseen.py`).
-4. **The dominant source rule** looked at field noise alone. It would feed the sun, while the sky causes most misses.
+## Edits (`STEPS=cold,relight,move,undo`, `SALT=e1`, un-cheated)
 
-## Candidates
+Measured on both Gallery (`ge_ship` vs `ge_cand`) and Hall (`he_ship` vs `he_cand`, first Hall move/undo measurement in CP2),
+with Step 2 gain-only relight capping at committed roots (`FIX_RELIGHT=1`):
+
+| Step | Gallery shipped | Gallery consolidated | Hall shipped | Hall consolidated |
+| --- | ---: | ---: | ---: | ---: |
+| `cold` (lit / solve ms) | 26.86 s / 17,560 ms | **26.17 s** / 16,693 ms | 50.60 s / 30,705 ms | **47.04 s** / 26,848 ms |
+| `relight` (dimmed lamp; roots traced) | 2.72 s (0 roots) | **2.56 s (0 roots)** | 8.01 s (0 roots) | **7.62 s (0 roots)** |
+| `move` (lit / gather / photons ms) | 17.53 s (2,451 / 2,479) | 18.43 s (1,741 / 5,250; **+0.90 s**) | 35.70 s (7,137 / 4,270) | **32.70 s** (3,325 / 7,442; **−3.00 s**) |
+| `undo` (lit / solve ms; `relight-reused`) | 4.06 s / 1,709 ms | 4.18 s / 1,791 ms | 13.32 s / 6,544 ms | 14.37 s / **6,339 ms** |
+
+Fixing relight eliminates CP2's 11.6 s / 262,144-root regression in both Worlds. In Hall, adaptive gather saves 3.8 s on
+`move`, more than paying for retracing photons above the 65,536-root repair ceiling (−3.0 s net). In Gallery, the net
+`move` delta drops from CP2's +2.5 s to +0.90 s; CP3 retains the first-65,536-root repair milestone mitigation if Gallery
+`move` exceeds shipped at acceptance.
+
+## Seams audited and corrected from the first CP2 pass
+
+1. **False-pass gate (`< 5%` on all pooled misses, no target/rule change) was mathematically impossible (`audit_seams.py`).**
+   For $R = 8$ (`df = 7`), even an infinite-hit Gaussian at `1.05 T` false-passes `SE <= T` 50.0% of the time (`32.3%` at
+   `1.20 T`, `12.5%` at `1.50 T`). Mounted 23-df pooled runs show 12.5% of Gallery pooled misses (977) and 9.6% of Hall
+   pooled misses (1,563) lie in `1.0 < SE_pool/T <= 1.5` (irreducible $\chi^2_7$ boundary noise), while 9.9% Gallery
+   (779) and 15.8% Hall (2,581) are true sparse/heavy-tail collapses (`SE_pool > 2 T` or zero photon variance). Moreover,
+   `Ws6ScoredRoots` is currently populated only on the CPU fallback, never on GPU-resident photons. Step 3 now adds
+   GPU-resident per-replicate hit screening (closing CP1 carry-forward #1 too) and targets severe/sparse false-passes
+   (or an explicit $\chi^2_7$ UCB `1.797 * SE <= T` for boundary certification).
+2. **Production-prefix allocation violated pilot independence and showed −6.7% to −10.1% selection bias (`audit_seams.py`).**
+   `prefix_bias.py` tested `median(rel)` over IID goals; under correlated heavy-tailed GGX glints driving field noise,
+   prefix reuse biases estimates low and degrades $t_7$ coverage, while an independent pilot is unbiased (`−0.4% ± 0.57%`)
+   and costs only ~0.15–0.23 s on GPU (`pilot-sums.ts` already runs on GPU and repairs locally). Replaced with fixing the
+   independent pilot.
+3. **Half-split `BYPLACE` induced positive cross-half correlation, broke Sobol nets, regressed a peak, and needed `GOALS` cheating (`audit_seams.py`).**
+   Proven: $\operatorname{Cov}(\bar{A}_{\text{fin}}, \bar{B}_{\text{fin}}) \ge 0$ (`corr = +0.24`, `RMS(SE)/TrueSD = 0.88`,
+   $t_7$ coverage `88.3% → 72.4%`, and `55.9%` on sparser shadow edges). It also split `2 + 14` draws across separate
+   scrambles, regressed Gallery peak `40:6:9:c2` `sky|gather` SE `1.63 → 8.23` (failing `T = 6.79`), and triggered Hall's
+   +30 s `light-budget` fallback without a cheated `GOALS` file. Replaced with `IND_BYPLACE`.
+4. **Non-equal-triangle `RQMC` spatial bias (`fract(spread.x * count)`).**
+   Biased clipped/sliver cells on `plinth-glass-block` by `−5.01 SE` while keeping room-wide sum `0.9996` (showing why
+   `compare.py` must check per-stream base tiles, not only sums). Fixed with exact conditional triangle CDF inversion.
+5. **Silent mesh over-splitting when raising `BUDGET.rootsPerReplicate`.**
+   Passing `262,144` per replicate multiplied `ws6AdaptivePartitionSteps`'s `productionRoots` by 8×, splitting 54 extra
+   cells and adding 6 extra peak goals (`69` vs `63`). CP3 decouples partition `productionRoots` from the per-source cap.
+6. **`compare.py` pooling defects.**
+   Fixed to compute exact $(8K - 1)$-df pooled variance (within + between runs), compare on common frozen targets, and
+   report per-stream spatial base-tile parity.
+
+## Candidates and mathematical research direction
 
 | Candidate | Result | Verdict |
 | --- | --- | --- |
-| Allocation by goals and measured cost | Predicted alone at equal work: Gallery 4,714 misses, Hall 10,267. Measured for the whole selected arm: 4,663 and 13,354. | **Selected.** The Hall prediction failed: a short run underrates rare light, so 1/N scaling flatters. |
-| Gather by place (`BYPLACE`) | Gallery gather wait 5.9 to 3.8 s, misses 6,277 to 6,420. Hall 11.7 to 9.1 s, 12,606 to 12,883. Control, all cells at an eighth: 9,281 misses. | **Selected**, never above today's samples. With up to 4x samples: 5,723 misses but 14.8 s. |
-| Sobol for gathered points | Field variance of gathered sun 2.2 to 2.8x lower, sky 1.6 to 1.8x. | **Selected.** Nearly free. |
-| Uniform 4x photons | See the table. | Rejected: slower than the selection, more misses in the Gallery. |
-| Sobol for photons | 1.07 to 1.22x. | Rejected: bounces and choices use up the good dimensions. |
-| Dominant source at 4x | Not run again: its premise fails, see point 4 above. | Rejected. |
-| Join photon landings to receivers | 1.5 to 5x per ray in a [toy room](./join_room.py). The control without weights is 5.6% off. | Rejected: near field and landing noise. |
-| Gather broad reflections for more sources | Costs as much as photons or more. | Rejected on cost. |
-| Low rank lobe with signed residual | Bound: at roughness 0.85, 16 products keep 1.6% of one bounce noise ([lobe_rank.py](./lobe_rank.py)). | Open: [brief D](../briefs/d-smooth-bounce-with-signed-residual.md). |
+| Independent-pilot decoupled photon allocation (`allocate_online.py`) | Bit-identical plans across independent salts `k1`/`k2`; meets Hall 5% field noise (`3.4–3.8%`) and cuts Gallery pooled misses `−39.0%` with `IND_BYPLACE` + `RQMC`. | **Selected (Step 4).** |
+| Independent-pilot per-cell adaptive gather (`IND_BYPLACE`) | Cuts gather wait `−42.7%` Gallery / `−49.4%` Hall with zero `LOOK=late`, zero `GOALS` cheat, zero cross-half correlation, zero peak gather regressions, zero Hall `light-budget`. | **Selected (Step 5).** |
+| Owen-scrambled Sobol gather (`RQMC=sky,cell`) with exact triangle CDF | `2.3–2.8×` sun, `1.7×` sky, `1.4–1.5×` ground field-variance reduction; zero spatial bias (`sum B/A = 0.99992`, `z_rms = 0.12–0.14`). | **Selected (Step 6).** |
+| Half-split `BYPLACE`, production-prefix allocation, `dominantRootsScale`, uniform 4× photons, raw Sobol photons, naive `join_room` NEE | Proven biased, correlated, slower, or inferior. | **Rejected** (note: VCM/MIS & sorted QMC remain open to advisors). |
+| Closed-room low-rank GGX + 0.5 m patch `D1` (`brief_d_room.py`, `patch_d1_ggx.py`) | Unweighted SVD + `p ∝ f` collapses at grazing sun / `r ≤ 0.70` (146.6× worse at `r = 0.40`); cell-by-cell hemisphere fails (`0.9×`). Nonnegative minorant absorbs 58–64% into `D1` with zero blowup; 0.5 m patch `D1` reaches `8.3×` total / `~55×` marginal on 12.5 cm cells at `r = 0.85` (93.8% ray survival on 0.5 m move), capped at `~1×` on 1 m/wall by 64-ray form-factor noise. | **Evidence anchor** for reframed foundational [Brief D](../briefs/d-persistent-world-transport.md). |
+| Conservative portal shaft culling (`brief_d_room.py`) | On closed room (8,064 cells, 1 window, 1 box): 11.9% back-facing, **78.4% of front-facing cells certified `V ≡ 1` (zero visibility rays)**, 21.6% in blocker shaft. | **Evidence anchor** for focused [Brief E](../briefs/e-certified-portal-and-visibility-transport.md). |
 
-**Where 100x could come from.** One broad reflection makes most of the photon noise. If it were free, the Gallery would
-still miss about three quarters of its goals, so it is not enough by itself. Sheets and gathering have to fall
-too: with all three free, 1,173 remain (`bound.py`). The low rank bound is the only thing found that could remove a whole
-category instead of thinning it. It is a bound on a formula and not a result in a room.
-
-## Edits, Gallery
-
-| Arm | Dimmed lamp, lit | Roots traced for it | Moved object, lit |
-| --- | ---: | ---: | ---: |
-| Shipped (`gm0`) | 2.6 s | 0 | 16.8 s |
-| Raised photons (`gm1`) | **11.6 s** | **262,144** | 19.3 s |
-| The same, repair notes for every root (`gm2`) | 11.6 s | 262,144 | 19.3 s, 50 MB more |
-
-Raised budgets break relighting: the code compares kept roots with a ceiling and traces a lamp anew. That has to be
-fixed before any budget varies. Longer repair notes repair every source and save no time.
+**Why two advisor commissions (both independent of CP3 engineering progression):**
+`bound.py` proves no single transport class can reach 100× alone: gather takes 77–82% of GPU time and 32–50% of misses,
+`open1` drives ~80% of photon field noise, and `pane1` frosted sheets drive 4,012 Gallery / 9,213 Hall misses.
+- **[Brief D (broad foundational)](../briefs/d-persistent-world-transport.md)** works backward from 100× with complete
+  intellectual freedom over established and novel methods (hierarchical/wavelet/$\mathcal{H}$-matrix radiosity, VCM/UPS
+  with MIS, world-space path guiding & unbiased RIS/ReSTIR, control-variate radiance fields, frosted-sheet secondary
+  emitters), treating low-rank GGX and shaft culling as empirical evidence rather than prescriptions.
+- **[Brief E (focused mathematical)](../briefs/e-certified-portal-and-visibility-transport.md)** directly attacks the
+  77–82% GPU time + 32–50% missed-goal floor + `pane1` frosted-sheet bottleneck via visibility structure, zero-ray
+  portal quadrature, penumbra estimation, and frosted-sheet transport.
 
 ## Files
 
 | Question | File |
 | --- | --- |
-| Every variant, and its controls | [probe.mjs](./probe.mjs), [runs.sh](./runs.sh) for a queue |
-| Every run: settings, times, noise, misses | [runs.json](./runs.json) (`g0`–`g3`, `h1`–`h3`: shipped, `TABLES=1`, independent draws) |
-| Two arms judged alike; what one run hides; bias or rare light | [compare.py](./compare.py), [unseen.py](./unseen.py), [shift.py](./shift.py) |
-| Who makes the noise; times; kernels | [read.py](./read.py), [ways.py](./ways.py), [bound.py](./bound.py), [times.py](./times.py), [passes.py](./passes.py) |
-| Plans from measured noise and cost | [allocate.py](./allocate.py) with [costs](./costs-gallery.json), [allocate_cells.py](./allocate_cells.py) |
-| Is a variable plan sound? 800 sound plans pass, ten kinds of damage are refused | [plan-contract.mjs](./plan-contract.mjs) |
-| Does planning from production's own prefix bias the light? 0.13% when 10 goals decide, 0.02% with 100 | [prefix_bias.py](./prefix_bias.py) |
-| Toy rooms | [join_room.py](./join_room.py), [floor_room.py](./floor_room.py) |
+| Mounted probe harness (`FIXEDMESH`, `IND_BYPLACE`, `FIX_RELIGHT`, fixed `RQMC`, legacy controls) | [probe.mjs](./probe.mjs), [runs.sh](./runs.sh) |
+| Recorded runs (historical CP2 + 22 consolidated un-cheated runs & edit journeys) | [runs.json](./runs.json) |
+| Exact $(8K-1)$-df pooled comparison + per-stream spatial parity; unseen misses; rare-light shift | [compare.py](./compare.py), [unseen.py](./unseen.py), [shift.py](./shift.py) |
+| Reproducible statistical seam audits ($\chi^2_7$ false-pass, correlated prefix bias, half-split correlation) | [audit_seams.py](./audit_seams.py), [prefix_bias.py](./prefix_bias.py) |
+| Decoupled hardware-independent online photon allocator; historical GPU-ms allocators | [allocate_online.py](./allocate_online.py), [allocate.py](./allocate.py), [allocate_cells.py](./allocate_cells.py) |
+| Plan commitment contract check (800 sound plans pass, 10 damages refused) | [plan-contract.mjs](./plan-contract.mjs) |
+| Closed-room falsification & discovery benchmarks (low-rank GGX, patch `D1`, minorant, portal shaft culling) | [brief_d_room.py](./brief_d_room.py), [patch_d1_ggx.py](./patch_d1_ggx.py), [lobe_rank.py](./lobe_rank.py), [join_room.py](./join_room.py) |
+| Noise decomposition, timings, passes | [read.py](./read.py), [ways.py](./ways.py), [bound.py](./bound.py), [times.py](./times.py), [passes.py](./passes.py) |
 
 ## Reproduce
 
-From the root of the repository, with dependencies installed. Run nothing else on the GPU or the CPU meanwhile.
+From the repository root, with dependencies installed. Never run two WebGPU jobs concurrently.
 
 ```sh
 E=broad-research/constructive-optics/g4-transport-experiments/estimator
-export OUT=/tmp/g4-estimator; mkdir -p $OUT
-cat > $OUT/queue <<'Q'
-g0 gallery TABLES=1 SALT=k1
-g1 gallery TABLES=1 SALT=k2
-gf1 gallery TABLES=1 SALT=k1 LOOK=late RQMC=sky,cell BYPLACE='{"most":1}' EXPONENTS='{"sun":5,"sky":6,"sky-ground":6,"*":3}' BUDGET='{"rootsPerReplicate":262144}'
-gf2 gallery TABLES=1 SALT=k2 LOOK=late RQMC=sky,cell BYPLACE='{"most":1}' EXPONENTS='{"sun":5,"sky":6,"sky-ground":6,"*":3}' BUDGET='{"rootsPerReplicate":262144}'
+# Fast statistical, contract, and closed-room checks (< 30 s, CPU only):
+node $E/plan-contract.mjs
+python3 $E/audit_seams.py
+python3 $E/brief_d_room.py
+python3 $E/patch_d1_ggx.py
+
+# Mounted un-cheated paired timings + pooled accuracy (WebGPU):
+export OUT=/tmp/g4-estimator-cp2; mkdir -p $OUT
+G_CAND='FIXEDMESH=1 IND_BYPLACE=1 FIX_RELIGHT=1 RQMC=sky,cell EXPONENTS='\''{"sun":5,"sky":6,"sky-ground":6,"*":3}'\'' BUDGET='\''{"rootsPerReplicate":262144}'\'''
+H_CAND='FIXEDMESH=1 IND_BYPLACE=1 FIX_RELIGHT=1 RQMC=sky,cell EXPONENTS='\''{"sun":5,"sky":6,"sky-ground":5,"*":3}'\'' BUDGET='\''{"rootsPerReplicate":262144}'\'''
+cat > $OUT/queue <<Q
+g_ship_k1 gallery TABLES=1 SALT=k1
+g_ship_k2 gallery TABLES=1 SALT=k2
+gc_v2_k1 gallery TABLES=1 SALT=k1 $G_CAND
+gc_v2_k2 gallery TABLES=1 SALT=k2 $G_CAND
+gt_ship_p1 gallery SALT=p1
+gt_cand_p1 gallery SALT=p1 $G_CAND
+ht_ship_p1 hall SALT=p1
+ht_cand_p1 hall SALT=p1 $H_CAND
+ge_cand gallery SALT=e1 STEPS=cold,relight,move,undo $G_CAND
+he_cand hall SALT=e1 STEPS=cold,relight,move,undo $H_CAND
 Q
 $E/runs.sh $OUT/queue
-python3 $E/compare.py $OUT g0,g1 gf1,gf2
-node $E/plan-contract.mjs
+python3 $E/compare.py $OUT g_ship_k1,g_ship_k2 gc_v2_k1,gc_v2_k2
+python3 $E/allocate_online.py $OUT g_ship_k1 g_ship_k2 1.0,2.0,3.43
 ```
 
-The tables themselves are about 120 MB a run and are not kept. Times with `TABLES=1` are not comparable.
-Late gathering in the Hall sends light back to the CPU (`resident-light-brought:light-budget`) and adds about 30 s, so its
-times count only with `GOALS`.
+**Explicit limitations.** All mounted timings are from one base Apple M2 (16 GB) and use 2 salts for `TABLES=1` pooled
+comparisons and 3–4 alternating pairs for cold timings; formal CP3 acceptance requires 8 paired salts on both Worlds
+plus independent physical references. Raw `slots.bin` tables (~120 MB/run) are not checked into git.

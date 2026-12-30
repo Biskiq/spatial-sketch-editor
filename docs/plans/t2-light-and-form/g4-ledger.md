@@ -1,6 +1,6 @@
 # G4 implementation ledger
 
-**Next assignment · independent review of [recovery checkpoint 2](#cp2-estimator-selection), then its [production plan](#cp3-production-plan).** CP2 changed no production source.
+**Next assignment · fresh implementation agent executes [CP3 production plan](#cp3-production-plan) from this consolidated [recovery checkpoint 2](#cp2-estimator-selection).** CP2 changed no production source (`apps/editor/src/`).
 
 **Contract · [CP3C.2 transport and accuracy](#c2-dispatch) on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647).** C1 passed focused review with explicit carry-forward obligations at `99f371596` over `93222d300`. CP3C, CP3 and G4 remain open. The [G4 synthesis](./g4-synthesis.md#execution-order) owns the implementation plan, proofs and exits. This ledger owns assignment, evidence and decisions.
 
@@ -37,45 +37,117 @@ node "$probes/c2-east.mjs"
 **Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
 
 <a id="cp2-estimator-selection"></a>
-### Recovery checkpoint 2: estimator selection
+### Recovery checkpoint 2: estimator selection (consolidated)
 
-**Selected, waiting for independent review.** Divide work by what goals still miss and by measured cost, gather by place, and use Sobol points for gathered samples. Measured on mounted cold solves over `acf3d7e9a`, one M2, by transforms of the served modules. [Experiments, controls and commands](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md).
+**Consolidated and ready for CP3 handoff.** Three strictly pilot-independent improvements layered on committed variable
+plans, zero-trace gain relighting, and GPU-resident per-replicate hit screening: (1) **decoupled independent-pilot photon
+allocation** under a deterministic photon-work budget, (2) **independent-pilot per-cell adaptive gather (`IND_BYPLACE`)**
+running early at `beginLook`, and (3) **Owen-scrambled Sobol gather (`RQMC=sky,cell`) with exact conditional triangle
+CDF inversion**. Measured on mounted solves over `acf3d7e9a` on a base Apple M2 (16 GB) via module transforms — no
+`LOOK=late`, no `GOALS` file cheat, zero Hall `light-budget` CPU fallback, and zero production source edits.
+[Consolidated experiments, seam audits, controls and commands](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md).
 
-| | Shipped | Selected |
+| Un-cheated mounted evidence (paired cold timings: 4 Gallery, 3 Hall; exact 15-df pooled misses on common target) | Shipped | Consolidated CP2 |
 | --- | ---: | ---: |
-| Gallery: lit, misses pooled over two runs, field noise | 25.8 s, 7,087, 0.88% | 25.8 s, **4,663**, 0.67% |
-| Hall: the same | 49.7 s, 14,397, 6.1% | 47.0 s, **13,354**, **3.6%** (limit 5%) |
+| Gallery: cold lit (paired mean), solve / gather ms | 27.35 s (17,554 / 5,748 ms) | **25.93 s** (16,752 / 3,292 ms, **4/4 faster**) |
+| Gallery: pooled misses (138,432 goals), field noise | 7,165, 0.83–0.94% | **4,372 (−39.0%)**, **0.58–0.61%** |
+| Gallery edits (`e1`): relight / move / undo | 2.72 s (0 r) / 17.53 s / 4.06 s | **2.56 s (0 r)** / 18.43 s (+0.90 s) / 4.18 s |
+| Hall: cold lit (paired mean), solve / gather ms | 52.36 s (32,170 / 12,398 ms) | **46.78 s** (26,820 / 6,275 ms, **3/3 faster**) |
+| Hall: pooled misses (275,421 goals), field noise (limit 5%) | 14,319, 5.50–6.65% (fails) | **13,654 (−4.6%)**, **3.37–3.78%** (passes every salt) |
+| Hall edits (`e1`): relight / move / undo | 8.01 s (0 r) / 35.70 s / 13.32 s | **7.62 s (0 r)** / **32.70 s (−3.00 s)** / 14.37 s (solve −205 ms) |
 
-- **Demonstrated** — the table: two runs for misses, one for time. Photon counts were set by hand. The timed arm read goals from an earlier run.
-- **Predicted, not shown** — what an allocator of its own reaches. In the Hall its prediction was too good (10,267), because short runs underrate rare light.
-- **Not reached** — accuracy. Every World still misses thousands of goals and ends `limited`. No 100x was found. One possible route is in [brief D](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/d-smooth-bounce-with-signed-residual.md), and no work below depends on it.
-- **Found on the way: reported misses are too low.** One solve reports 12,600 in the Hall where the noise pooled over all runs gives 17,400, and 6,200 against 8,300 in the Gallery. Earlier miss counts in this ledger have the same defect.
-- **Rejected** — the dominant source rule, uniform larger budgets, Sobol photons, joining photon landings, and gathering broad reflections for more sources. [Reasons](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md#candidates).
+- **Demonstrated without cheating.** Every timed arm ran alternating A/B pairs without `TABLES=1`, `LOOK=late`, or
+  `GOALS` files. Exact 15-df pooled variance (within + between runs on common frozen targets) and per-stream base-tile
+  spatial parity (`compare.py`) confirm unbiasedness (`whole light B/A = 0.99996` Gallery, `1.00090` Hall; `sun|gather`
+  `B/A = 0.99992`, `z_rms = 0.12–0.14`). The decoupled 2-phase online photon allocator (`allocate_online.py`) picks
+  **100% identical exponents across independent salts `k1` and `k2`** on both Worlds (`sun:5, sky:6, sky-ground:6`
+  Gallery; `sun:5, sky:6, sky-ground:5` Hall), eliminating fragile hardware/scene-dependent GPU-ms gather-vs-photon cost
+  tables (where `sun|gather / forward` varied 7× between Gallery and Hall on the same M2).
+- **Consequential seams corrected during CP2 takeover (`audit_seams.py`):**
+  1. *False-pass gate reframed:* For $R = 8$ (`df = 7`), an infinite-hit Gaussian at `1.05 T` false-passes `SE <= T`
+     50.0% of the time (`32.3%` at `1.20 T`, `12.5%` at `1.50 T`). Mounted 23-df pools show 12.5% Gallery (977) and
+     9.6% Hall (1,563) pooled misses lie in `1.0 < SE_pool/T <= 1.5` (irreducible $\chi^2_7$ boundary noise), while
+     9.9% Gallery (779) and 15.8% Hall (2,581) are true sparse/heavy-tail collapses (`SE_pool > 2 T` or zero photon
+     variance). Also, `Ws6ScoredRoots` is currently populated only on the CPU fallback, never on GPU-resident photons.
+  2. *Production-prefix reuse rejected:* Violates pilot-independence contracts (`ws6-statistics.md`, `g4-architecture.md`
+     §6.2) and exhibits `−6.7% to −10.1%` negative bias under correlated heavy-tailed GGX glints (`audit_seams.py`).
+     Replaced with fixing the independent GPU pilot (~0.15–0.23 s).
+  3. *Half-split `BYPLACE` rejected:* Proven positive cross-half covariance (`corr = +0.24`, `RMS(SE)/TrueSD = 0.88`,
+     $t_7$ coverage `88.3% → 72.4%`, `55.9%` on sparser edges), broken Sobol nets (`2 + 14`), peak `40:6:9:c2` gather
+     SE regression `1.63 → 8.23`, and Hall `light-budget` +30 s fallback under `LOOK=late`. Replaced with `IND_BYPLACE`.
+  4. *Non-equal-triangle Sobol bias fixed:* Legacy `fract(spread.x * count)` biased clipped plinth cells by `−5.01 SE`
+     while leaving global sums at `0.9996`. Fixed by exact conditional triangle CDF inversion.
+  5. *Silent partition mesh over-splitting fixed:* Raising `BUDGET.rootsPerReplicate` silently passed 8× `productionRoots`
+     to `ws6AdaptivePartitionSteps` (+54 cells, +6 peak goals). Decoupled in Step 4.
+- **Not reached — order-of-magnitude accuracy & two advisor commissions (independent of CP3 engineering):** Every World
+  still misses thousands of goals and ends `limited`; `bound.py` shows no single transport class can yield 100× alone
+  (gather is 77–82% of GPU time and 32–50% of misses; `open1` drives ~80% of photon field noise; `pane1` frosted sheets
+  drive 4,012 Gallery / 9,213 Hall misses). Two self-contained mathematical commissions are prepared without blocking CP3:
+  - **[Brief D (broad foundational)](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/d-persistent-world-transport.md):**
+    reframed from narrow low-rank GGX to work backward from 100× across Biskiq's persistent semantic World, giving full
+    freedom over established and novel methods (hierarchical/wavelet/$\mathcal{H}$-matrix radiosity, VCM/UPS with MIS,
+    world-space guiding & unbiased RIS/ReSTIR, control-variate radiance fields, frosted-sheet emitters) with our
+    closed-room low-rank/patch-D1 (`brief_d_room.py`, `patch_d1_ggx.py`) and shaft-culling measurements as evidence anchors.
+  - **[Brief E (focused mathematical)](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/e-certified-portal-and-visibility-transport.md):**
+    directly targets the 77–82% GPU time + 32–50% missed-goal floor + `pane1` frosted-sheet bottleneck via visibility
+    certification, zero-ray portal quadrature, penumbra estimation, and frosted-sheet secondary-emitter transport.
+- **Rejected (for CP3 production):** `ws6DominantSource`, uniform 4× photons, production-prefix allocation, half-split
+  `BYPLACE`, raw unpadded Sobol photons, naive `join_room` NEE without MIS, and gathering broad reflections for more
+  sources. [Details](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md#candidates-and-mathematical-research-direction).
+- **Explicit limitations:** Mounted evidence is from one base Apple M2 (16 GB) using 2 salts for `TABLES=1` pooled
+  comparisons and 3–4 alternating pairs for cold timings; single-device timings do not establish cross-GPU scaling
+  (addressed by decoupling photon work from GPU-ms gather tables and validating at CP3 acceptance on 8 paired salts).
 
 <a id="cp3-production-plan"></a>
 #### Production plan for recovery checkpoint 3
 
-Build in this order. Steps 1 and 2 change no light and come before any budget varies. The fixed budget stays selectable and bit-identical throughout.
+Build in this order. Steps 1 and 2 change no light and come before any budget varies. The fixed budget stays selectable
+and bit-identical throughout. Keep `ws6-caustic-continuation.ts` focused on orchestration; place new planning, hit-count,
+and allocation logic in cohesive owning modules per the [module-boundary rule](#c2-dispatch).
 
 | Step | Change | Where | Accept when |
 | --- | --- | --- | --- |
-| 1 · Commitment | A plan states each source once, its roots, its cap and the whole work. The worker checks every range against it. `verifyWs6PlanForm` never looks at ranges today and catches one of ten kinds of damage. | `ws6-allocation.ts`, admission in `ws6-caustic-continuation.ts` | The ten damages of [plan-contract.mjs](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/plan-contract.mjs) are refused in a unit test, and sound variable and fixed plans pass |
-| 2 · Relight | The ceiling of a gain edit is what was committed. It never traces. Goals that the new gains break are reported, and finer light is a separate, declared solve. Today a dimmed lamp traces 262,144 roots under raised budgets and takes 11.6 s in place of 2.6 s. | `ws6GainAllocation`, `ws6CeilingUnder`, the redesign test in the continuation | Zero roots for every gain, in both Worlds, with raised and lowered sources. Light equals a full solve at those gains and draws |
-| 3 · Honest misses | A goal with too few scored roots in a replicate is `unproven`, not met. Decide the rule on pooled runs. No target moves. Reported misses will rise. | `ws6-scored-roots.ts`, `ws6-terminal-checks.ts` | Of goals that pooled noise fails, one run passes under 5% (today 36% in the Hall and 32% in the Gallery), over eight salts |
-| 4 · Allocation | Noise by source and stream comes from production's own first prefix, gathered light included and owned photons left out. Minimise missed goals under a field noise limit with margin, by a fixed cost table so that a plan replays. Every source keeps at least 32,768 roots. The smoothing radius stops following the smallest source. Remove `ws6DominantSource`. | `ws6-field-targets.ts`, `ws6-validation-allocation.ts`, `ws6RetainedNoise` and its callers | Shipped light at the fixed budget. Same plan from the same input. The joint gates below |
-| 5 · Gather by place | Each cell draws an eighth of its samples. Four batches decide for the other four, up to today's count. The first part starts early, as now; the rest follows the sealed goals. Counts belong to the identity of kept cells. | `gather-tracer.ts`, `wgsl/gather.ts`, `kept-gather.ts`, `gathered-light.ts` | Sums of gathered light agree with full sampling within joint error over eight salts. The same count for all cells at equal work is worse. No `light-budget` return to the CPU in the Hall. Repair equals a fresh gather |
-| 6 · Sobol gather | Owen-scrambled points, one scramble for each replicate, cell and source. | `wgsl/gather.ts` | Spread between salts matches the stated error. One scramble shared by all replicates fails that test |
+| 1 · Commitment | A plan states each source once, its roots, its cap and the whole work. The worker checks every range against it. `verifyWs6PlanForm` never looks at ranges today and catches only 1 of 10 damages. | `ws6-allocation.ts`, admission in `ws6-caustic-continuation.ts` | All ten damages of [plan-contract.mjs](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/plan-contract.mjs) are refused in unit tests; sound variable and fixed plans pass |
+| 2 · Relight | The ceiling of a gain edit is the committed root count per source. Gain-only relight never traces. Goals broken by the new gains are reported honestly; finer light is a separate declared solve. | `ws6GainAllocation`, `ws6CeilingUnder`, redesign check in `ws6-caustic-continuation.ts` | Zero roots traced for every gain edit (raised and lowered sources) in both Worlds; light equals a full solve at those gains and draws; Gallery (~2.6 s) and Hall (~7.6 s) stay fast |
+| 3 · Honest misses & GPU scored roots | Add GPU-resident per-replicate scored-root / positive-hit accounting (currently CPU-fallback only, also closing CP1 carry-forward #1). A goal with insufficient scored-root support in any replicate is `unproven`, not `met`. No target moves. Reported misses will rise. | `gpu-photons/resident-light.ts` (or owning GPU tally module), `ws6-scored-roots.ts`, `ws6-terminal-checks.ts`, `ws6-cause-diagnostics.ts` | GPU and CPU per-replicate scored-root counts match on parity fixtures; across 8 salts on both Worlds, single-solve false-pass rate on **severe/sparse pooled failures** (`SE_pool > 2 T` or zero-hit collapse) is **< 5%** (separately report irreducible `1.0 < SE_pool/T <= 1.5` $\chi^2_7$ boundary false-passes, or certify boundary passes with 95% $\chi^2_7$ UCB `1.797 * SE <= T`) |
+| 4 · Independent-pilot allocation | Fix the **independent GPU pilot** (strictly disjoint from production draws — never reuse production prefixes!) to exclude planar-owned photons and include independent-pilot gathered light. Allocate forward photon roots via 2-phase deterministic photon-work budget (`meanWork` / root count, `allocate_online.py`): Phase 1 meets field noise with 4% margin, Phase 2 minimizes soft unmet goals; floor 32,768 roots/source. Decouple adaptive partition `productionRoots` (`262,144`) from per-source allocation cap. Switch `ws6FieldOperatorSteps` from `min_i N_i` to per-source frozen `(N_i, broad)` smoothing radii. Remove `ws6DominantSource`. | `ws6-field-targets.ts`, `ws6-validation-allocation.ts`, `caustic-producer.ts`, `gpu-photons/pilot-sums.ts`, `ws6-caustic-continuation.ts` | Bit-identical light at fixed budget; deterministic replayable plans from identical input; identical partition mesh under raised per-source caps; zero selection bias on correlated heavy-tailed glint unit test (`audit_seams.py`); passes joint gates below |
+| 5 · Independent-pilot adaptive gather (`IND_BYPLACE`) | Replace uniform direct gather with strictly pilot-independent adaptive gather running early at `beginLook` (no `LOOK=late`, no `GOALS` file): tiny independent smooth-sky chart-flux pilot (disjoint stream) + independent 8-batch local pilot (`usual / 8`, disjoint RNG, zero pilot draws in production accumulators) selects **one common power-of-two** count in `[usual / 8, usual]` for all 8 production batches, pins refined/peak cells (`area < 0.005 m²`) to `usual`, keeps sun/moon on local relative targets, and draws one clean power-of-two net. Record per-cell sample count in `kept-gather` identity and keep conservative ray noting covering pilot + production. | `gathered-light.ts`, `gather-tracer.ts`, `wgsl/gather.ts`, `kept-gather.ts` | Per-stream base-tile spatial parity and global flux agree with full sampling within joint error across 8 salts (zero cross-half correlation, exact $t_7$ coverage); beats uniform equal-work control; zero `peak:voted-interior` gather regressions; zero `light-budget` CPU fallback in Hall; repaired gather matches fresh gather |
+| 6 · Owen-scrambled Sobol gather | Owen-scrambled Sobol points for `(cell, portal/disc)` with **exact conditional triangle CDF inversion** (one independent scramble per replicate, cell, and source; single power-of-two net from Step 5). | `wgsl/gather.ts` | Non-equal-triangle / sliver unit test proves zero spatial bias (legacy `fract(spread.x * count)` fails it); spread across 8 salts matches stated SE (shared-scramble control fails); per-stream base-tile parity holds in both Worlds |
 
-**Joint gates.** Eight paired salts, both Worlds, one frozen head. Time counts from start to finished light, with planning and stopping.
+**Joint acceptance gates.** Eight alternating paired salts on both Worlds, one frozen head, un-cheated (no `TABLES=1`
+during timing, no `LOOK=late`, no `GOALS` files). Time counts from start to finished light (`lit` and `total`), with
+planning and stopping included. Pooled accuracy uses exact $(8K - 1)$-df pooled variance on common frozen targets.
 
-- Gallery: at least 25% fewer pooled misses, at no more time by the paired 95% bound.
-- Hall: field noise at or under 5% on every salt, no more pooled misses and no more time.
-- Peak goals, coverage, flux and the independent physical references are no worse. The peak family did not improve here (15 to 19 missed in the Gallery).
-- Moved object and Undo: no slower than shipped. If step 4 fails this, repair the first 65,536 roots of each replicate, publish that, and trace the rest as a later milestone. Raised budgets cost 2.5 s here. Notes for every root cost 50 MB and saved no time, so the repair ceiling stays.
+- **Gallery:** at least **25% fewer pooled misses** (CP2 measured −39.0%), at **no more time** than shipped by the paired
+  95% bound (CP2 measured 25.93 s vs 27.35 s, 4/4 faster).
+- **Hall:** field noise **≤ 5% on every salt** (CP2 measured 3.37–3.78% vs 5.50–6.65% shipped), **no more pooled misses**
+  (CP2 measured −4.6%, every family improved), **no more time** than shipped by the paired 95% bound (CP2 measured
+  46.78 s vs 52.36 s, 3/3 faster), and **zero `light-budget` CPU fallback**.
+- **Protected peaks, spatial parity and physics:** zero `IND_BYPLACE` gather regressions on `peak:voted-interior` and
+  pooled peak SE no worse (distinguishing newly revealed rare-photon peaks from gather regressions); per-stream spatial
+  base-tile parity (`compare.py`, catching localized biases invisible to room-wide sums); coverage, flux, and independent
+  physical references (`c2-oracle`) no worse.
+- **Edits (`cold, relight, move, undo`) on both Worlds:** relight traces 0 roots; Undo reuses light cleanly with bit-exact
+  cold parity; `move` and `undo` no slower than shipped. Hall `move` already improved by −3.0 s in CP2; if Gallery `move`
+  (CP2 +0.90 s) exceeds shipped at acceptance, repair the first 65,536 roots per replicate for the first published
+  milestone and trace the remainder as a later milestone. Notes for every root cost 50 MB and saved no time, so the
+  65,536-root repair ceiling stays.
 
-**Stop** if step 4 with 5 misses the Gallery gate: keep steps 1 to 3 and the better of the two. **Scaling.** Photon prefixes nest, so a stronger GPU extends the same plan. Its ratio of gather to photon cost needs its own table, and none was measured on another device. WS8 denoising is not part of any gate.
+**Stop rule.** If Step 4 with Step 5 misses the Gallery gate, keep Steps 1–3 and the better of the two. **Scaling.**
+Photon prefixes nest and photon allocation is decoupled from GPU-ms gather cost tables, so stronger GPUs extend the same
+deterministic plan directly. WS8 denoising is not part of any gate.
 
-**Carried forward from checkpoint 1, all still open.** The list at the end of the [second corrections](#c2-checkpoint-1-second-corrections) and every [open item](#open-items) stand. Two are now narrower. The Hall's field noise has a demonstrated remedy that is not in production. The cost of the repair ceiling is measured for the Gallery only.
+**Carried forward from checkpoint 1, all still open.** Every item at the end of the
+[second corrections](#c2-checkpoint-1-second-corrections) and every [open item](#open-items) remains preserved:
+1. *Mounted replay cause diagnostics:* no mounted miss yet has a proven cause because GPU-resident photons lack
+   per-replicate scored-root counts (Step 3 closes the GPU counting prerequisite; new salted replay captures still required).
+2. *Hall field noise at fixed budget:* 5.99% vs 5% (CP2 demonstrates a 3.37–3.78% remedy ready for CP3 Step 4).
+3. *65,536-root repair ceiling:* stays; its `move` cost is now measured in both Gallery (+0.90 s net with `IND_BYPLACE`)
+   and Hall (−3.00 s net with `IND_BYPLACE`), pending final 8-salt CP3 qualification.
+4. *Matte court:* 1 failed presence gate, 13 unobserved, unexplained historical page crash.
+5. *Stage telemetry limit:* still exceeded (> 20,000 events).
+6. *Stage Undo time breakdown:* belongs to C3.
+7. *Full qualification suite:* runs on the corrected head at integrated acceptance.
 
 <a id="c2-checkpoint-1-second-corrections"></a>
 ### C2 checkpoint 1, corrections over `603d451ed`

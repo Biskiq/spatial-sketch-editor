@@ -13,11 +13,15 @@
 //            photon starts, its first four events, the direction to the sky with the place on the cell, and the same
 //            for a distant light with its place on the disc of the sun. Every replicate is scrambled by itself.
 //            RQMC=launch,broken gives all replicates one scramble: the control that has to understate its errors.
-// BYPLACE='{"phi":0.15,"first":8,"most":4}'   samples gathered by place. Each cell first draws one part in `first` of the
-//            usual samples. Four batches then tell the other four how many a cell needs for its goals, which may spend
-//            the share `phi` of their variance on each gathered source; at most `most` times the usual. No draw has a
-//            say in its own number, so each half stays unbiased. Goes with LOOK=late, or with
-//            GOALS=<goals.bin of such a run of the same scene and salt>: then receivers may gather early, as they do now.
+// BYPLACE='{"phi":0.15,"first":8,"most":4}'   (REJECTED half-split control: proven to induce positive cross-half
+//            correlation and t_7 coverage collapse in audit_seams.py; requires LOOK=late or GOALS).
+// IND_BYPLACE=1   independent-pilot adaptive gather: tiny independent chart-flux pilot (8 cells/chart x 1 sample,
+//            visit=99, smooth sky/ground sources) + independent 8-batch local pilot (usual/8, disjoint RNG stream,
+//            zero pilot draws in production) chooses ONE common power-of-two Owen-scrambled Sobol sample count for
+//            all 8 production batches, pinning refined/peak cells (area < 0.005 m^2) to `usual` and keeping sun/moon
+//            on local relative targets. Zero LOOK=late, zero GOALS cheat, zero Hall light-budget fallback.
+// FIXEDMESH=1  decouples adaptive partition productionRoots (262144) from per-source BUDGET.rootsPerReplicate cap.
+// FIX_RELIGHT=1  gain-only relight caps at committed roots and traces zero roots, reporting broken goals honestly.
 // LOOK=late  no first look while the plan is counted out: receivers gather after the goals are known, not before.
 // NOTED=16   slices of 16,384 roots of a replicate that repair keeps notes of; 4 is what ships.
 // CLASS=glass|mirror|broad|sheet|<WGSL condition on `went`>   photons light only what they reach this way; the terms of
@@ -29,7 +33,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instrument } from '../synthesis/stamps.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { OUT, TABLES, STAMPS, EXPONENTS, GATHER, RQMC, CLASS, BYPLACE, LOOK, GOALS, NOTED } = process.env;
+const { OUT, TABLES, STAMPS, EXPONENTS, GATHER, RQMC, RQMC_LEGACY_BUG, CLASS, BYPLACE, IND_BYPLACE, FIXEDMESH, FIX_RELIGHT, LOOK, GOALS, NOTED } = process.env;
+if (BYPLACE && IND_BYPLACE) throw new Error('Choose either BYPLACE (rejected half-split control) or IND_BYPLACE.');
 if (BYPLACE && LOOK !== 'late' && !GOALS) throw new Error('Cells cannot be asked what they need before their goals are known: LOOK=late or GOALS.');
 const byPlace = BYPLACE ? { phi: 0.15, first: 8, most: 4, ...JSON.parse(BYPLACE) } : null;
 const tag = process.argv[2];
@@ -175,12 +180,185 @@ var<private> streamState: vec4u;`);
 					qmcPoint = spread;
 					var p: Start;
 					if (takes) {
-						let whole = spread.x * f32(count);
-						p = pointOn(header, count, spread.x, fract(whole), spread.y);
+						${RQMC_LEGACY_BUG ? `let whole = spread.x * f32(count);
+						p = pointOn(header, count, spread.x, fract(whole), spread.y);` : `let firstTri = bitcast<u32>(header.w);
+						let totalTriA = launch[firstTri + 3u * (count - 1u)].w;
+						let wantTri = spread.x * totalTriA;
+						var ti = 0u;
+						var prevTriA = 0.;
+						while (ti + 1u < count && wantTri >= launch[firstTri + 3u * ti].w) {
+							prevTriA = launch[firstTri + 3u * ti].w;
+							ti++;
+						}
+						let currTriA = launch[firstTri + 3u * ti].w;
+						let u1Tri = clamp((wantTri - prevTriA) / max(1e-30, currTriA - prevTriA), 0., 0.99999994);
+						let rowTri = firstTri + 3u * ti;
+						let rTri = sqrt(u1Tri);
+						let atTri = (1. - rTri) * launch[rowTri].xyz + rTri * (1. - spread.y) * launch[rowTri + 1u].xyz + rTri * spread.y * launch[rowTri + 2u].xyz;
+						p = Start(atTri, header.xyz, ANON, 0u);`}
 					} else { p = pointOnStratified(header, count, k, what.y, spread.xy); }
 					heroWord = word + k * (0xffffffffu / what.y + 1u);
 					if (!sky) {`);
 			put('if (b.w == 0.) {\n\t\tlet u1 = next();\n\t\tlet u2 = next();', 'if (b.w == 0.) {\n\t\tvar u1 = next();\n\t\tvar u2 = next();\n\t\tif (qmcCone) { u1 = qmcPoint.z; u2 = qmcPoint.w; }');
+		}
+		if (file.endsWith('/gpu-photons/wgsl/gather.ts') && IND_BYPLACE) {
+			const kernel = code.indexOf('/** Single-writer direct gather: one thread');
+			const from = code.indexOf(qmc.has('sky') || qmc.has('cell') ? 'let qmcSeed' : 'const LATTICE', code.indexOf('fn gatherDirectReduced(', kernel));
+			const to = code.indexOf('flushDrawEvidence();\n\t\t\t\t}\n', from) + 'flushDrawEvidence();\n\t\t\t\t}\n'.length;
+			const drawsBody = code.slice(from, to).replaceAll('what.y', 'n').replaceAll('of_.x', 'source');
+			code = code.slice(0, kernel) + `/** Draws n samples of the light of a source that a cell sees. */
+var<private> indUsual: u32;
+var<private> indPilot: u32;
+var<private> indCell: u32;
+var<private> indSource: u32;
+var<private> indSky: bool;
+var<private> indCount: u32;
+var<private> indHeader: vec4f;
+var<private> indSavedState: vec4u;
+fn drawDirectInd(header: vec4f, count: u32, n: u32, source: u32, sky: bool) {
+				${drawsBody}}
+` + code.slice(kernel, from) + `indUsual = what.y;
+				indCell = cell;
+				indSource = of_.x;
+				indSky = sky;
+				indCount = count;
+				indHeader = header;
+				indSavedState = streamState;
+				// Refined/peak cells (area < 0.005 m^2) or tiny usual (<=4) stay at full usual samples.
+				indPilot = select(0u, max(1u, what.y / 8u), what.y >= 8u && reduceArea >= 0.005 && cellMeta.z != 0u);
+				if (indPilot > 0u) {
+					// Disjoint independent pilot stream (never enters production accumulators!).
+					streamState = streamState ^ vec4u(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu);
+					for (var pi = 0u; pi < 4u; pi++) { nextWord(); }
+					drawDirectInd(header, count, indPilot, of_.x, sky);
+				}
+` + code.slice(to);
+			put('\t// Uniform workgroup coalescing:', `	// Independent 8-batch pilot decides ONE common power-of-two sample count for ALL 8 production batches.
+	let indActive = inBounds && !lost && bitcast<i32>(asked[2u * item].w) >= 0 && indCount > 0u;
+	let indCanAdapt = indActive && indPilot > 0u;
+	wgGatherCell[lid.x] = select(NONE, cell, indCanAdapt);
+	wgGatherBatch[lid.x] = batchStream;
+	workgroupBarrier();
+	let eightInd = lid.x & ~7u;
+	var indWhole8 = indCanAdapt;
+	for (var b = 0u; b < 8u && indWhole8; b++) {
+		indWhole8 = wgGatherCell[eightInd + b] == cell && wgGatherBatch[eightInd + b] == wgGatherBatch[eightInd] + b;
+	}
+	var indNeed = 0.;
+	for (var c = 0u; c < 3u; c++) {
+		wgGatherF32[lid.x] = select(0., accSum[c] / f32(max(indPilot, 1u)), indWhole8);
+		workgroupBarrier();
+		if (indWhole8) {
+			let goalRowIdx = numbers(u.spare1 + cell).z;
+			let goal = select(vec4f(0., 0., 0., 0.03 * sqrt(reduceArea)), bitcast<vec4f>(numbers(goalRowIdx)), goalRowIdx != 0u);
+			var m = 0.;
+			for (var b = 0u; b < 8u; b++) { m += wgGatherF32[eightInd + b]; }
+			m /= 8.;
+			var ss = 0.;
+			for (var b = 0u; b < 8u; b++) { let d = wgGatherF32[eightInd + b] - m; ss += d * d; }
+			if (ss > 0.) {
+				let s2 = ss / 7.;
+				let allowed = select(goal.w * m, max(goal[c], goal.w * m), indSky);
+				if (allowed > 1e-18) {
+					indNeed = max(indNeed, s2 * f32(indPilot) / 8. * reduceArea / (0.10 * allowed * allowed));
+				} else {
+					indNeed = f32(indUsual);
+				}
+			}
+		}
+		workgroupBarrier();
+	}
+	// Reset ALL accumulators so ZERO pilot draws enter the production estimate!
+	if (indActive) {
+		accSum = vec3f(0.);
+		accLitMax = 0.;
+		accLitCount = 0u;
+		accShown = vec3f(0.);
+		accUMom = vec4f(0.);
+		for (var k = 0u; k < 36u; k++) { accUBands[k] = 0.; }
+		drawTotalSize = 0.;
+		for (var s = 0u; s < \${laws.trackedSheets}u; s++) {
+			drawSheetSize[s] = 0.;
+			sheetPos[s] = 0u;
+			sheetTot[s] = 0.;
+			sheetMax[s] = 0.;
+		}
+		streamState = indSavedState;
+		var allProd = indUsual;
+		if (indWhole8) {
+			allProd = max(2u, indUsual / 8u);
+			while (f32(allProd) < indNeed && allProd < indUsual) { allProd *= 2u; }
+		}
+		drawDirectInd(indHeader, indCount, allProd, indSource, indSky);
+		itemDirect = !lost;
+		if (allProd != indUsual) {
+			let thin = f32(indUsual) / f32(allProd);
+			accSum *= thin; accShown *= thin; accUMom *= thin; accLitMax *= thin;
+			for (var k = 0u; k < 36u; k++) { accUBands[k] *= thin; }
+			for (var s = 0u; s < \${laws.trackedSheets}u; s++) { sheetTot[s] *= thin; sheetMax[s] *= thin; }
+		}
+	}
+
+	// Uniform workgroup coalescing:`);
+		}
+		if (file.endsWith('/gpu-photons/gather-tracer.ts') && IND_BYPLACE) {
+			put('const cellMetaRow = rows.add(Math.max(1, cells.count));', `const cellMetaRow = rows.add(Math.max(1, cells.count));
+		const goalsOfCells = (setup as any).__indCellGoals as Float32Array | undefined;
+		const goalRow = goalsOfCells?.length === 4 * cells.count ? rows.add(cells.count) : 0;
+		if (goalRow) for (let i = 0; i < cells.count; i++) rows.floats(goalRow + i, goalsOfCells!.subarray(4 * i, 4 * i + 4));`);
+			put('[metaRow, 0, 0], 1);', '[metaRow, goalRow ? goalRow + i : 0, 0], 1);');
+		}
+		if (file.endsWith('/g4/gathered-light.ts') && IND_BYPLACE) {
+			put('const blocks = openGatherBlocks(scene, input.sheets, setup);', `const blocks = openGatherBlocks(scene, input.sheets, setup);
+	if (input.sources.length > 0 && leaves.length > 0) {
+		const byChart = new Map<string, number[]>();
+		const chartArea = new Map<string, number>();
+		for (let i = 0; i < leaves.length; i++) {
+			const leaf = leaves[i]!;
+			const ck = leaf.chartKey;
+			let arr = byChart.get(ck);
+			if (!arr) { arr = []; byChart.set(ck, arr); }
+			arr.push(i);
+			chartArea.set(ck, (chartArea.get(ck) ?? 0) + leaf.coveredAreaM2);
+		}
+		const chartFlux = new Map<string, [number, number, number]>();
+		for (const [ck, idxs] of byChart) {
+			const K = Math.min(8, idxs.length);
+			const fAcc: [number, number, number] = [0, 0, 0];
+			const step = idxs.length / K;
+			for (let k = 0; k < K; k++) {
+				const cellIdx = idxs[Math.floor((k + 0.5) * step)]!;
+				for (let sIdx = 0; sIdx < input.sources.length; sIdx++) {
+					if (input.sources[sIdx]!.kind !== 'sky') continue;
+					const gen = blocks.steps({ source: sIdx, from: cellIdx, to: cellIdx + 1, samples: 1, batches: 1, batch: null, visit: 99 });
+					let res = gen.next();
+					while (!res.done) res = gen.next();
+					const blk = res.value;
+					fAcc[0] += Math.abs(blk.sums[0]!);
+					fAcc[1] += Math.abs(blk.sums[1]!);
+					fAcc[2] += Math.abs(blk.sums[2]!);
+				}
+			}
+			const aC = chartArea.get(ck)!;
+			const scale = 0.5 * aC / K;
+			chartFlux.set(ck, [fAcc[0] * scale, fAcc[1] * scale, fAcc[2] * scale]);
+		}
+		const goals = new Float32Array(4 * leaves.length);
+		for (let i = 0; i < leaves.length; i++) {
+			const leaf = leaves[i]!;
+			const ck = leaf.chartKey;
+			const aC = chartArea.get(ck)!;
+			const fC = chartFlux.get(ck)!;
+			const sPatch = Math.sqrt(Math.min(aC, 0.25));
+			const sChart = Math.sqrt(aC);
+			const at = 4 * i;
+			for (let c = 0; c < 3; c++) {
+				goals[at + c] = Math.min(0.01 * fC[c]! / sPatch, 0.03 * fC[c]! / sChart);
+			}
+			goals[at + 3] = 0.03 * Math.sqrt(leaf.coveredAreaM2);
+		}
+		(setup as any).__indCellGoals = goals;
+	}`);
 		}
 		if (file.endsWith('/gpu-photons/wgsl/gather.ts') && byPlace) {
 			const kernel = code.indexOf('/** Single-writer direct gather: one thread');
@@ -247,6 +425,16 @@ fn drawDirect(header: vec4f, count: u32, n: u32, source: u32, sky: bool) {
 			put('[metaRow, 0, 0], 1);', '[metaRow, goalRow ? goalRow + i : 0, 0], 1);');
 		}
 		if (file.endsWith('/gpu-photons/resident-photons.ts') && NOTED) put('const NOTED_SLICES = 4;', `const NOTED_SLICES = ${Number(NOTED)};`);
+		if (file.endsWith('/g4/ws6-caustic-continuation.ts') && FIXEDMESH)
+			put('productionRoots: budget.replicates * budget.rootsPerReplicate,', 'productionRoots: 262144,');
+		if (file.endsWith('/g4/ws6-caustic-continuation.ts') && FIX_RELIGHT)
+			put(`const redesign =
+				!retainedTargets ||
+				!design?.terminalEvidence ||
+				(regained?.short.length ?? 0) > 0 ||
+				(admittedIds.some((id, i) => retainedRoots[i]! < ceilingOf(id)) &&
+					ws6ObjectivesBrokenByGains(retainedTargets, rootsOf!, relightGains!).length > 0);`,
+				`const redesign = !retainedTargets || !design?.terminalEvidence;`);
 		if (file.endsWith('/g4/ws6-caustic-continuation.ts') && LOOK === 'late')
 			put('observers.beginLook &&\n\t\t\t\t\tobservers.paths &&', 'false &&');
 		if (file.endsWith('/g4/ws6-caustic-continuation.ts') && byPlace)
