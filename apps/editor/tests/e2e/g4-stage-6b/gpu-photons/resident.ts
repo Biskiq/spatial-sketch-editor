@@ -285,7 +285,7 @@ function withRoots(setup: ForwardTracerSetup, perReplicate: number, before?: For
 	const made = drainSteps(
 		ws6ProductionPlanSteps({
 			...rest,
-			sources: sources.map((source) => ({ ...source, ...aimsOf(source), exponent, targetRoots: WS6_BASE_ROOTS * 2 ** exponent })),
+			sources: sources.map((source) => ({ ...source, ...aimsOf(source), exponent, targetRoots: WS6_BASE_ROOTS * 2 ** exponent, capRoots: Math.max(source.capRoots, WS6_BASE_ROOTS * 2 ** exponent) })),
 		}),
 	);
 	if (!made.ok) throw new Error(made.message);
