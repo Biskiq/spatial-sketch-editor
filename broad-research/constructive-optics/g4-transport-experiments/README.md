@@ -6,7 +6,7 @@ suite, a product contract or qualification evidence.
 
 ## GPU completion
 
-[Brief A](./briefs/a-persistent-light-field.md) · [Field experiments](./light-field/README.md) · [Brief B](./briefs/b-caustics-as-transported-flux.md) · [Flux experiments](./flux/README.md) · [Cold follow-up](./flux/cold/README.md) · [Production findings](./briefs/c-findings-from-production.md) · [Joint tests](./synthesis/README.md) · [Execution handoff](../../../docs/plans/t2-light-and-form/g4-synthesis.md)
+[Brief A](./briefs/a-persistent-light-field.md) · [Field experiments](./light-field/README.md) · [Brief B](./briefs/b-caustics-as-transported-flux.md) · [Flux experiments](./flux/README.md) · [Cold follow-up](./flux/cold/README.md) · [Production findings](./briefs/c-findings-from-production.md) · [Joint tests](./synthesis/README.md) · [Estimator selection](./estimator/README.md) · [Brief D](./briefs/d-smooth-bounce-with-signed-residual.md) · [Execution handoff](../../../docs/plans/t2-light-and-form/g4-synthesis.md)
 
 ## What is here
 

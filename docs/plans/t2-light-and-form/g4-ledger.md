@@ -1,6 +1,8 @@
 # G4 implementation ledger
 
-**Next assignment · [CP3C.2 transport and accuracy](#c2-dispatch) on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647).** C1 passed focused review with explicit carry-forward obligations at `99f371596` over `93222d300`. CP3C, CP3 and G4 remain open. The [G4 synthesis](./g4-synthesis.md#execution-order) owns the implementation plan, proofs and exits. This ledger owns assignment, evidence and decisions.
+**Next assignment · independent review of [recovery checkpoint 2](#cp2-estimator-selection), then its [production plan](#cp3-production-plan).** CP2 changed no production source.
+
+**Contract · [CP3C.2 transport and accuracy](#c2-dispatch) on [PR #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647).** C1 passed focused review with explicit carry-forward obligations at `99f371596` over `93222d300`. CP3C, CP3 and G4 remain open. The [G4 synthesis](./g4-synthesis.md#execution-order) owns the implementation plan, proofs and exits. This ledger owns assignment, evidence and decisions.
 
 ## Start a session
 
@@ -33,6 +35,47 @@ node "$probes/c2-east.mjs"
 ```
 
 **Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
+
+<a id="cp2-estimator-selection"></a>
+### Recovery checkpoint 2: estimator selection
+
+**Selected, waiting for independent review.** Divide work by what goals still miss and by measured cost, gather by place, and use Sobol points for gathered samples. Measured on mounted cold solves over `acf3d7e9a`, one M2, by transforms of the served modules. [Experiments, controls and commands](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md).
+
+| | Shipped | Selected |
+| --- | ---: | ---: |
+| Gallery: lit, misses pooled over two runs, field noise | 25.8 s, 7,087, 0.88% | 25.8 s, **4,663**, 0.67% |
+| Hall: the same | 49.7 s, 14,397, 6.1% | 47.0 s, **13,354**, **3.6%** (limit 5%) |
+
+- **Demonstrated** — the table: two runs for misses, one for time. Photon counts were set by hand. The timed arm read goals from an earlier run.
+- **Predicted, not shown** — what an allocator of its own reaches. In the Hall its prediction was too good (10,267), because short runs underrate rare light.
+- **Not reached** — accuracy. Every World still misses thousands of goals and ends `limited`. No 100x was found. One possible route is in [brief D](../../../broad-research/constructive-optics/g4-transport-experiments/briefs/d-smooth-bounce-with-signed-residual.md), and no work below depends on it.
+- **Found on the way: reported misses are too low.** One solve reports 12,600 in the Hall where the noise pooled over all runs gives 17,400, and 6,200 against 8,300 in the Gallery. Earlier miss counts in this ledger have the same defect.
+- **Rejected** — the dominant source rule, uniform larger budgets, Sobol photons, joining photon landings, and gathering broad reflections for more sources. [Reasons](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/README.md#candidates).
+
+<a id="cp3-production-plan"></a>
+#### Production plan for recovery checkpoint 3
+
+Build in this order. Steps 1 and 2 change no light and come before any budget varies. The fixed budget stays selectable and bit-identical throughout.
+
+| Step | Change | Where | Accept when |
+| --- | --- | --- | --- |
+| 1 · Commitment | A plan states each source once, its roots, its cap and the whole work. The worker checks every range against it. `verifyWs6PlanForm` never looks at ranges today and catches one of ten kinds of damage. | `ws6-allocation.ts`, admission in `ws6-caustic-continuation.ts` | The ten damages of [plan-contract.mjs](../../../broad-research/constructive-optics/g4-transport-experiments/estimator/plan-contract.mjs) are refused in a unit test, and sound variable and fixed plans pass |
+| 2 · Relight | The ceiling of a gain edit is what was committed. It never traces. Goals that the new gains break are reported, and finer light is a separate, declared solve. Today a dimmed lamp traces 262,144 roots under raised budgets and takes 11.6 s in place of 2.6 s. | `ws6GainAllocation`, `ws6CeilingUnder`, the redesign test in the continuation | Zero roots for every gain, in both Worlds, with raised and lowered sources. Light equals a full solve at those gains and draws |
+| 3 · Honest misses | A goal with too few scored roots in a replicate is `unproven`, not met. Decide the rule on pooled runs. No target moves. Reported misses will rise. | `ws6-scored-roots.ts`, `ws6-terminal-checks.ts` | Of goals that pooled noise fails, one run passes under 5% (today 36% in the Hall and 32% in the Gallery), over eight salts |
+| 4 · Allocation | Noise by source and stream comes from production's own first prefix, gathered light included and owned photons left out. Minimise missed goals under a field noise limit with margin, by a fixed cost table so that a plan replays. Every source keeps at least 32,768 roots. The smoothing radius stops following the smallest source. Remove `ws6DominantSource`. | `ws6-field-targets.ts`, `ws6-validation-allocation.ts`, `ws6RetainedNoise` and its callers | Shipped light at the fixed budget. Same plan from the same input. The joint gates below |
+| 5 · Gather by place | Each cell draws an eighth of its samples. Four batches decide for the other four, up to today's count. The first part starts early, as now; the rest follows the sealed goals. Counts belong to the identity of kept cells. | `gather-tracer.ts`, `wgsl/gather.ts`, `kept-gather.ts`, `gathered-light.ts` | Sums of gathered light agree with full sampling within joint error over eight salts. The same count for all cells at equal work is worse. No `light-budget` return to the CPU in the Hall. Repair equals a fresh gather |
+| 6 · Sobol gather | Owen-scrambled points, one scramble for each replicate, cell and source. | `wgsl/gather.ts` | Spread between salts matches the stated error. One scramble shared by all replicates fails that test |
+
+**Joint gates.** Eight paired salts, both Worlds, one frozen head. Time counts from start to finished light, with planning and stopping.
+
+- Gallery: at least 25% fewer pooled misses, at no more time by the paired 95% bound.
+- Hall: field noise at or under 5% on every salt, no more pooled misses and no more time.
+- Peak goals, coverage, flux and the independent physical references are no worse. The peak family did not improve here (15 to 19 missed in the Gallery).
+- Moved object and Undo: no slower than shipped. If step 4 fails this, repair the first 65,536 roots of each replicate, publish that, and trace the rest as a later milestone. Raised budgets cost 2.5 s here. Notes for every root cost 50 MB and saved no time, so the repair ceiling stays.
+
+**Stop** if step 4 with 5 misses the Gallery gate: keep steps 1 to 3 and the better of the two. **Scaling.** Photon prefixes nest, so a stronger GPU extends the same plan. Its ratio of gather to photon cost needs its own table, and none was measured on another device. WS8 denoising is not part of any gate.
+
+**Carried forward from checkpoint 1, all still open.** The list at the end of the [second corrections](#c2-checkpoint-1-second-corrections) and every [open item](#open-items) stand. Two are now narrower. The Hall's field noise has a demonstrated remedy that is not in production. The cost of the repair ceiling is measured for the Gallery only.
 
 <a id="c2-checkpoint-1-second-corrections"></a>
 ### C2 checkpoint 1, corrections over `603d451ed`

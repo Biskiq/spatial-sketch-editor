@@ -250,6 +250,9 @@ split subtree iff Σ(removed − doubt − added − 3·price) > 0     (pruned b
 
 ## 4–5 · Production allocation and stopping
 
+**Shipped behaviour below. Its replacement is [selected](./g4-ledger.md#cp2-estimator-selection) and not built.** The
+pilot that allocates here measures another estimator than production, and the default budget gives every source the same.
+
 Each source takes the larger of a field count and a regional count, up to the budget ceiling.
 The field count keeps the predicted noise of the reconstructed field, integrated over the
 receivers, at or below 0.05 of the field (`WS6_FIELD_NOISE_TARGET`). WS8 restated this from 0.15 of
