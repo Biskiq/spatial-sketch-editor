@@ -65,6 +65,8 @@ export type Ws6TerminalObjective = {
 	readonly fraction: number;
 	/** Pilot absolute scale per source, in `sourceIds` order, at plan radiometry. */
 	readonly scaleBySource: readonly number[];
+	/** Spread of one root of each source in the pilots; absent where no pilot told it. */
+	readonly varianceBySource?: readonly number[];
 	readonly floorFraction: number;
 	/** Chart scale per source for the local floor; zero for whole charts. Regions of a chart share it. */
 	readonly floorBySource: readonly number[];
@@ -155,7 +157,7 @@ function slotCount(objective: Ws6TerminalObjective): number {
  * on the way would take a quarter of that in the largest World.
  */
 export type Ws6SealedTerminalTargets = {
-	readonly contract: 'g4-ws6-sealed-terminal-targets/v4';
+	readonly contract: 'g4-ws6-sealed-terminal-targets/v5';
 	/** Digest of every section in order; binds the targets to the plan key. */
 	readonly digest: string;
 	/**
@@ -209,6 +211,8 @@ function validObjective(o: Ws6TerminalObjective, header: TargetsHeader): boolean
 		o.scaleBySource.every(nonnegative) &&
 		o.floorBySource.length === sources &&
 		o.floorBySource.every(nonnegative) &&
+		(!o.varianceBySource ||
+			(o.varianceBySource.length === sources && o.varianceBySource.every(nonnegative))) &&
 		(o.kind === 'peak'
 			? o.areasM2?.length === o.leaves.length && o.areasM2.every((area) => area > 0)
 			: o.areasM2 === null)
@@ -222,7 +226,7 @@ export function* sealWs6TerminalTargetsSteps(
 	const { objectives, ...header } = targets;
 	if (!validHeader(header)) return null;
 	const sources = header.sourceIds.length;
-	const stride = ROW_HEAD + sources;
+	const stride = ROW_HEAD + 2 * sources;
 	const rows = new Float64Array(stride * objectives.length);
 	const floors = new Map<readonly number[], number>();
 	const regionKinds: Ws6RegionKind[] = [];
@@ -250,6 +254,9 @@ export function* sealWs6TerminalTargetsSteps(
 		rows[at + 4] = objective.floorFraction;
 		rows[at + 5] = list;
 		rows.set(objective.scaleBySource, at + ROW_HEAD);
+		// NaN where the pilots said nothing of the spread.
+		for (let s = 0; s < sources; s++)
+			rows[at + ROW_HEAD + sources + s] = objective.varianceBySource?.[s] ?? Number.NaN;
 		let floor = floors.get(objective.floorBySource);
 		if (floor === undefined) floors.set(objective.floorBySource, (floor = floors.size));
 		rows[at + 6] = floor;
@@ -290,7 +297,7 @@ export function* sealWs6TerminalTargetsSteps(
 	new Uint32Array(bytes.buffer, ends[3]!, listEnds.length).set(listEnds);
 	bytes.set(text, ends[4]!);
 	const hasher = new ValueHasher();
-	hasher.text('g4-ws6-sealed-terminal-targets/v4');
+	hasher.text('g4-ws6-sealed-terminal-targets/v5');
 	hasher.uints(ends);
 	for (let at = 0; at < bytes.length; at += 4 * SEAL_STEP_WORDS) {
 		yield;
@@ -298,7 +305,7 @@ export function* sealWs6TerminalTargetsSteps(
 		hasher.uints(new Uint32Array(bytes.buffer, at, words));
 	}
 	return Object.freeze({
-		contract: 'g4-ws6-sealed-terminal-targets/v4' as const,
+		contract: 'g4-ws6-sealed-terminal-targets/v5' as const,
 		digest: hasher.digest(),
 		bytes,
 		ends,
@@ -330,7 +337,7 @@ export function* openWs6TerminalTargetsSteps(
 		lists.push(Array.from(leaves.subarray(i === 0 ? 0 : listEnds[i - 1]!, end)));
 	}
 	const sources = header.sourceIds.length;
-	const stride = ROW_HEAD + sources;
+	const stride = ROW_HEAD + 2 * sources;
 	const floors: (readonly number[])[] = [];
 	for (let at = 0; at < floorRows.length; at += sources)
 		floors.push(Array.from(floorRows.subarray(at, at + sources)));
@@ -342,7 +349,8 @@ export function* openWs6TerminalTargetsSteps(
 		const own = lists[rows[at + 5]!]!;
 		const peak = rows[at] === 1;
 		const scale: number[] = [];
-		for (let s = at + ROW_HEAD; s < at + stride; s++) scale.push(rows[s]!);
+		for (let s = at + ROW_HEAD; s < at + ROW_HEAD + sources; s++) scale.push(rows[s]!);
+		const variance = Array.from(rows.subarray(at + ROW_HEAD + sources, at + stride));
 		objectives.push({
 			objectiveId,
 			kind: peak ? 'peak' : 'flux',
@@ -352,6 +360,7 @@ export function* openWs6TerminalTargetsSteps(
 			areasM2: peak ? Array.from(areas.subarray(area, (area += own.length))) : null,
 			fraction: rows[at + 3]!,
 			scaleBySource: scale,
+			...(variance.every(Number.isFinite) ? { varianceBySource: variance } : {}),
 			floorFraction: rows[at + 4]!,
 			floorBySource: floors[rows[at + 6]!]!,
 		});
@@ -362,7 +371,7 @@ export function* openWs6TerminalTargetsSteps(
 /** Whether a value received with a plan is a sealed target set. */
 export function validWs6SealedTerminalTargets(sealed: Ws6SealedTerminalTargets): boolean {
 	return (
-		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v4' &&
+		sealed?.contract === 'g4-ws6-sealed-terminal-targets/v5' &&
 		typeof sealed.digest === 'string' &&
 		sealed.digest.length > 0 &&
 		sealed.bytes instanceof Uint8Array &&
@@ -392,6 +401,9 @@ export function scaleWs6TerminalTargets(
 		objectives: targets.objectives.map((o) => ({
 			...o,
 			scaleBySource: scale(o.scaleBySource),
+			...(o.varianceBySource
+				? { varianceBySource: o.varianceBySource.map((value, i) => value * factors[i]! ** 2) }
+				: {}),
 			floorBySource: floorOf(o.floorBySource),
 		})),
 	};
@@ -617,19 +629,40 @@ export function ws6ObjectiveNumbers(
 }
 
 /**
- * The objectives that the captured radiometry met and a gain edit breaks, each by its own name: one
- * that a brighter source settles never hides another that it breaks. Misses that already existed are
- * known refusals, not a reason to sample again.
+ * The objectives that the pilots of a design had met and a gain edit breaks, each by its own name:
+ * one that a brighter source settles never hides another that it breaks. Both sides are asked of the
+ * pilots, never of the light: production draws that judged themselves would keep the light that
+ * happened to look quiet. Pilots see no gathered light and draw apart from production, so only the
+ * change between the two sides is read. Misses that already existed are known refusals, not a reason
+ * to sample again. Gains that differ cannot be judged without the pilots' spread.
  */
 export function ws6ObjectivesBrokenByGains(
-	captured: Ws6TerminalTargets,
-	evidence: Ws6TerminalEvidence,
+	targets: Ws6TerminalTargets,
+	/** Roots of each source over all replicates, in the order of `targets.sourceIds`. */
+	roots: readonly number[],
 	gains: Readonly<Record<string, number>>,
 ): readonly string[] {
-	const before = ws6ObjectiveNumbers(captured, evidence);
-	const after = ws6ObjectiveNumbers(scaleWs6TerminalTargets(captured, gains), evidence, gains);
-	return captured.objectives.flatMap(({ objectiveId }, i) =>
-		after.se[i]! > after.target[i]! && !(before.se[i]! > before.target[i]!) ? [objectiveId] : [],
+	const own = targets.sourceIds.map((id) => gains[id] ?? 1);
+	// One gain for all moves every error and target alike.
+	if (own.every((gain) => gain === own[0] && gain > 0)) return [];
+	const misses = (objective: Ws6TerminalObjective, by: readonly number[]): boolean => {
+		let variance = 0;
+		let scale = 0;
+		let floor = 0;
+		for (let s = 0; s < by.length; s++) {
+			const spread = objective.varianceBySource![s]!;
+			if (spread > 0) variance += (by[s]! ** 2 * spread) / roots[s]!;
+			scale += by[s]! * objective.scaleBySource[s]!;
+			floor += by[s]! * objective.floorBySource[s]!;
+		}
+		const target = Math.max(objective.fraction * scale, objective.floorFraction * floor);
+		return Math.sqrt(variance) > target;
+	};
+	const unit = own.map(() => 1);
+	return targets.objectives.flatMap((objective) =>
+		!objective.varianceBySource || (misses(objective, own) && !misses(objective, unit))
+			? [objective.objectiveId]
+			: [],
 	);
 }
 

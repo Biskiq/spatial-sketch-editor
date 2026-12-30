@@ -6,59 +6,59 @@
 	"saltedRuns": 4,
 	"refusal": null,
 	"status": {
-		"missed": 12668,
+		"missed": 12596,
 		"unsupported": 24
 	},
 	"causes": {
-		"missed:variance": 5486,
-		"missed:unproven": 7182,
+		"missed:unproven": 10721,
+		"missed:variance": 1875,
 		"unsupported:support-gap": 24
 	},
 	"refused": {
-		"admitted": 12668
+		"replay-support-unobserved": 1389,
+		"admitted": 11207
 	},
 	"byFamily": {
 		"flux:base-tile": {
-			"missed:variance": 2476,
-			"missed:unproven": 2477
+			"missed:unproven": 3948,
+			"missed:variance": 933
 		},
 		"flux:chart-component": {
-			"missed:unproven": 184,
-			"missed:variance": 56,
+			"missed:unproven": 198,
+			"missed:variance": 51,
 			"unsupported:support-gap": 24
 		},
 		"flux:d1-patch": {
-			"missed:variance": 1079,
-			"missed:unproven": 2071
+			"missed:unproven": 2861,
+			"missed:variance": 271
 		},
 		"flux:display-footprint": {
-			"missed:unproven": 2420,
-			"missed:variance": 1840
+			"missed:unproven": 3667,
+			"missed:variance": 604
 		},
 		"peak:voted-interior": {
-			"missed:variance": 22,
-			"missed:unproven": 29
+			"missed:variance": 16,
+			"missed:unproven": 39
 		},
 		"flux:voted-interior": {
-			"missed:variance": 13,
-			"missed:unproven": 1
+			"missed:unproven": 8
 		}
 	},
 	"dominant": {
-		"forward": 7498,
-		"gather": 5159,
+		"forward": 7511,
+		"gather": 5074,
 		"planar": 11
 	},
 	"ratio": {
 		"variance": {
-			"median": 1.5962291480231858,
-			"p95": 6.832829775925531,
-			"most": 359.68797688839084
+			"median": 1.3971548840053991,
+			"p95": 3.4543314623388026,
+			"most": 13.400223944820068
 		},
 		"unproven": {
-			"median": 3.811911716462987,
-			"p95": 32.3417637191663,
-			"most": 60663.84230039223
+			"median": 2.9497729222913445,
+			"p95": 25.215468529692323,
+			"most": 127225.19798006071
 		},
 		"bias": null
 	}

@@ -391,12 +391,9 @@ export function buildWs6ProductionStrata(input: {
 			observed: !screen.sparse,
 			...(screen.blocked ? { supportBound: 0 } : {}),
 		});
-		const others = input.targets.requiredCasters[input.targets.sourceIds.indexOf(screen.sourceId)];
-		if (
-			screen.blocked &&
-			!screen.unreachable &&
-			others?.some((casterId) => casterId !== screen.casterId)
-		)
+		// `unreachable` alone says that nothing redirects light there: the list of casters that
+		// were aimed at is not every history that can arrive.
+		if (screen.blocked && !screen.unreachable)
 			rows.push({
 				stratumId: stratumId(screen.sourceId, screen.casterId, 'redirected'),
 				required: true,

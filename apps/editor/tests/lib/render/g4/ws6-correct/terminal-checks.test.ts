@@ -106,26 +106,51 @@ describe('WS6 terminal checks', () => {
 	});
 
 	it('asks for a new design only when a gain edit breaks a target that was met', () => {
+		/** The pilots' spread of one root of each source, in every objective. */
+		const piloted = (a: number, b: number): Ws6TerminalTargets => ({
+			...targets,
+			objectives: targets.objectives.map((objective) => ({
+				...objective,
+				varianceBySource: objective.kind === 'flux' ? [a, b] : [0, 0],
+			})),
+		});
 		// Source a is quiet and bright, source b is noisy: dimming a exposes b.
-		const evidence = { varianceBySource: [[0, 0], [1, 0]], casters: [] };
-		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 1, b: 1 })).toEqual([]);
-		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 3, b: 3 })).toEqual([]);
-		expect(ws6ObjectivesBrokenByGains(targets, evidence, { a: 0.01, b: 1 })).toHaveLength(1);
-		const missed = { varianceBySource: [[100, 0], [100, 0]], casters: [] };
-		expect(ws6ObjectivesBrokenByGains(targets, missed, { a: 0.01, b: 1 })).toEqual([]);
+		const roots = [4, 4];
+		const own = piloted(0, 4);
+		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 1, b: 1 })).toEqual([]);
+		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 3, b: 3 })).toEqual([]);
+		expect(ws6ObjectivesBrokenByGains(own, roots, { a: 0.01, b: 1 })).toEqual(['flux:chart']);
+		// Four times the roots of b keep it within the smaller target.
+		expect(ws6ObjectivesBrokenByGains(own, [4, 16], { a: 0.01, b: 1 })).toEqual([]);
+		expect(ws6ObjectivesBrokenByGains(piloted(400, 400), roots, { a: 0.01, b: 1 })).toEqual([]);
+		// Without the pilots' spread unequal gains cannot be shown to meet anything.
+		expect(ws6ObjectivesBrokenByGains(targets, roots, { a: 0.01, b: 1 })).toHaveLength(2);
 	});
 
 	it('asks for one even when the same edit settles as many others of the family as it breaks', () => {
 		const flux = targets.objectives.find(({ kind }) => kind === 'flux')!;
+		const limit = flux.fraction * 10;
+		const roots = [4, 4];
 		const pair: Ws6TerminalTargets = {
 			...targets,
 			objectives: [
-				// Lit by b alone and noisy; lit by a and disturbed by b.
-				{ ...flux, objectiveId: 'was-missed', scaleBySource: [10, 0], floorBySource: [0, 0] },
-				{ ...flux, objectiveId: 'was-met', scaleBySource: [0, 10], floorBySource: [0, 0] },
+				// Lit by a alone and disturbed by b; lit by b and disturbed by a.
+				{
+					...flux,
+					objectiveId: 'was-missed',
+					scaleBySource: [10, 0],
+					floorBySource: [0, 0],
+					varianceBySource: [0, 4 * (2 * limit) ** 2],
+				},
+				{
+					...flux,
+					objectiveId: 'was-met',
+					scaleBySource: [0, 10],
+					floorBySource: [0, 0],
+					varianceBySource: [4 * (0.5 * limit) ** 2, 0],
+				},
 			],
 		};
-		const limit = flux.fraction * 10;
 		const evidence = {
 			varianceBySource: [
 				[0, (0.5 * limit) ** 2],
@@ -138,7 +163,7 @@ describe('WS6 terminal checks', () => {
 			evaluateWs6TerminalChecks(scaleWs6TerminalTargets(pair, own), evidence, own).groups[0]!.missed;
 		// The count of misses is the same before and after.
 		expect([missedAt({}), missedAt(gains)]).toEqual([1, 1]);
-		expect(ws6ObjectivesBrokenByGains(pair, evidence, gains)).toEqual(['was-met']);
+		expect(ws6ObjectivesBrokenByGains(pair, roots, gains)).toEqual(['was-met']);
 	});
 
 	it('marks spread without any pilot scale as unsupported rather than passed', () => {
@@ -377,7 +402,7 @@ describe('WS6 terminal checks', () => {
 		const terminal = evaluateWs6TerminalChecks(dark, evidence);
 		// The gate has nothing to say of them, which is what used to pass for an answer.
 		expect(terminal.groups.every(({ worstObjectiveId }) => worstObjectiveId === '')).toBe(true);
-		const finish = (proofs?: Ws6DarkProofs) => {
+		const finish = (proofs?: Ws6DarkProofs, noise: Partial<typeof terminal> = {}) => {
 			const accuracy = summarizeWs6Accuracy(
 				dark,
 				evidence,
@@ -387,7 +412,12 @@ describe('WS6 terminal checks', () => {
 				{},
 				proofs,
 			);
-			const flags = ws6PublishedReplyFlags({ labels: [], allocation: null, terminal, accuracy });
+			const flags = ws6PublishedReplyFlags({
+				labels: [],
+				allocation: null,
+				terminal: { ...terminal, ...noise },
+				accuracy,
+			});
 			const committed = new Array<number>(8).fill(WS6_BASE_ROOTS / 8);
 			const result = evaluateWs6Progress({
 				plan: created.plan,
@@ -408,5 +438,15 @@ describe('WS6 terminal checks', () => {
 			);
 		expect(finish(proofs(dark.sourceIds.slice(1))).state).toBe('limited');
 		expect(finish(proofs(dark.sourceIds)).state).toBe('settled');
+		// The noise of the whole field is nobody's goal by region, and keeps the barrier open itself.
+		const noise = { relativeRms: 0.08, target: 0.05, met: false, contrasts: 7 };
+		for (const [open, reason] of [
+			[{ fieldNoiseUnresolved: 'relit-sources-reweighed' as const }, 'field-noise-unresolved'],
+			[{ fieldNoise: noise }, 'field-noise-missed'],
+		] as const)
+			expect(finish(proofs(dark.sourceIds), open)).toMatchObject({
+				state: 'limited',
+				reason: [reason],
+			});
 	});
 });

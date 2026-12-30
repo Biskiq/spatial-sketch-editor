@@ -7,6 +7,8 @@
  *
  * - `variance`: the replay settles below the target and agrees with production on the mean, by more
  *   roots in the very streams that spread this objective. They are then all that was missing.
+ *   Only a stream that the replay scored in every replicate can show that: one that drew more roots
+ *   and lit nothing has no spread to show, however many it drew, and keeps the wider of its two.
  * - `bias`: production, or the replay, disagrees with an independent reference by more than their
  *   errors allow together.
  *
@@ -14,7 +16,7 @@
  */
 import { WS6_ATTRIBUTION_TECHNIQUES, type Ws6TerminalReplicates } from './ws6-attribution';
 import type { Ws6ObjectiveDiagnostics } from './ws6-terminal-reconciliation';
-import type { Ws6TerminalObjective } from './ws6-terminal-checks';
+import { WS6_SPARSE_POSITIVE_ROOT_MINIMUM, type Ws6TerminalObjective } from './ws6-terminal-checks';
 
 /**
  * Means disagree beyond this many joint standard errors. With eight replicates a side Student's t
@@ -62,6 +64,8 @@ type Stream = {
 	readonly roots: readonly number[] | null;
 	/** By objective and slot; a slot that was given twice is no evidence. */
 	readonly slots: ReadonlyMap<string, readonly number[] | null>;
+	/** The roots that lit a slot, where somebody counted them. */
+	readonly scored: ReadonlyMap<string, number>;
 };
 
 const slotKey = (objectiveId: string, slot: number): string => `${objectiveId}\0${slot}`;
@@ -78,11 +82,13 @@ function streamsOf(
 		if (!WS6_ATTRIBUTION_TECHNIQUES.includes(technique) || streams.has(name))
 			return { refusal: 'capture-techniques-invalid' };
 		const own = new Map<string, readonly number[] | null>();
-		for (const { objectiveId, slot, values } of slots) {
+		const scored = new Map<string, number>();
+		for (const { objectiveId, slot, values, scoredRoots } of slots) {
 			const key = slotKey(objectiveId, slot);
 			own.set(key, own.has(key) ? null : values);
+			if (scoredRoots !== undefined) scored.set(key, scoredRoots);
 		}
-		streams.set(name, { roots, slots: own });
+		streams.set(name, { roots, slots: own, scored });
 		seen.add(sourceId);
 	}
 	if (streams.size === 0 || capture.targets.sourceIds.some((id) => !seen.has(id)))
@@ -205,12 +211,17 @@ export function ws6ReplayRefusal(
 	return null;
 }
 
-type Settled = { readonly moments: readonly SlotMoment[]; readonly variance: readonly number[] };
+type Settled = {
+	readonly moments: readonly SlotMoment[];
+	readonly variance: readonly number[];
+	/** Whether the replay's means speak for every stream that spread the objective. */
+	readonly supported: boolean;
+};
 
 /**
  * What the replay says of one objective, or why it says nothing. Only streams that spread this very
- * objective count, and one that did not draw more keeps the wider of its two spreads: a stream that
- * happened to spread less was not settled by roots.
+ * objective count, and one that did not draw more, or did not score it, keeps the wider of its two
+ * spreads: a stream that happened to spread less was not settled by roots.
  */
 function replayOf(
 	objective: Ws6TerminalObjective,
@@ -223,10 +234,12 @@ function replayOf(
 	const slots = Array.from({ length: slotCount(objective) }, (_, slot) => slot);
 	const variance = slots.map(() => 0);
 	let relevant = false;
+	let supported = true;
 	for (const [name, own] of before) {
 		const again = after.get(name)!;
 		const more = grew(production.get(name)!, replay.get(name)!);
 		for (const slot of slots) {
+			let scores = true;
 			if (own[slot]!.variance > 0) {
 				const key = slotKey(objective.objectiveId, slot);
 				const values = replay.get(name)!.slots.get(key)!;
@@ -237,15 +250,23 @@ function replayOf(
 						.every((value, r) => value === values[r])
 				)
 					return { refusal: 'replay-shares-streams' };
-				relevant ||= more;
+				// A replicate without light, or too few roots behind them, says nothing of the spread.
+				const scored = replay.get(name)!.scored.get(key);
+				scores =
+					values.every((value) => value !== 0) &&
+					(scored === undefined || scored >= WS6_SPARSE_POSITIVE_ROOT_MINIMUM);
+				supported &&= scores;
+				relevant ||= more && scores;
 			}
-			variance[slot]! += more
-				? again[slot]!.variance
-				: Math.max(own[slot]!.variance, again[slot]!.variance);
+			variance[slot]! +=
+				more && scores
+					? again[slot]!.variance
+					: Math.max(own[slot]!.variance, again[slot]!.variance);
 		}
 	}
-	if (!relevant) return { refusal: 'replay-adds-no-relevant-roots' };
-	return { moments: slots.map((slot) => combined(after, slot)), variance };
+	if (!relevant)
+		return { refusal: supported ? 'replay-adds-no-relevant-roots' : 'replay-support-unobserved' };
+	return { moments: slots.map((slot) => combined(after, slot)), variance, supported };
 }
 
 /** Why the replay says nothing of each objective of production, by stable ID; `null` where it does. */
@@ -310,7 +331,10 @@ export function diagnoseWs6Misses(
 			slots[reference.slot]
 		) {
 			const against = { mean: reference.mean, variance: reference.standardError ** 2 };
-			const gaps = [slots[reference.slot]!, second?.moments[reference.slot]]
+			const gaps = [
+				slots[reference.slot]!,
+				second?.supported ? second.moments[reference.slot] : undefined,
+			]
 				.map((moment) => moment && apart(moment, against))
 				.filter((gap): gap is number => typeof gap === 'number');
 			if (gaps.length > 0) diagnostics.bias = Math.max(...gaps);

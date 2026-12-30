@@ -8,8 +8,15 @@
  * The work is cut into blocks. Helpers compute them while the session does something else, and
  * whatever is left the session computes itself. Blocks are added up in one fixed order, so the
  * sums do not depend on who computed what.
+ *
+ * Light that a GPU keeps and light that is here are never added up together. Its planes also hold
+ * what no block asked for (cells of the reverse integral, cells taken over from the World before)
+ * and what a block that lost its turn wrote late, and its notes are of all cells together. None of
+ * that can be taken out again. So the planes are read only when every block stayed with them;
+ * otherwise what stayed is gathered again here.
  */
 import { chooseHelpers, createWaker } from '../optics/shared-blocks';
+import { yieldBehind } from '../optics/yield';
 import {
 	eachGathered,
 	gatherCellNormal,
@@ -49,6 +56,8 @@ const REFLECTED_CELLS = 1024;
 const LIT_PHOTON_BYTES = 640;
 /** Bytes of one cell as blocks read it. */
 const CELL_BYTES = 200;
+/** Longest stretch on the thread while light that stayed is gathered again, in milliseconds. */
+const AGAIN_SLICE_MS = 6;
 
 export type GatheredField = {
 	readonly source: GatheredSource;
@@ -126,8 +135,11 @@ export type GatheredLight = {
 		/** Light on all cells in each batch, `[batch][channel]`, over the samples of a cell. */
 		perBatch: ArrayLike<number>,
 	): Pick<GatheredField, 'evidence' | 'sheetEvidence' | 'unwatchedSheets'>;
-	/** Takes light that stayed from the GPU after all; `false` when it is lost. */
-	bringHere(planes: GatheredPlanes): Promise<boolean>;
+	/**
+	 * Has all light here after all, each part of it once; `false` when it is lost or was stopped.
+	 * It comes out of `planes` when nothing was computed here, and is gathered again otherwise.
+	 */
+	bringHere(planes: GatheredPlanes | null, stopped?: () => boolean): Promise<boolean>;
 	/** Take nothing more from helpers. */
 	release(): void;
 };
@@ -245,16 +257,17 @@ export function* createGatheredLightSteps(input: {
 	let next = 0;
 	let added = 0;
 	let released = false;
-	/** Blocks whose light stayed where they were gathered, and blocks whose light is here. */
-	const stayed = { there: 0, here: 0 };
+	/** Blocks whose light stayed where they were gathered, and how many have theirs here. */
+	const there: GatherRequest[] = [];
+	let here = 0;
 
 	function add(request: GatherRequest, block: GatherBlock): void {
 		const entry = entries[request.source]!;
 		if (block.kept) {
-			stayed.there++;
+			there.push(request);
 			return;
 		}
-		stayed.here++;
+		here++;
 		const { source, sums, shown, straight, batchFlux, batchLit } = entry;
 		const scale =
 			request.batch !== null && entry.lastDirectSamples > 0 && request.samples > 0
@@ -391,6 +404,23 @@ export function* createGatheredLightSteps(input: {
 		for (const helper of first) while (helper.room > 0 && next < asked.length) give(helper, next++);
 	}
 
+	/** Computes the blocks that stayed, as if nobody had; `false` when stopped. */
+	async function gatherAgain(stopped: () => boolean): Promise<boolean> {
+		let since = performance.now();
+		for (const request of there.splice(0)) {
+			const steps = blocks.steps(request);
+			let step = steps.next();
+			for (; !step.done; step = steps.next()) {
+				if (performance.now() - since < AGAIN_SLICE_MS) continue;
+				await yieldBehind();
+				if (released || stopped()) return false;
+				since = performance.now();
+			}
+			add(request, step.value);
+		}
+		return true;
+	}
+
 	return {
 		cellIds,
 		sourceIds: Object.freeze([...held.keys()]),
@@ -491,10 +521,10 @@ export function* createGatheredLightSteps(input: {
 			waiting.clear();
 		},
 		get kept() {
-			return added === asked.length && stayed.there > 0 && stayed.here === 0;
+			return added === asked.length && there.length > 0 && here === 0;
 		},
 		get away() {
-			return stayed.there > 0;
+			return there.length > 0;
 		},
 		samplesOf(sourceId) {
 			const entry = held.get(sourceId);
@@ -541,9 +571,11 @@ export function* createGatheredLightSteps(input: {
 				),
 			};
 		},
-		async bringHere(planes) {
-			const notes = await planes.notes();
-			if (!notes) return false;
+		async bringHere(planes, stopped = () => false) {
+			if (there.length === 0) return true;
+			if (here > 0) return gatherAgain(stopped);
+			const notes = await planes?.notes();
+			if (!planes || !notes) return false;
 			const n = leaves.length;
 			const values = 3 * n;
 			for (const entry of entries) {
@@ -604,8 +636,8 @@ export function* createGatheredLightSteps(input: {
 				}
 				work.queries += notes[entry.index]!.direct.queries + notes[entry.index]!.reflected.queries;
 			}
-			stayed.here += stayed.there;
-			stayed.there = 0;
+			here += there.length;
+			there.length = 0;
 			return true;
 		},
 		read(sourceId) {

@@ -139,7 +139,8 @@ export type CausticBudget = {
 	readonly gatherScale?: number;
 	/**
 	 * How many times the roots of the others the one source that makes most of the noise of the field
-	 * may have, where the field misses its target without them. 1 when absent.
+	 * may have, where the field misses its target without them. 1 when absent. An experimental
+	 * control: the default budget plans no source above the others.
 	 */
 	readonly dominantRootsScale?: number;
 	/** G4's worker CPU residency ceiling (ADR §7: 128 MiB). */
@@ -154,7 +155,6 @@ export const DEFAULT_CAUSTIC_BUDGET: CausticBudget = Object.freeze({
 	pathBudgets: true,
 	replicates: 8,
 	rootsPerReplicate: 32_768,
-	dominantRootsScale: 4,
 	sliceRoots: 256,
 	cellSizeM: 0.125,
 	maxLeaves: 131_072,

@@ -82,11 +82,15 @@ function fieldRoots(
  * gives it, where that misses the target. More roots pay there and nowhere else. The pilots do not see
  * light that receivers gather, so they overstate the noise relative to the field, never the share.
  */
-export function ws6DominantSource(pilot: Ws6FieldPilot, maxRootsPerSource: number): string | null {
-	const signal = ws6PilotSignal(pilot);
-	if (fieldRoots({ sources: pilot.sources, signal, maxRootsPerSource }, maxRootsPerSource).met)
-		return null;
-	const noise = pilot.sources.map(
+export function ws6DominantSource(
+	pilot: Ws6FieldPilot,
+	maxRootsPerSource: number,
+	gains: Gains = {},
+): string | null {
+	const signal = ws6PilotSignal(pilot, gains);
+	const sources = sourcesUnder(pilot, gains);
+	if (fieldRoots({ sources, signal, maxRootsPerSource }, maxRootsPerSource).met) return null;
+	const noise = sources.map(
 		({ rootNoise, broad }) =>
 			rootNoise * ws6RetainedNoise(maxRootsPerSource, broad ? WS6_BROAD_RADIUS_SCALE : 1),
 	);
@@ -129,6 +133,12 @@ export const ws6PilotSignal = ({ sources, products }: Ws6FieldPilot, gains: Gain
 	return signal;
 };
 
+const sourcesUnder = ({ sources }: Ws6FieldPilot, gains: Gains) =>
+	sources.map((source) => ({
+		...source,
+		rootNoise: source.rootNoise * (gains[source.sourceId] ?? 1) ** 2,
+	}));
+
 /** Roots per source that the field asks for under gains; more than the budget where that falls short. */
 export const ws6FieldTargetsUnder = (
 	pilot: Ws6FieldPilot,
@@ -136,10 +146,7 @@ export const ws6FieldTargetsUnder = (
 	gains: Gains = {},
 ): Readonly<Record<string, number>> =>
 	ws6FieldTargets({
-		sources: pilot.sources.map((source) => ({
-			...source,
-			rootNoise: source.rootNoise * (gains[source.sourceId] ?? 1) ** 2,
-		})),
+		sources: sourcesUnder(pilot, gains),
 		signal: ws6PilotSignal(pilot, gains),
 		maxRootsPerSource,
 	});
@@ -156,13 +163,27 @@ export function ws6GainAllocation(
 	keptRoots: Readonly<Record<string, number>>,
 	maxRootsPerSource: number,
 	gains: Gains,
+	/** What the one source that makes most of the noise under these gains may have. */
+	dominantRoots = maxRootsPerSource,
 ): Ws6GainAllocation {
 	const wanted = ws6FieldTargetsUnder(pilot, maxRootsPerSource, gains);
 	const ids = pilot.sources.map(({ sourceId }) => sourceId);
+	const ceiling = ws6CeilingUnder(pilot, maxRootsPerSource, dominantRoots, gains);
 	return {
-		short: ids.filter((id) => (keptRoots[id] ?? 0) < Math.min(wanted[id]!, maxRootsPerSource)),
-		capped: ids.filter((id) => wanted[id]! > Math.max(maxRootsPerSource, keptRoots[id] ?? 0)),
+		short: ids.filter((id) => (keptRoots[id] ?? 0) < Math.min(wanted[id]!, ceiling(id))),
+		capped: ids.filter((id) => wanted[id]! > Math.max(ceiling(id), keptRoots[id] ?? 0)),
 	};
+}
+
+/** Most roots that a design under these gains could give each source. */
+export function ws6CeilingUnder(
+	pilot: Ws6FieldPilot | undefined,
+	maxRootsPerSource: number,
+	dominantRoots: number,
+	gains: Gains,
+): (sourceId: string) => number {
+	const dominant = pilot && ws6DominantSource(pilot, maxRootsPerSource, gains);
+	return (sourceId) => (sourceId === dominant ? dominantRoots : maxRootsPerSource);
 }
 
 const SHORTFALL = 'predicted-target-shortfall:';

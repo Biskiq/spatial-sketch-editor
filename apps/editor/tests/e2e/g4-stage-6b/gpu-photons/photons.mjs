@@ -100,6 +100,7 @@ const PARTS = {
 	gather: ['gallery', 'misty'],
 	'gather-repair': ['gallery', 'misty'],
 	'gather-owned': ['gallery'],
+	'gather-fallback': null,
 	sheets: null,
 	light: LIT,
 	pilots: LIT,
@@ -246,6 +247,17 @@ try {
 				const pass = sum.ownedCells > 0 && sum.ownedLit > 0 && sum.worst <= OWNED && sum.othersApart === 0 && sum.apart === 0 && sum.sameNotes && sum.refused === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} gather beside the integral, ${edit}  ${JSON.stringify(sum)}`);
+			}
+		}
+		// Blocks that come back to the CPU: each cell once, however much the planes already hold.
+		for (const samples of parts.includes('gather-fallback') ? [16, 128] : []) {
+			for (const { edit, kind, sources, ...sum } of await page.evaluate((n) => window.gatherFallback(n), samples)) {
+				report('gather-fallback');
+				// Light that came back is the CPU's to the bit but for the order of its sums; what stayed is in 32 bits.
+				const near = sum.mixed ? 1e-12 : 0.02;
+				const pass = sum.brought && sum.mixed === (kind !== 'whole') && (edit === 'cold' || sum.taken > 0) && (sum.mixed ? sum.told && sum.moments === 0 : sum.moments > 0) && sources.every((own) => own.density <= near && own.flux <= near && own.counts <= near && own.totals <= near);
+				failed ||= !pass;
+				console.log(`${pass ? 'pass' : 'FAIL'}  gather fallback, ${samples} samples, ${edit}, ${kind}  ${JSON.stringify({ ...sum, sources })}`);
 			}
 		}
 		for (const name of worldsOf('gather-repair')) {

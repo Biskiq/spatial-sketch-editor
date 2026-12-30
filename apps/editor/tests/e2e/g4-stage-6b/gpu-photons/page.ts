@@ -23,6 +23,7 @@ import { balancedRight, certified, retained } from './certify';
 import { displayFollowed } from './display';
 import { castBoth, castThroughPanes } from './patch-rays';
 import type { PhotonProblem } from './problem';
+import { gatherFallback } from './fallback';
 import { gatherAfterFaults, gatherOwned, gatherRepaired } from './kept-gather';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
@@ -513,6 +514,7 @@ Object.assign(window, {
 		const { update, tracer, setup } = await worldOf(name);
 		return gatherRepaired(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));
 	},
+	gatherFallback,
 	gatherOwned: async (name: string, cells: number) => {
 		const { update, tracer, setup } = await worldOf(name);
 		return gatherOwned(update, setup.plan.sources.map(({ sourceId }) => tracer.transportOf(sourceId)), (scene) => cellsOf(scene, cells));

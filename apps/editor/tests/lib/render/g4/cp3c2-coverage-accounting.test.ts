@@ -289,6 +289,13 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 		expect(strata.limited).toContain('sun\u0000glass');
 		expect(strata.required).toBeGreaterThanOrEqual(5);
 
+		// A list of casters without a mirror is no proof that none sends light there.
+		const unlisted = buildWs6ProductionStrata({
+			targets: { ...targets, requiredCasters: [[]] },
+			evidence: { casters: evidence.casters.filter((own) => own.blocked) },
+		});
+		expect(unlisted.limited).toEqual(['sun\u0000pane\u0000redirected']);
+
 		// Where nothing that redirects light is lit either, nothing is left to look for.
 		const unreachable = buildWs6ProductionStrata({
 			targets,
@@ -587,13 +594,15 @@ describe('CP3C.2 D5 coverage, atmosphere and unseen-stratum accounting', () => {
 					scaleBySource: [100, 0],
 					floorFraction: 0,
 					floorBySource: [0, 0],
+					// The pilots' spread of one root: what four roots measure as 20.
+					varianceBySource: [0, 80],
 				},
 			],
 			requiredCasters: [[], []],
 		};
 		const evidence: Ws6TerminalEvidence = { varianceBySource: [[0], [20]], casters: [] };
 		// Moon noise does not scale the frozen sun-only target, so raising the moon gain breaks it.
-		expect(ws6ObjectivesBrokenByGains(targets, evidence, { moon: 3 })).toEqual(['o']);
+		expect(ws6ObjectivesBrokenByGains(targets, [4, 4], { moon: 3 })).toEqual(['o']);
 		const scaled = scaleWs6TerminalTargets(targets, { moon: 3 });
 		const reconciled = reconcileWs6TerminalChecks({ targets: scaled, evidence, gains: { moon: 3 } });
 		expect(reconciled.objectives[0]).toMatchObject({ target: 10, se: Math.sqrt(180), status: 'missed' });

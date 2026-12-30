@@ -1470,6 +1470,8 @@ export type Ws6ProgressInput = {
 	readonly unqualifiedCoverage?: boolean;
 	readonly missingSampledStrata?: boolean;
 	readonly unboundedTails?: boolean;
+	/** The noise of the field over its target, or not measured of this light. */
+	readonly openFieldNoise?: 'missed' | 'unresolved';
 	/** C15 withheld dispositions; never overwritten by a progress label. */
 	readonly failedPhysicalLaw?: boolean;
 	readonly invalidSolver?: boolean;
@@ -1615,6 +1617,7 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 		if (input.unqualifiedCoverage === true) reasons.push('unqualified-coverage');
 		if (input.missingSampledStrata === true) reasons.push('missing-sampled-strata');
 		if (input.unboundedTails === true) reasons.push('unbounded-tails');
+		if (input.openFieldNoise) reasons.push(`field-noise-${input.openFieldNoise}`);
 		// Plan reasons already include every source's own.
 		reasons.push(...plan.planReasons);
 		for (const check of input.terminalLinearSeChecks ?? []) {

@@ -26,6 +26,8 @@ export type Ws6ObjectiveSlotValues = {
 	readonly objectiveId: string;
 	readonly slot: number;
 	readonly values: readonly number[];
+	/** Roots that lit the slot over all replicates; absent where nobody counted. */
+	readonly scoredRoots?: number;
 };
 
 export type Ws6TechniqueReplicates = {

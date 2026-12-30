@@ -169,6 +169,7 @@ export function* ws6ValidationAllocationSteps(
 			areasM2: objective.kind === 'peak' ? leafIds.map((id) => areaByLeaf.get(id)!) : null,
 			fraction: objective.targetFraction ?? 0,
 			scaleBySource,
+			varianceBySource: sourceIds.map((id) => objective.vBySource[id]!),
 			floorFraction: objective.regionKind === 'chart-component' ? 0 : 0.01,
 			floorBySource,
 		});

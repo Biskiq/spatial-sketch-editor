@@ -10,7 +10,7 @@
 
 ### Current handoff
 
-The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
+The [recovery over `0be738746`](#c2-recovery-over-0be738746) is the latest change; read it first. The [C2 implementation pass](#c2-implementation-pass-working-tree-over-99f371596) corrects the findings of the reviews of `a4f6ce2f0` and `07071ab0b` and waits for independent re-review. It preserves the [C1 corrections](#follow-up-on-93222d300-cp3c1-acceptance-review-correction-pass): exact combined direct/reflected gather replacement, canonical page and face comparisons, immutable planning generations, component-local D1 and Neumann work, capacity admission, cancellation and recovery. Keep fresh and affected negative controls. The disconnected Neumann witness measures 112 conductance evaluations and 64 assembled rows in both layouts. The one- and two-gallery timings involve different sources and connected transport. They remain steering evidence.
 
 ### C2 dispatch
 
@@ -33,6 +33,37 @@ node "$probes/c2-east.mjs"
 ```
 
 **Module boundaries for C2 and subsequent slices.** Keep `g4/ws6-caustic-continuation.ts` (6,120 lines at handoff) focused on session orchestration. Add only necessary call-site wiring there. Put new transport, attribution, planning and diagnostic logic in cohesive owning modules with explicit inputs, outputs and focused tests. Apply the same rule to large files such as `ws6-reconstruction.ts` and `planar-words.ts`. **After G4 closes**, extract the existing planning, transport handoff and publication/lifetime responsibilities from the continuation in targeted, behavior-preserving changes. Preserve ordering, cancellation, leases, numerical parity and draw evidence. Keep that extraction outside the G4 slices.
+
+<a id="c2-recovery-over-0be738746"></a>
+### C2 recovery over `0be738746`
+
+**Scope.** Ownership through fallback, diagnostic and coverage correctness, and the fixed-budget baseline. No estimator, coverage or allocation-policy work. **Every scene still finishes `limited`.**
+
+| Finding | Cause and correction | Evidence |
+| --- | --- | --- |
+| Returning a block to CPU after seeding doubled its light | GPU-kept planes hold reverse-integral seeds, copied sky cells and late writes, and their notes cover all cells, so they cannot be added to CPU blocks. Planes are now read only when every block stayed. Otherwise the kept blocks are gathered again on CPU (`gathered-light.ts`). | `cp3c2-fallback-ownership`: cell 71, sun, 5.990 → 11.980 at 16 samples and 5.971 → 11.943 at 128 before; equal to fresh after. GPU `gather-fallback` 16/16: cold and copied, whole, refused, late and reflected, 16 and 128 samples; density, flux, counts, totals and U deposits. Before the correction, at 16 samples, refused, late and reflected failed. |
+| A miss was called variance by a replay that lit nothing | A stream now counts as evidence only where the replay scored it in every replicate, with at least 32 roots where counted. Otherwise it keeps the wider of its two spreads. | `cp3c2-cause-diagnostics`, with `flux:base-tile:v1-cell-4ba32f69humli5hx376435:c0` as the negative control; on the new captures it is `unproven`, `replay-support-unobserved`. |
+| A redirected history was dropped where the caster list held one entry | Only `unreachable` removes it (`ws6-coverage-accounting.ts`). | `cp3c2-coverage-accounting` |
+| Gain edits were judged by production spread and under one ceiling | Judged by the pilots' spread per source, kept in the sealed targets (`v5`), under the ceiling that each source would get. | `terminal-checks`, `cp3c2-gain-reuse`, `cp3c2-coverage-accounting` tests |
+| Field noise that was unresolved or missed did not limit the solve | It now publishes `field-noise-unresolved` or `field-noise-missed`. | `terminal-checks` |
+| The default budget gave one source 131,072 roots per replicate | `dominantRootsScale` is off by default and stays as an experimental control. | Below; `stage.variability.roots-per-replicate` and `stage.roots.complete` pass again, unchanged |
+
+**Causes, new captures, four salted replays.** Gallery: 6,285 missed, 1,131 `variance`, 5,154 `unproven`. Hall: 12,596 missed, 1,875 `variance`, 10,721 `unproven`. The earlier 2,996 and 5,486 `variance` are withdrawn: the rule changed and so did the budget, and the two effects were not separated. Mounted runs do not request per-root counts, so the 32-root floor did not apply to them.
+
+**Mounted, 16 GB M2, one run each, diagnostic** ([`c2-mounted-recovery.json`](../../../broad-research/constructive-optics/g4-transport-experiments/synthesis/c2-mounted-recovery.json)). Lit seconds; `-expanded` sets `dominantRootsScale` 4 on the same tree. The pass tables below were measured with the expanded budget.
+
+| Run | cold | preview | stage | relight | camera | moveglass | undo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gallery | 25.57 | | | 2.43 | | 18.03 | 3.92 |
+| Gallery expanded | 29.49 | | | 2.58 | | 20.87 | 4.06 |
+| Gallery, with view switches | 25.51 | 2.28 | 2.66 | 6.24 | 1.08 | 19.64 | 15.93 |
+| Gallery expanded, with view switches | 29.52 | 2.45 | 2.57 | 6.22 | 1.09 | 41.56 | 20.85 |
+| Hall | 49.39 | | | 7.67 | | | |
+
+- **The Hall misses its 5% field noise at the fixed budget**: 5.99%, against 4.07% expanded and 8.25% at `07071ab0b`. The gallery meets it, 0.91%.
+- **Stage Undo after a view switch solves again** under either budget: 15.93 s and 20.85 s, against 3.92 s and 4.06 s without the switch. The kept result is not taken. Which limit drops it is not isolated. The earlier reading of 19.66 s is of this journey.
+- **Checks.** `tests/lib/render` 398 files, 3,282 tests pass. GPU `gather-owned`, `gather-repair` and `gather-fallback` pass. Mounted `ws1.full-scene-g4-publication` 25/25, diagnostic. The full mounted suite was still running when this was committed and is not recorded here.
+- **Expanded budget and retention.** The design key includes the whole budget, so switching the control asks for a new design, and kept light with more roots than the budget allows is not recombined. Photon repair is admitted by the share of roots that are dirty (`resident-photons.ts`), not by a count. No difference in what was kept or traced again showed between the two budgets in these journeys. The 41.56 s glass move is one run and unexplained.
 
 <a id="c2-implementation-pass-working-tree-over-99f371596"></a>
 ### C2 implementation pass, corrected after review
@@ -152,7 +183,7 @@ The other side often had less error than it needed, so these are not speeds at e
 - Pass: Preview's initial publication 10/10, full-scene readback 41/41, explicit U 9/9, `ws8.u-gain-replay` 7/7, spectral first 24/24, dispersive replay 8/8, epoch journeys 31/31, lifecycle 48/48.
 - The eight D1 gates failed because the field was lost on its way to the readback (`bounce-d1.ts`), not because D1 stays on the GPU. No validation-only copy was needed.
 - `ws8.u-gain-replay` now holds what a retained sky gain has to do: 1.5 times the sky, other channels unchanged, 2.25 times its variance, scaled covariance, U moments and bands, a fresh binding and a current draw. Changed support still replays.
-- **Two gates fail because of this pass**: `stage.variability.roots-per-replicate` and `stage.roots.complete` want 32,768 roots per replicate of every source, and the gallery's sun has 131,072. The gates are unchanged. **For the reviewer to decide**: accept a planned higher count for one source, or drop the rule and let the Hall miss 5% again.
+- **Superseded by the recovery above. Two gates failed because of this pass**: `stage.variability.roots-per-replicate` and `stage.roots.complete` want 32,768 roots per replicate of every source, and the gallery's sun has 131,072. The gates are unchanged. **For the reviewer to decide**: accept a planned higher count for one source, or drop the rule and let the Hall miss 5% again.
 - Two witnesses fail at `07071ab0b` too: the matte court never shows a G4 product (14 gates failed or not observed), and Stage telemetry drops ordinary GPU job events past its limit of 20,000 (4,336 there, 4,171 here).
 - `clean-source` fails on the uncommitted tree.
 - Unequal direct and reflected samples, and a helper that leaves in the middle of a source: U receives what is drawn, to 1e-9 of the brightest cell (`gathered-light` test).
@@ -195,12 +226,11 @@ python3 $S/synthesis/c2-mounted.py $OUT/gallery{,-resident-stochastic,-incumbent
 
 **Open.**
 
-- The two root-count gates above need a decision.
+- The Hall's field noise at the fixed budget, and Stage Undo after a view switch.
 - 6,075 and 12,668 goals are still missed. For 3,079 and 7,182 of them no cause is proven.
 - 58 and 82 required strata were neither seen nor bounded, and production supplies no proof that a region is dark. Every World therefore ends `limited`.
 - The integrated sun is judged on one cell. The oracle covers the east cohort, not the gallery or Hall.
 - The sky has no owned word, forward or reverse, and curved transport stays with the general sampler. `addOwnedSteps` has no unit test, only the GPU comparison.
-- The older check that a gain breaks goals (`ws6ObjectivesBrokenByGains`) still reads the spread of production.
 - The matte court and the telemetry limit, both older than this pass.
 - The sun's word has no paired cost control.
 - Air stays withheld. Frozen adoption, whole-job latency and simultaneous residency belong to C3.
@@ -404,7 +434,7 @@ IDs refer to the [one execution order](./g4-synthesis.md#execution-order). The i
 | Row | Starting evidence and outstanding gap | Status |
 | --- | --- | --- |
 | [C2a–b](./g4-synthesis.md#cp3c2-transport-and-accuracy) | [C2 pass](#c2-implementation-pass-working-tree-over-99f371596). Reopened by review, now corrected: proven openings, ownership per branch, oracle on the east cohort, controls through production. **Open:** a GPU program for the reverse integral, cells under the block, any word that clears 10×. | Corrected; re-review pending |
-| C2c–d | [C2 pass](#c2-implementation-pass-working-tree-over-99f371596) and [coverage](#coverage-and-accuracy) below. Reopened by review, now corrected: counted roots, causes only by replay, bounded worker reply, outcome of the drawn generation, leased textures. **Open:** every scene misses goals, no cause is proven, unseen casters are limited, two relight gates contradict the solve. | Corrected; re-review pending |
+| C2c–d | [C2 pass](#c2-implementation-pass-working-tree-over-99f371596) and [coverage](#coverage-and-accuracy) below. Reopened by review, now corrected: counted roots, causes only by replay, bounded worker reply, outcome of the drawn generation, leased textures. [Recovery](#c2-recovery-over-0be738746). **Open:** every scene misses goals, most causes are unproven, unseen casters are limited, the Hall misses field noise, two relight gates contradict the solve, Stage Undo after a view switch solves again. | Corrected; re-review pending |
 | [C3a](./g4-synthesis.md#cp3c3-integration-and-adoption) | Keep planner on Canvas despite its earlier cost. Confirm geographic sky device retirement and pilot transfer closure. Protect display smoothing, U scaling, rollback and the no-dielectric view regression. Consolidate replaced production paths. | Partial |
 | C3b | Peak leases, long submissions, Undo frames and view switches remain open. One 20.8 s remount remains unexplained. Separate actual service and scheduling from delayed notification. | Open |
 | C3c | [Paired results](#cp3c-results) below. Preserve recovered terminal rows, pixel versus block distinction and whole-round provenance. Audit remaining comparability gaps before adoption. | Open |

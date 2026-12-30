@@ -65,6 +65,10 @@ describe('allocation of kept light under new gains', () => {
 		// Kept light that was given more is not short of it, nor capped by what the others may have.
 		const own = pilot(allowed(CAP) * 1.5, 0, [1, 0, 0, 0]);
 		expect(ws6GainAllocation(own, { sky: 2 ** 24, sun: BASE }, CAP, {})).toEqual({ short: [], capped: [] });
+		// Where a design may give the loudest source more, kept light below that is short of it.
+		const kept = { sky: CAP, sun: BASE };
+		expect(ws6GainAllocation(own, kept, CAP, {})).toEqual({ short: [], capped: ['sky'] });
+		expect(ws6GainAllocation(own, kept, CAP, {}, 4 * CAP)).toEqual({ short: ['sky'], capped: [] });
 	});
 
 	it('takes no pilots that do not add up', () => {

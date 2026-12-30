@@ -245,4 +245,49 @@ describe('CP3C.2 D5 causes told apart by an independent replay', () => {
 		expect(ws6ReplayAdmission(production, partial).get('both')).toBe('replay-slots-incomplete');
 		expect([...diagnoseWs6Misses(production, { replay: partial }).keys()]).toEqual(['sun-only']);
 	});
+
+	it('names no variance by a replay that lit nothing where production did', () => {
+		// The mounted gallery's `flux:base-tile:v1-cell-4ba32f69humli5hx376435:c0`: one replicate
+		// held one deposit of 2^-21, the other seven and all of the replay held none.
+		const targets = targetsOf(flux('rare', { fraction: 1, scaleBySource: [8.152010799733489e-10] }));
+		const production = capture(targets, [[[2 ** -21, 0, 0, 0, 0, 0, 0, 0]]]);
+		const dark = capture(targets, [[new Array<number>(REPLICATES).fill(0)]], REPLAY);
+		expect(ws6ReplayAdmission(production, dark).get('rare')).toBe('replay-support-unobserved');
+		expect(diagnoseWs6Misses(production, { replay: dark }).size).toBe(0);
+		// One empty replicate is as silent; a replay that scored everywhere is heard.
+		const lit = new Array<number>(REPLICATES).fill(2 ** -24);
+		const almost = capture(targets, [[[...lit.slice(1), 0]]], REPLAY);
+		expect(ws6ReplayAdmission(production, almost).get('rare')).toBe('replay-support-unobserved');
+		const scored = capture(targets, [[lit]], REPLAY);
+		expect(diagnoseWs6Misses(production, { replay: scored }).get('rare')).toHaveProperty('variance');
+		// Where the roots that lit it were counted, a handful of them is not enough.
+		const few = {
+			...scored,
+			techniques: scored.techniques.map((own) => ({
+				...own,
+				slots: own.slots.map((slot) => ({ ...slot, scoredRoots: 31 })),
+			})),
+		};
+		expect(ws6ReplayAdmission(production, few).get('rare')).toBe('replay-support-unobserved');
+	});
+
+	it('keeps the spread of a stream that the replay did not score, beside one that it did', () => {
+		const targets = targetsOf(flux('miss'));
+		/** Forward spreads too widely; gathered light adds a little, or much. */
+		const both = (
+			forward: readonly number[],
+			gathered: readonly number[],
+			over: Parameters<typeof capture>[2] = {},
+		): Ws6TerminalReplicates => {
+			const own = capture(targets, [[forward]], over);
+			const other = capture(targets, [[gathered]], over);
+			return { ...own, techniques: [...own.techniques, { ...other.techniques[0]!, technique: 'gather' }] };
+		};
+		const dark = new Array<number>(REPLICATES).fill(0);
+		const replay = both(spread(50, 2), dark, REPLAY);
+		const minor = both(spread(50, 12), spread(0.5, 0.5));
+		expect(diagnoseWs6Misses(minor, { replay }).get('miss')).toHaveProperty('variance');
+		const major = both(spread(50, 12), spread(20, 11));
+		expect(diagnoseWs6Misses(major, { replay }).size).toBe(0);
+	});
 });

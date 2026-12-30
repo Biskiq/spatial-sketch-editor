@@ -286,6 +286,7 @@ import { createUFieldSmootherSteps } from './u-field-smoother';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 import {
 	validWs6FieldPilot,
+	ws6CeilingUnder,
 	ws6DominantSource,
 	ws6GainAllocation,
 	ws6MostRoots,
@@ -1819,28 +1820,39 @@ async function runProductionSession(
 			const retainedRoots = admittedIds.map(
 				(sourceId) => WS6_REPLICATE_COUNT * (designBySource.get(sourceId)?.rootsPerReplicate ?? 0),
 			);
+			const commonRoots = Math.min(budgetCap, WS6_TARGET_CAP_ROOTS);
+			const dominantRoots = Math.min(ws6MostRoots(budget), WS6_TARGET_CAP_ROOTS);
 			/** By its pilots, whose draws are not in the light that they judge. */
 			const regained = design?.fieldPilot
 				? ws6GainAllocation(
 						design.fieldPilot,
 						Object.fromEntries(admittedIds.map((id, i) => [id, retainedRoots[i]!])),
-						Math.min(budgetCap, WS6_TARGET_CAP_ROOTS),
+						commonRoots,
 						relightGains!,
+						dominantRoots,
 					)
 				: null;
+			const ceilingOf = ws6CeilingUnder(
+				design?.fieldPilot,
+				commonRoots,
+				dominantRoots,
+				relightGains!,
+			);
 			const retainedTargets = design?.terminalTargets
 				? await openTargets(design.terminalTargets)
 				: null;
 			if (design?.terminalTargets && !retainedTargets) return failOpen(cancelled());
 			// Missing diagnostics cannot show that the new gains still meet their
 			// targets. Without room for more roots a new design could not help.
+			const rootsOf = retainedTargets?.sourceIds.map(
+				(id) => retainedRoots[admittedIds.indexOf(id)] ?? 0,
+			);
 			const redesign =
 				!retainedTargets ||
 				!design?.terminalEvidence ||
 				(regained?.short.length ?? 0) > 0 ||
-				(retainedRoots.some((count) => count < budgetCap) &&
-					ws6ObjectivesBrokenByGains(retainedTargets, design.terminalEvidence, relightGains!)
-						.length > 0);
+				(admittedIds.some((id, i) => retainedRoots[i]! < ceilingOf(id)) &&
+					ws6ObjectivesBrokenByGains(retainedTargets, rootsOf!, relightGains!).length > 0);
 			const reusable =
 				!redesign &&
 				entry.replicates === WS6_REPLICATE_COUNT &&
@@ -4215,22 +4227,25 @@ async function runProductionSession(
 						drawnPerReplicate: readonly number[] | null,
 					) => {
 						const roots = drawnPerReplicate?.reduce((sum, count) => sum + count, 0);
+						const counted =
+							technique === 'forward' && roots
+								? (scoredRoots?.read(sourceId, roots) ?? null)
+								: null;
 						own[technique] = {
 							variance: spread,
 							drawnPerReplicate,
 							scoringReplicates:
 								values?.map((slot) => slot.values.filter((value) => value !== 0).length) ?? null,
-							scoredRoots:
-								technique === 'forward' && roots
-									? (scoredRoots?.read(sourceId, roots) ?? null)
-									: null,
+							scoredRoots: counted,
 						};
 						if (values)
 							replicateTechniques.push({
 								sourceId,
 								technique,
 								roots: drawnPerReplicate,
-								slots: values,
+								slots: counted
+									? values.map((slot, at) => ({ ...slot, scoredRoots: counted[at]! }))
+									: values,
 							});
 					};
 					keep('forward', variance, slotsOf(tallies?.photons, sums), sums?.roots ?? drawn);
@@ -4798,9 +4813,8 @@ async function runProductionSession(
 			}
 			gatheredPlanes ??= help?.gathered?.() ?? null;
 			// Whoever held it may be gone, with cells that nobody gathered here.
-			const brought = gatheredPlanes
-				? await gatheredLight?.bringHere(gatheredPlanes)
-				: !gatheredLight?.away;
+			const brought = await gatheredLight?.bringHere(gatheredPlanes, halted);
+			if (halted()) return cancelled();
 			if (gatheredLight && !brought) return refuse('withheld', 'gathered-light-lost');
 			timings['light-brought'] = performance.now() - from;
 			for (const sourceId of lost) {

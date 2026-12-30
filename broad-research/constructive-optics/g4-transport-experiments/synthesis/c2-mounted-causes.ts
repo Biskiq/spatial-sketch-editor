@@ -47,7 +47,13 @@ for (const file of more) {
 			slots: sum.slots.map((slot, i) => {
 				const other = own.slots[i]!;
 				assert.ok(other.objectiveId === slot.objectiveId && other.slot === slot.slot);
-				return { ...slot, values: slot.values.map((value, r) => value + other.values[r]!) };
+				return {
+					...slot,
+					values: slot.values.map((value, r) => value + other.values[r]!),
+					...(slot.scoredRoots !== undefined && other.scoredRoots !== undefined
+						? { scoredRoots: slot.scoredRoots + other.scoredRoots }
+						: { scoredRoots: undefined }),
+				};
 			}),
 		};
 	});

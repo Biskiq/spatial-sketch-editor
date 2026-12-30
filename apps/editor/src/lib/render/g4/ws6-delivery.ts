@@ -64,6 +64,7 @@ export type Ws6MilestoneReplyFlags = {
 	readonly unqualifiedCoverage?: boolean;
 	readonly missingSampledStrata?: boolean;
 	readonly unboundedTails?: boolean;
+	readonly openFieldNoise?: Ws6ProgressInput['openFieldNoise'];
 	readonly failedPhysicalLaw?: boolean;
 	readonly invalidSolver?: boolean;
 	readonly inadmissibleGeneration?: boolean;
@@ -315,6 +316,12 @@ export function ws6PublishedReplyFlags(
 				se: group.worstSe,
 				target: group.worstTarget,
 			});
+	// No goal by region reads the noise of the whole field, so it closes the barrier by itself.
+	const openFieldNoise = terminal?.fieldNoiseUnresolved
+		? 'unresolved'
+		: terminal?.fieldNoise?.met === false
+			? 'missed'
+			: undefined;
 	const flags: Ws6MilestoneReplyFlags = {
 		...(unresolvedDiscovery ? { unresolvedDiscovery: true } : {}),
 		// Without frozen targets, or an account of every goal, the final accuracy cannot be judged.
@@ -325,6 +332,7 @@ export function ws6PublishedReplyFlags(
 		...(unqualifiedCoverage ? { unqualifiedCoverage: true } : {}),
 		...(missingSampledStrata ? { missingSampledStrata: true } : {}),
 		...(unboundedTails ? { unboundedTails: true } : {}),
+		...(openFieldNoise ? { openFieldNoise } : {}),
 		...(terminalLinearSeChecks.length > 0 ? { terminalLinearSeChecks } : {}),
 	};
 	return Object.keys(flags).length > 0 ? flags : undefined;
@@ -356,6 +364,7 @@ export function ws6ProgressFlagFields(flags: Ws6MilestoneReplyFlags): Partial<Ws
 			? { missingSampledStrata: flags.missingSampledStrata }
 			: {}),
 		...(flags.unboundedTails !== undefined ? { unboundedTails: flags.unboundedTails } : {}),
+		...(flags.openFieldNoise ? { openFieldNoise: flags.openFieldNoise } : {}),
 		...(flags.failedPhysicalLaw !== undefined
 			? { failedPhysicalLaw: flags.failedPhysicalLaw }
 			: {}),
