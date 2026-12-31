@@ -297,9 +297,38 @@ On authorization, freeze one integrated design and evidence manifest. Reconcile 
 
 ### Fast iteration
 
-1. **Localize once.** From a failing capture choose the first wrong value or largest exposed cost. State what must disappear, what must stay equal and what observation would disprove the fix. Reproduce on the smallest real operator, page pair, disconnected islands or dispatch boundary. Replay fixed inputs through the production code and fresh reference. Include the failing case. Bundle fixes on that dependency before mounting again.
-2. **Check the affected path.** Use focused unit tests and the matching `ONLY` part of [GPU parity](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs) such as `certify`, `retain` or `resident-repair`. For mounted work counts use [live-timeline](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs) with `QUICK=1 STEPS=cold,move,undo` or the shortest relevant sequence. Compare the same inputs to `REUSE=off REPAIR=off` and verify actual misses at the changed consumer. If it still reuses state, the control fails. Quick skips screenshots and defaults to stopping at lit. It proves neither picture quality nor adoption.
-3. **Escalate by claim.** Use normal capture with `SETTLE=1` for display or convergence. Use a large scene only for a scale-dependent failure or the integrated proof. Fail early on a wrong epoch, GPU refusal, invalid control, crash or timeout. Preserve the failure. `ALLOW_FALLBACK=1` diagnoses fallback only. Fix the small witness first. One refuting example stops a universal claim. A timing fluctuation does not. Reuse unaffected diagnostic evidence by source, harness, inputs and dependency under QEI. Run the frozen paired study at C3, once per affected comparison. No repeated full campaigns to tune a kernel.
+1. **Declare and falsify cheaply first.** Before running any room-scale or mounted experiment, state
+   the decision, mechanism, comparator, primary/protected endpoints, and what observation would
+   falsify the change. Follow the cheapest-credible-falsifier ladder:
+   - Run the independent FP64 witness suite (`node tools/qualification/witnesses/run.mjs`, <0.5 s) and
+     focused CPU/contract tests before launching multi-minute simulations or Chromium.
+   - Estimate measurement cost and check prerequisites before execution (`mounted.mjs --plan`,
+     `parity.mjs --plan`, `PLAN=1 photons.mjs`, and `validateExperimentManifest()` /
+     `assessControlDiscriminability()` in `tools/qualification/stats.mjs` to catch inert or
+     underpowered controls and impossible systematic floors upfront).
+   - Coordinate shared hardware (`node tools/qualification/coord.mjs status|preflight|run`): separate
+     exclusive `gpu-timing` workloads from core-budgeted `cpu-heavy` jobs so concurrent agents never
+     contaminate timing evidence or oversubscribe the floor M2.
+2. **Localize once and check the affected path.** From a failing capture choose the first wrong value
+   or largest exposed cost. Reproduce on the smallest real operator, page pair, disconnected islands
+   or dispatch boundary. Bundle fixes on that dependency before mounting again. Use focused unit tests
+   and the matching `ONLY` part(s) of [GPU parity](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs)
+   (such as `ONLY=certify,retain` or `resident-repair`, reusing cached frozen problem artifacts), or
+   `mounted.mjs --mechanism=<m>` for targeted mounted lanes. For mounted work counts use
+   [live-timeline](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs)
+   with `QUICK=1 STEPS=cold,move,undo` or the shortest relevant sequence. Compare the same inputs to
+   `REUSE=off REPAIR=off` and verify actual misses at the changed consumer. If it still reuses state,
+   the control fails. Quick skips screenshots and defaults to stopping at lit. It proves neither
+   picture quality nor adoption.
+3. **Escalate by claim and preserve failures.** Keep exploratory probes, confirmatory comparisons and
+   adoption campaigns distinct; never run repetitive full qualification during routine implementation.
+   Distinguish statistical insufficiency (`open` / wide CI), systematic error (model or contact mismatch)
+   and unsupported physics (missing path classes) rather than throwing more samples at a systematic
+   floor. Preserve unsuccessful and inconclusive runs: a failed gate stays failed and `--missing`
+   never silently resumes past a recorded failure. Reuse numerical sufficient statistics and cached
+   references only within demonstrated validity ([8-class reuse policy and CP05–17 playbook](../../qa/qei/experimental-efficiency.md)).
+   Use normal capture with `SETTLE=1` for display or convergence, and reserve the frozen paired study
+   for C3 / adoption. No repeated full campaigns to tune a kernel.
 
 From the repository root, check changed probes offline before spending GPU time. Use one output directory per comparison. The disabled-cache run stresses correctness and can also suppress reuse within a solve. Isolate a single mechanism for any claim of time saved.
 

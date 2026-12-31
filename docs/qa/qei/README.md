@@ -12,9 +12,12 @@ Node version is part of the evidence identity. A fresh worktree needs `npm ci` a
 `npm exec -w @portfolio/editor -- svelte-kit sync`.
 
 ```sh
-node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1-preview
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1-preview --plan
+node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --mechanism=relight,preview --preflight
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1 --missing
 node tools/qualification/report.mjs apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs --lane=ws1 --gates
+node tools/qualification/coord.mjs status
+node tools/qualification/witnesses/run.mjs
 ```
 
 | Lane | Runs | Waits on WS6/WS8 |
@@ -23,10 +26,19 @@ node tools/qualification/report.mjs apps/editor/tests/e2e/g4-stage-6b/witnesses.
 | `ws1` | WS1 full-scene readback, G4 publication, Preview, WS0 identity | no |
 | `integrated` (default) | every mounted witness, full journey | yes |
 
-`--witness=<id,...>` selects single witnesses; `--list` prints the plan and runs nothing;
-`--missing` skips witnesses with compatible acceptance evidence, which is also how an interrupted
-run is resumed. The runner refuses a busy host and a second concurrent qualification.
+`--witness=<id,...>` selects single witnesses; `--mechanism=<m,...>` selects witnesses by optical
+or lifecycle mechanism (`dielectric`, `spectral`, `explicit-u`, `relight`, `epoch`, `matte`, etc.);
+`--list` prints the phase plan and runs nothing; `--plan` prints a full dry-run with historical
+phase cost projections, exact changed files since the latest run, preserved failures and preflight
+blockers without launching Chromium; `--preflight` validates readiness and exits non-zero if blocked;
+`--missing` skips witnesses with compatible **passing** acceptance evidence (and exits non-zero if
+any selected witness has a preserved compatible failure — a failed gate never silently resumes past
+a recorded failure). The runner refuses a busy host and a second concurrent qualification.
 `--allow-contended` runs anyway and records diagnostic evidence.
+
+For the full G4 experimental cost audit, 8-class numerical reuse policy, reusable FP64 witnesses,
+statistical experimentation study, concurrent-agent hardware protocol (`coord.mjs`), and CP05–17
+playbook, see [experimental-efficiency.md](./experimental-efficiency.md).
 
 Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never committed.
 
@@ -59,11 +71,20 @@ Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never
   explicit-U path. They block WS8: #638 is not merge-ready until all three pass at acceptance tier on its
   head with `ws8-explicit-u.landed` set to `true`. WS8 also adds its own witnesses, regenerates
   `inventory.json`, and removes `ws8.spectral` from `OBLIGATIONS`.
-- **Offline references:** `cachedReference()` in `qei.mjs` keys an artifact by problem, algorithm,
-  precision, sampling and generator digest. The first producer is
-  [`gpu-parity`](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs), which keeps the CPU's
-  pictures of a frozen World. Its generator is the content of every file the CPU tracer is built from,
-  and it refuses to run if one of them is GPU code. What the GPU draws is never kept.
+- **Offline references & frozen problems:** `cachedReference()` and `cachedArtifact()` in `qei.mjs`
+  key immutable JSON and multi-file binary artifacts by problem, algorithm, precision, sampling and
+  generator digest (verified by SHA-256 on every read). Both
+  [`gpu-parity`](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs) (supporting `--plan`
+  and `--only=<parts>`) and
+  [`gpu-photons`](../../../apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs) (supporting
+  `PLAN=1` and comma-separated `ONLY=a,b`) cache their frozen problem artifacts and acquire the
+  exclusive `gpu-timing` lease via [`coord.mjs`](../../../tools/qualification/coord.mjs). What the
+  GPU draws is never kept.
+- **Numerical evidence & independent witnesses:** [`evidence-store.mjs`](../../../tools/qualification/evidence-store.mjs)
+  stores content-addressed sufficient statistics for numerical campaigns (supporting millisecond reader/judge
+  replays and component-level invalidation while failing closed on any sampling/support/RNG drift).
+  [`tools/qualification/witnesses/run.mjs`](../../../tools/qualification/witnesses/run.mjs) runs 10
+  independent FP64 mathematical/physical witnesses (`W01–W10`, <0.5 s) before expensive campaigns.
 
 A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
 in `need()`.
