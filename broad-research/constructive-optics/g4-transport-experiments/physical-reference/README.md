@@ -94,7 +94,58 @@ below what the judge can tell; `modes.py` shows them history by history. In a re
 other seeds, one of 77 Gallery pairs was `DIFFERS` (east lamp, `j-west-ceiling`, about 60 arrivals a batch). With twenty
 times the light the two agree there. So a `DIFFERS` at a pair whose thin charge is large may be chance. The rule still counts it as a failure.
 
-## Results
+## Results of the repair
+
+**The second holdout passed in both rooms.** It ran once, from `8d80c6e12`. The first holdout's failure stands below.
+
+| Must hold | Gallery | Hall |
+| --- | --- | --- |
+| 1. nothing `DIFFERS` | holds, 77 pairs | holds, 88 pairs |
+| 2. interval holds zero in 90% | 74 of 77 (96%) | 81 of 88 (92%) |
+| 3. returned light within 1% | +0.18% ±0.14% | −0.04% ±0.27% |
+| 4. planted errors of 4% and 10% never `agree`, and none planted, none found | holds | holds |
+
+| Verdicts | `agrees` | `open` | `DIFFERS` | dark | interval holds zero |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gallery, frozen sensors, canonical | 41 | 127 | 0 | 7 | 158 of 168 |
+| Hall, frozen sensors, canonical | 43 | 117 | 0 | 0 | 154 of 160 |
+| Gallery, second holdout | 28 | 49 | 0 | 0 | 74 of 77 |
+| Hall, second holdout | 30 | 58 | 0 | 0 | 81 of 88 |
+
+**The canonical tables replace the 135 and 193 of the first scoring, which used the air film and RGB tints. They leave
+244 of 328 pairs open**, more than before, since reverse ran shorter and the judge charges more. All but one of the open
+pairs lack precision; that one fails only on what is charged. Open is not agreement and supports no adoption. The owner's acceptance was
+of the 193; whether it covers these is the owner's to say. A small offset may remain: returned light is 0.2% higher in
+reverse in three of the four sets, with zero outside the 95% interval in two. It is far inside the 3% claim, and its cause is not known.
+
+**Controls** (`controls-2`). Every defect is found wherever it had to be: `no-side-exit` at 2 of 2, `hide-sliver` at 1 of 1,
+`direct-twice` at 29 of 29. `no-next-side-exit` changes nothing, as it should. **The two original failures stay
+failures**: `no-side-exit` as first defined, and `direct-twice` by its first criterion (every sensor in direct light),
+where 30 of 33 were found. The "30 of 31" once given here had put a 2% floor in after the fact.
+
+**What meets polished metal or glass first** (`histories`), as part of all light at a set of sensors. Moonlight by the flat panel
+in the Gallery: 3.24% forward and 3.25% reverse (±0.08), and 1.81% and 1.82% (±0.02) in the holdout; before the repair reverse found about
+an eighth of it. Sunlight by the Hall's ball: 0.743% and 0.728% (±0.027). The largest significant gap by ball or cylinder is
+0.03%, under the Gallery's centre lamp. **Only forward has sun or moon that meets a glass body first and then goes on past it.** That is 0.35% and 2.5% of the
+Gallery's sunlight at the two sets and up to 0.14% of the Hall's, but 17% at `centre-ceiling`, 15% at `j-mid-wall`,
+13% at `amber-ceiling`. Such pairs cannot `agree`. This is not checked by a second method anywhere.
+
+## Repair
+
+- *Moon by the flat panel.* The first holdout's miss was put down to the polished ball or cylinder. **That was wrong: it is the
+  flat mirror panel.** Reverse evaluated such light rightly but hardly ever looked for it. It now aims at the reflected sun, moon
+  and lit strips, with every aim counted in one density.
+- *Panes.* Reverse multiplied pane tints in RGB on its direct joins to sun, moon and lamps. That made it low by 0.48% (Hall sun), 0.39%
+  (Gallery sun) and 0.29% (moon in both). This was the unexplained 0.3–0.5%. Forward was right in both faults.
+- *Judge.* It let missing, doubled, cut and non-finite evidence through. `evidence.py` refuses it, and `test_judge.py` holds 23 such cases.
+  Zero spread on both sides with a gap is now `DIFFERS`. A history with fewer than 32 arrivals in a batch, with one arrival above 1% of the
+  sensor's light, or seen by one side only, is charged whole as systematic error.
+- *Pool.* It weighted by noise and treated sensors that share paths as separate. It now sums them within a batch. The "−0.03% ±0.03%" once
+  given here came from the old form and is withdrawn.
+
+## Results of the first scoring and holdout
+
+Kept as they came out, with the first judge. *Repair* corrects the causes given then.
 
 Units are lumens. `results/` holds the full tables: `<room>-1` the first scored runs, `<room>-2` after the
 one extension, then `controls`, `ladder`, `returned`, `tiles`, `hall-sky-tiles`, `east-oracle` and `audit`.
@@ -104,7 +155,7 @@ interval holds zero in 97.0% and 95.6% of the pairs. Open pairs lack precision; 
 between 1% and 3%, mostly in the dim light of moon and lamps. **They are not agreement.** The owner accepts the 193 as
 unresolved evidence. No estimator may be adopted on them. Precision is raised only where a later decision needs it.
 
-**The holdout failed in the Gallery and passed in the Hall.** It ran once and stands as it came out.
+**The first holdout failed in the Gallery and passed in the Hall.** It ran once and stands as it came out.
 
 | Must hold | Gallery | Hall |
 | --- | --- | --- |
@@ -116,12 +167,7 @@ unresolved evidence. No estimator may be adopted on them. Precision is raised on
 | 6. planted errors of 4% and 10% never `agree` | holds | holds |
 
 30 and 24 pairs agree, 39 and 56 are open. So **the judge is validated, and reverse only with a new limit**: it is low under
-sun and moon. New seeds with more light repeat that for the moon (−0.4% to −2.0% over five places). Most of it is light that
-meets the polished metal ball or cylinder before anything matte. The spot that throws the sun at a given place is so small
-that reverse seldom finds it. Forward without that light loses 0.6–0.9% at the brighter moon places of the Gallery, and
-1.7% of the returned light at `h-ball-floor` in the Hall, where reverse is 2.2% low. About 0.3% under the Gallery's sun
-and 0.5% under the Hall's moon have other causes, not found. Reverse was not mended, and no rule changed.
-`holdout-gallery`, `holdout-hall` and `holdout-cause` hold the tables.
+sun and moon. The causes are under *Repair*. `holdout-gallery`, `holdout-hall` and `holdout-cause` hold the tables.
 
 **Controls.** As defined before scoring, `hide-sliver` is found, `direct-twice` is found with one exception, and
 **`no-side-exit` failed**. Its widened form is post-scoring evidence and does not turn that into a pass.
@@ -130,7 +176,7 @@ and 0.5% under the Hall's moon have other causes, not found. Reverse was not men
 | --- | --- |
 | `no-side-exit` as defined | **not found**: `amber-ceiling` reads 2,066 for 2,044, `open` |
 | widened to every side, *after scoring* | at `amber-ceiling` (35.6 for 2,044) and five more sensors that the side exits light |
-| `direct-twice` | at 30 of the 31 sensors with over 2% direct light. West lamp at `sill` (12% direct) stays open: −9.1% ±8.6% |
+| `direct-twice` | **fails as defined**: at 30 of the 33 sensors in direct light. West lamp at `sill` (12% direct) reads −9.1% ±8.6%; the other two have under 2% |
 | `hide-sliver` | at `dark-sliver` under sun and sky. The strip holds 0.001–0.003% of the room's flux |
 
 **Production's totals by source** agree with the forward reference under production's own conventions, over 8
@@ -141,8 +187,8 @@ None of the 30 is significant after Holm's correction.
 - **West lamp**: the −0.23 W offset was noise. Reference 52.976 ±0.008 (standard error), production 52.90 (−0.13% ±0.29%)
   at the shipped count and 52.95 (−0.03% ±0.13%) at four times.
 - **Hall sky outliers**: a tail of rare light, not a loss. 10,116 tiles lie over 5 of their own errors low in one
-  capture, together −65%. In three other captures the same tiles are −1.4% ±0.5%. Eight replicates that all miss
-  understate their error. The 159 tiles of the ledger were not kept by name, so those very tiles were not retraced.
+  capture, together −65% (−28% in that capture's published field: the tiles were picked for being low). In three other captures the same
+  tiles are −1.4% ±0.5%, in eight at more light +1.0%. Eight replicates that all miss understate their error. The 159 tiles of the ledger were not kept by name, so those very tiles were not retraced: **open** for them.
   63 tiles stay high because of this comparison: cells cut by a floor inlay overlap as boxes.
 - **Common-mode errors**, which production shares with the C2 oracle:
   - *Contact.* **The owner has decided: the Gallery block touches its plinth. That is the canonical fixture.** The run
@@ -152,35 +198,30 @@ None of the 30 is significant after Holm's correction.
     block stands 1 cm clear.
   - *Colour.* Tints multiplied by wavelength instead of in RGB move totals by +0.4% (sun) and −0.4% (sky).
 
-**Returned light is low in production, and why.** On surfaces where returned light is at least 30% of the total,
-the total is 4.8% low in the Gallery and 5.4% low in the Hall. Counted as returned light alone it is 7.6% and 9.8% low.
-Light that arrives without a matte bounce agrees within 0.5%. The cause is **how production's diffuse exchange models
-the rooms**, not the references, not sampling and not publication:
+**Returned light is low in production, and why** (made anew in the repair). Lumens that arrive, on both sides, on one set of surfaces a
+room that was frozen on the full reference: 60 in the Gallery, 99 in the Hall, where returned light is over 30%.
+Errors are standard errors over 8 runs with separate seeds. The solver's exitance is read before publication.
 
-- *Not the references.* Forward and reverse agree on returned light alone to −0.03% ±0.03% in the Gallery and
-  −0.01% ±0.03% in the Hall (`pool.py`, standard error).
-- *Not publication or display.* The deficit is read from the exchange's solution, before either. What they
-  may add to returned light was not measured.
-- *Not its rays or its solver.* Another seed gives −7.8%, at least 8 times the rays −7.5%. Solving to 1e-7 for 1e-3
-  gives back 0.4 points.
-- *Not its operator.* Production's own exitance, carried one flight through the reference's room, lands within 0.7% as shipped
-  (−0.4% Gallery, −0.7% Hall) and 0.1% with the Gallery solved to 1e-7.
-- *Its idealisations.* Put into the reference one after another (`d1=`), they close the gap:
-
-| Reference, with | Production, Gallery | Production, Hall |
+| Simplification of production's exchange | Moves the reference, Gallery | Hall |
 | --- | ---: | ---: |
-| nothing changed | −7.6% | −9.8% |
-| panes that end returned light | +6.0% | −0.5% |
-| and light leaving evenly from each 0.5 m patch, also over a reveal that the pane divides | −2.9% | −0.1% |
-| and glass bodies passed straight | −2.1% | +0.4% |
-| and gloss as the exchange has it | −0.8% | −0.2% |
-| and the solver at 1e-7 | −0.3% | not run |
+| returned light ends at panes | −13.18% ±0.09 | −10.19% ±0.09 |
+| light leaves from anywhere on a 0.5 m patch, also one that a pane divides | +6.90% ±0.08 | +0.91% ±0.07 |
+| glass bodies are passed straight | −0.86% ±0.07 | −0.39% ±0.10 |
+| gloss as the exchange has it | −0.82% ±0.11 | −0.63% ±0.08 |
+| the first bounce is flat | +0.16% ±0.08 | +1.45% ±0.13 |
+| all five | −6.98% ±0.08 | −8.29% ±0.10 |
+| **Production against the full reference** | **−7.50% ±0.03** | **−8.20% ±0.04** |
+| Production against the reference with all five | −0.55% ±0.08 | +0.10% ±0.10 |
 
-The largest is the first: returned light that meets a pane is dropped, where the pane should pass most of it.
-Averaging over patches that straddle a pane hides over half of that in the Gallery, so mending the pane alone could
-overshoot. The order of the rows matters to their sizes. Single surfaces still scatter by several percent.
-`results/returned-causes.txt` holds the tables. **Not repaired here. Owner: checkpoint 17 of the
-[roadmap](../../../../docs/plans/t2-light-and-form/g4-roadmap.md), with checkpoint 08 where the exchange is assembled anew.**
+Each is put in alone, and also left out of the five (`returned-surfaces.txt`). They do not add up, since they act on
+each other. The earlier 7.6% and 9.8% chose surfaces by another rule and are replaced. Solver and sampling were varied apart in the
+Gallery: another seed −7.81%, the tolerance alone (1e-7 for 1e-3) −7.44%, the rays alone −7.60%, both −7.23%. So neither explains the gap.
+
+**A total can hide errors of single surfaces.** Against the full reference 48 of 60 and 80 of 99 surfaces are off by over 3% beyond
+3 errors. With all five put in, 32 of 60 and 46 of 99 still are, by 3.3% and 2.0% on average. In the Gallery more rays take that
+to 7 of 60 and 1.5%, so most of it is the exchange's own sampling; in the Hall that was not run. A reveal that a pane divides reads
++31%. What publication and display add was not measured.
+**Not repaired here. Owner: checkpoint 17 of the [roadmap](../../../../docs/plans/t2-light-and-form/g4-roadmap.md), with checkpoint 08 where the exchange is assembled anew.**
 
 **Tiles.** Under each light 3.7–12% of the light lies in whole, resolved tiles that stand over 3% and 5 errors
 apart. The gaps lie along edges of light and nearly cancel over a surface. In the tiles checked by hand, the
@@ -188,7 +229,8 @@ gathered samples before display smoothing lie nearer the reference than the publ
 
 **Checks.** Geometry: 1 of 50,960 rays differs in the Gallery (a graze between glass ball and plinth), none of
 53,254 in the Hall. Clear glass loses nothing. The forward reference meets the C2 oracle in the east bay:
-25 of 26 comparisons do not differ, and the last is 0.00004 lm that the oracle hardly samples.
+25 of 26 comparisons do not differ. **The last does** (skylight by solid glass, Holm p 0.0001): 0.00004 lm, under 0.01% of
+that place's skylight. The oracle follows three specular bounces, so it says nothing of returned light in the full room.
 
 ## Corrections made after scoring began
 
@@ -205,31 +247,52 @@ gathered samples before display smoothing lie nearer the reference than the publ
   (p 0.74), so that was chance.
 - The forward Hall block was first set on its plinth in the runs under production's conventions. Those were replaced.
 
-## To run it again
+## To check it and run it again
 
 ```
-B=<folder>; mkdir $B/r
-clang++ -O3 -std=c++20 -mcpu=native -Wall forward.cpp -o $B/forward
-clang++ -O3 -std=c++20 -mcpu=native -Wall reverse.cpp -o $B/reverse
-git show fd4650f6b:./reverse.cpp > $B/first.cpp && clang++ -O3 -std=c++20 -mcpu=native $B/first.cpp -o $B/reverse-first
-./holdout.sh $B gallery; ./holdout.sh $B hall
-python3 judge.py $B/r/gallery-HF $B/r/gallery-HR sun moon sky sky-ground gallery-light-{centre,east,west}
+./replay.sh <empty folder>      # seconds: unpacks raw/, checks every hash, judges again, compares with results/
 ```
 
-The same seed gives the same batches whatever the number of threads. The batches and the mounted captures are not
-committed, only the tables made from them. Each room of the holdout takes 15–20 minutes on eight threads.
+`raw/batches.tar.xz` holds every batch and history of the scored runs, the surface sums, and the runs of the first scoring and the probes.
+`raw/manifest.txt` has the sha256 of each, and of the mounted captures and cells (1.4 GB). Those are too large for Git and lie in
+`apps/editor/.perf-results/g4-cp05` of the primary worktree, which Git ignores; `archive.py check <folder>` tests a copy. **They exist only on that machine.**
+
+```
+B=<folder>
+for p in forward reverse; do git show 8d80c6e12:./$p.cpp > $B/$p.cpp; clang++ -O3 -std=c++20 -mcpu=native -Wall $B/$p.cpp -o $B/$p; done
+for r in gallery hall; do for k in holdout-2 frozen; do ./score.sh $B $r $k; done; done   # 90 minutes on eight threads
+./report.sh $B/scored results
+```
+
+The returned light: `cells.py`, `mechanisms.sh`, then `surfaces.py table`, from the captures. The first holdout: `holdout.sh`, with the
+programs of `f3ebd0589`, and `fd4650f6b` for `reverse-first`. The same seed gives the same batches whatever the number of threads.
+`pair.py`, `split.py`, `classes.py` and `returned.py` made the first tables and are kept for those only.
 
 ## Limits
 
-- 193 of 328 pairs are open. A later estimator can only be judged at sensors that `agree`, or after longer runs.
-- Reverse cannot find sun or moon that meets glass first. Forward alone, with the C2 oracle in the east bay, stands there.
-- Reverse is too noisy for a plinth that touches its block, so the canonical contact has forward and the C2 oracle there.
-- Reverse runs low, by up to about 2% where seen, on sun or moon that meets curved polished metal first. A `DIFFERS` or
-  a gap of that size under a sun or moon is not evidence against forward. Lamps and sky showed no such gap.
-- An eye must see the whole of its sensor (`eyes.py`): forward does not test the view.
+- 244 of 328 canonical pairs are open. A later estimator can only be judged at sensors that `agree`, or after longer runs.
+- Sun or moon that meets a glass body first and then goes on: forward alone (see above). The C2 oracle reaches it in the east bay only, up to three specular bounces.
+- A plinth that touches its block: reverse is too noisy under the sun, so forward and the C2 oracle stand alone.
+- Polished light followed by several bounces is still seldom found by reverse. The judge charges it instead.
+- Light that three or more panes throw back before anything opaque: none in 9.6e7 photons or more. The judge charges 0.02%.
+  Production's own cut-off of such series was not compared at glancing angles.
+- An eye must see the whole of its sensor (`places.py`): forward does not test the view.
 - `inputs/` has roughness 1 for textured stone and wood, because `surfaceShading` in production's `transport/shading.ts`
   does not read roughness maps, while its diffuse exchange uses their mean. Both references inherit the first. The effect
   on the light was not measured. Owner: checkpoint 17.
 - Both references read the same lights and materials from the mounted World. A wrong input there would go unseen.
 - Production's direct light from lamps without shadows is not like for like with the references.
 - Cut cells are left out of `tiles.py`.
+
+## Against the unchanged gates of checkpoint 05
+
+| Gate | State |
+| --- | --- |
+| Separate geometry, sheet and solid, forward and reverse | met; both read the same measured inputs |
+| Remote returns and eye masks | met on the frozen sensors |
+| Defects found: side exit, direct twice, dark sliver | met in forms declared before this run; the first forms failed and stay recorded |
+| 8 randomizations, 95% half-width at most a third of the tolerance, systematic error charged | **met at 84 of 328 canonical pairs and 58 of 165 of the holdout; open at the rest** |
+| Tail treatment for thin histories | met by the charge |
+| Support proof or bound for what is not seen | **in part**: panes and polished metal are bounded; glass-first light has forward's own interval only |
+| West lamp, Hall sky outliers, common-mode errors | west lamp met; outliers explained, the ledger's 159 tiles open; shared inputs untested |
+| No adoption while unresolved | kept: nothing is adopted |

@@ -61,6 +61,7 @@ def table(capture, full, others, show):
         q = np.average(np.abs(h), weights=ref.mean(0))
         print(f'{os.path.basename(o)[:26]:26s} ' + (f'moves the reference {100*t[0]:+7.3f}% ±{100*te[0]:.3f}  leaves production {100*g[0]:+7.3f}% ±{100*ge[0]:.3f}' if npz else f'{"":36s}  production       {100*g[0]:+7.3f}% ±{100*ge[0]:.3f}') + f'   mean gap of a surface {100*q:5.2f}%, {int((np.abs(h) > 3 * he + .03).sum())} of {len(use)} over 3% by 3 errors')
     if show:
+        print('surface by surface, against the full reference')
         (_, _), (h, he) = ratio(base, ref)
         for i in np.argsort(-ref.mean(0)): print(f'  {names[use[i]][0][-34:]:34s} {"xyz"[names[use[i]][1]]}{"-+"[names[use[i]][2] > 0]} {names[use[i]][3]:6.2f} {area[use[i]]:7.2f} m2  reference {ref.mean(0)[i]:10.5g} lm ±{100 * ref[:, i].std(ddof=1) / len(ref) ** .5 / ref.mean(0)[i]:.2f}%   production {100*h[i]:+7.2f}% ±{100*he[i]:.2f}')
 if __name__ == '__main__':

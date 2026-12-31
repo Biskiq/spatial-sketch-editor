@@ -1,0 +1,106 @@
+light                 sensor                 forward     reverse     diff    ±95%   Holm p    thin set aside  verdict
+moon                  j-cylinder-floor    2.7375e-06  2.6818e-06   -2.03%   3.22%        1   1.07%    0.000%  open
+moon                  j-upper-east        2.4777e-05  2.4625e-05   -0.61%   1.57%        1   0.20%    0.000%  open
+moon                  j-cross-wall        3.1588e-06  3.2161e-06    1.81%   2.44%        1   0.09%    0.000%  open
+moon                  j-south-ground      2.6098e-06   2.537e-06   -2.79%   6.43%        1   0.21%    0.000%  open
+moon                  j-north-floor       4.2147e-06  4.2052e-06   -0.23%   3.04%        1   0.75%    0.000%  open
+moon                  j-roof-corner        2.847e-05  2.8781e-05    1.09%   3.10%        1   0.02%    0.000%  open
+moon                  j-low-ceiling        2.618e-06  2.5265e-06   -3.50%   4.26%        1   0.82%    0.000%  open
+moon                  j-upper-wall        1.3812e-05  1.3606e-05   -1.49%   2.74%        1   0.04%    0.000%  open
+moon                  j-alcove-wall       1.3157e-07   1.204e-07   -8.50%  23.91%        1 100.02%    0.000%  open
+moon                  j-eye-upper.matte   6.1282e-06  6.0624e-06   -1.07%   1.53%        1   0.02%    0.000%  open
+moon                  j-eye-upper.gloss   3.0899e-07  3.1163e-07    0.86%   4.16%        1   2.23%    0.000%  open
+sun                   j-cylinder-floor        42.272      42.869    1.41%   4.77%        1   0.38%    0.086%  open
+sun                   j-upper-east             253.3      250.48   -1.12%   1.80%        1   0.10%    0.002%  open
+sun                   j-cross-wall            4139.8      4132.1   -0.19%   0.43%        1   0.03%    0.001%  agrees
+sun                   j-south-ground          524.22      519.71   -0.86%   2.36%        1   0.06%    0.009%  open
+sun                   j-north-floor           82.631      83.466    1.01%   3.17%        1   0.19%    0.086%  open
+sun                   j-roof-corner            81.48      85.569    5.02%   4.10%        1   0.85%    0.007%  open
+sun                   j-low-ceiling           195.65       195.9    0.13%   2.36%        1   0.44%    0.059%  open
+sun                   j-upper-wall            28.445      28.276   -0.60%   3.89%        1   0.37%    0.001%  open
+sun                   j-alcove-wall           9.5649      9.8262    2.73%  12.25%        1  87.29%    0.152%  open
+sun                   j-eye-upper.matte       4.6792       4.759    1.71%   8.61%        1  50.28%    0.032%  open
+sun                   j-eye-upper.gloss      0.23709     0.23206   -2.12%  14.92%        1  46.41%    0.029%  open
+hall-lamp-east        j-cylinder-floor        9.0665      9.0503   -0.18%   0.45%        1   0.06%    0.000%  agrees
+hall-lamp-east        j-upper-east            2.5611      2.5681    0.27%   0.57%        1   0.11%    0.000%  agrees
+hall-lamp-east        j-cross-wall            3.5918       3.587   -0.13%   0.41%        1   0.04%    0.000%  agrees
+hall-lamp-east        j-south-ground          5.4542      5.4609    0.12%   0.34%        1   0.04%    0.000%  agrees
+hall-lamp-east        j-north-floor           5.8809      5.8814    0.01%   0.31%        1   0.02%    0.000%  agrees
+hall-lamp-east        j-roof-corner           2.2578      2.2608    0.13%   0.83%        1   0.09%    0.000%  agrees
+hall-lamp-east        j-low-ceiling           3.4347      3.4392    0.13%   0.59%        1   0.09%    0.000%  agrees
+hall-lamp-east        j-upper-wall           0.58982     0.58612   -0.63%   0.93%        1   0.61%    0.000%  agrees
+hall-lamp-east        j-alcove-wall          0.66384     0.66476    0.14%   1.07%        1   0.15%    0.000%  open
+hall-lamp-east        j-eye-upper.matte      0.10541     0.10457   -0.80%   0.84%        1   0.22%    0.000%  agrees
+hall-lamp-east        j-eye-upper.gloss    0.0048652   0.0049075    0.87%   2.40%        1   0.23%    0.000%  open
+hall-lamp-gallery     j-cylinder-floor        2.0442      2.0493    0.25%   0.59%        1   0.12%    0.000%  agrees
+hall-lamp-gallery     j-upper-east            2.8271      2.8267   -0.02%   0.33%        1   0.12%    0.000%  agrees
+hall-lamp-gallery     j-cross-wall            2.8605      2.8505   -0.35%   0.74%        1   0.08%    0.000%  agrees
+hall-lamp-gallery     j-south-ground         0.80494     0.80371   -0.15%   0.95%        1   0.35%    0.000%  agrees
+hall-lamp-gallery     j-north-floor           1.8087      1.8161    0.41%   0.67%        1   0.11%    0.000%  agrees
+hall-lamp-gallery     j-roof-corner            3.541      3.5447    0.10%   0.58%        1   0.04%    0.000%  agrees
+hall-lamp-gallery     j-low-ceiling          0.77887     0.77414   -0.61%   0.94%        1   0.49%    0.000%  agrees
+hall-lamp-gallery     j-upper-wall            1.7499       1.753    0.18%   0.71%        1   0.10%    0.000%  agrees
+hall-lamp-gallery     j-alcove-wall          0.04536    0.043857   -3.31%   3.25%        1   0.09%    0.000%  open
+hall-lamp-gallery     j-eye-upper.matte      0.49156     0.49019   -0.28%   0.45%        1   0.05%    0.000%  agrees
+hall-lamp-gallery     j-eye-upper.gloss     0.023619    0.023757    0.58%   1.44%        1   0.06%    0.000%  open
+hall-lamp-west        j-cylinder-floor        1.5811      1.5841    0.19%   0.67%        1   0.28%    0.000%  agrees
+hall-lamp-west        j-upper-east           0.75587     0.74977   -0.81%   0.69%        1   0.16%    0.000%  agrees
+hall-lamp-west        j-cross-wall            15.319      15.332    0.09%   0.30%        1   0.03%    0.000%  agrees
+hall-lamp-west        j-south-ground          19.788      19.762   -0.13%   0.15%        1   0.02%    0.000%  agrees
+hall-lamp-west        j-north-floor           2.1906      2.1951    0.20%   0.41%        1   0.13%    0.000%  agrees
+hall-lamp-west        j-roof-corner           5.8734       5.883    0.16%   0.54%        1   0.05%    0.000%  agrees
+hall-lamp-west        j-low-ceiling           3.7705      3.7761    0.15%   0.37%        1   0.05%    0.000%  agrees
+hall-lamp-west        j-upper-wall            2.0092      2.0092   -0.00%   0.44%        1   0.15%    0.000%  agrees
+hall-lamp-west        j-alcove-wall          0.34736     0.35125    1.12%   0.68%     0.33   0.30%    0.000%  agrees
+hall-lamp-west        j-eye-upper.matte      0.34707     0.34528   -0.52%   0.52%        1   0.05%    0.000%  agrees
+hall-lamp-west        j-eye-upper.gloss     0.013988    0.013951   -0.26%   1.08%        1   0.06%    0.000%  open
+hall-west-fixture     j-cylinder-floor      0.017693    0.017619   -0.41%   2.51%        1   1.32%    0.000%  open
+hall-west-fixture     j-upper-east         0.0069276   0.0063157   -8.83%   5.42%     0.37   1.10%    0.000%  open
+hall-west-fixture     j-cross-wall           0.18689     0.18745    0.30%   1.54%        1   0.15%    0.000%  open
+hall-west-fixture     j-south-ground          0.9781      0.9771   -0.10%   0.70%        1   0.02%    0.000%  agrees
+hall-west-fixture     j-north-floor         0.039292    0.039655    0.93%   4.99%        1   0.06%    0.000%  open
+hall-west-fixture     j-roof-corner         0.021934    0.023307    6.26%   7.40%        1   1.24%    0.000%  open
+hall-west-fixture     j-low-ceiling         0.056635    0.056729    0.16%   2.46%        1   0.18%    0.000%  open
+hall-west-fixture     j-upper-wall         0.0045269   0.0048987    8.21%  10.50%        1   1.29%    0.000%  open
+hall-west-fixture     j-alcove-wall         0.013682    0.013799    0.85%   5.40%        1   1.20%    0.000%  open
+hall-west-fixture     j-eye-upper.matte   0.00079294  0.00075897   -4.28%   9.23%        1   1.14%    0.000%  open
+hall-west-fixture     j-eye-upper.gloss   3.5753e-05  3.5329e-05   -1.19%  36.42%        1 104.34%    0.000%  open
+sky                   j-cylinder-floor         19.61      19.959    1.78%   2.00%        1   1.60%    0.000%  open
+sky                   j-upper-east            291.59      291.34   -0.09%   1.96%        1   0.11%    0.000%  open
+sky                   j-cross-wall            79.832      80.537    0.88%   3.21%        1   0.89%    0.000%  open
+sky                   j-south-ground          132.33      133.22    0.67%   2.24%        1   0.78%    0.000%  open
+sky                   j-north-floor           65.637      65.108   -0.81%   2.08%        1   0.57%    0.000%  open
+sky                   j-roof-corner           416.41      413.53   -0.69%   1.47%        1   2.47%    0.000%  open
+sky                   j-low-ceiling           78.171      78.815    0.82%   1.71%        1   0.48%    0.000%  open
+sky                   j-upper-wall            313.54      312.89   -0.21%   1.44%        1   0.80%    0.000%  open
+sky                   j-alcove-wall           2.7543      3.1102   12.92%  14.77%        1  90.30%    0.000%  open
+sky                   j-eye-upper.matte       50.781      51.468    1.35%   1.90%        1   2.04%    0.000%  open
+sky                   j-eye-upper.gloss       2.8531      2.8334   -0.69%   3.39%        1   9.98%    0.000%  open
+sky-ground            j-cylinder-floor        12.514      12.506   -0.06%   1.79%        1   0.25%    0.000%  open
+sky-ground            j-upper-east             82.18      81.878   -0.37%   2.18%        1   0.57%    0.000%  open
+sky-ground            j-cross-wall             16.65      17.206    3.34%   2.47%        1   3.93%    0.000%  open
+sky-ground            j-south-ground          23.921      23.855   -0.27%   2.03%        1   1.20%    0.000%  open
+sky-ground            j-north-floor            18.38          19    3.37%   2.12%     0.43   0.33%    0.000%  open
+sky-ground            j-roof-corner           156.12      157.67    0.99%   2.15%        1   0.68%    0.000%  open
+sky-ground            j-low-ceiling           18.885      18.754   -0.70%   1.85%        1   0.61%    0.000%  open
+sky-ground            j-upper-wall            51.029      51.164    0.26%   1.59%        1   1.10%    0.000%  open
+sky-ground            j-alcove-wall          0.85324     0.92131    7.98%  17.01%        1 108.27%    0.000%  open
+sky-ground            j-eye-upper.matte       15.555      15.517   -0.25%   2.05%        1   1.55%    0.000%  open
+sky-ground            j-eye-upper.gloss      0.65141     0.64046   -1.68%   3.36%        1  14.22%    0.000%  open
+{'agrees': 30, 'open': 58, 'DIFFERS': 0, 'dark': 0} interval holds zero 81/88
+
+moon                  returned light, reverse over forward  -0.32% ±1.13% (95%)
+sun                   returned light, reverse over forward  -0.51% ±0.97% (95%)
+hall-lamp-east        returned light, reverse over forward  +0.10% ±0.22% (95%)
+hall-lamp-gallery     returned light, reverse over forward  +0.07% ±0.27% (95%)
+hall-lamp-west        returned light, reverse over forward  +0.11% ±0.13% (95%)
+hall-west-fixture     returned light, reverse over forward  +0.10% ±0.72% (95%)
+sky                   returned light, reverse over forward  -0.25% ±0.84% (95%)
+sky-ground            returned light, reverse over forward  +0.39% ±1.41% (95%)
+all lights alike      returned light, reverse over forward  -0.04% ±0.27% (95%)
+
+planted +0%: {'agrees': 46, 'open': 42, 'DIFFERS': 0, 'dark': 0}
+planted +4%: {'agrees': 0, 'open': 14, 'DIFFERS': 74, 'dark': 0}
+planted -4%: {'agrees': 0, 'open': 16, 'DIFFERS': 72, 'dark': 0}
+planted +10%: {'agrees': 0, 'open': 3, 'DIFFERS': 85, 'dark': 0}
+planted -10%: {'agrees': 0, 'open': 3, 'DIFFERS': 85, 'dark': 0}

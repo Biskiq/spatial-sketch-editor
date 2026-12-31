@@ -1,0 +1,94 @@
+light                 sensor                 forward     reverse     diff    ±95%   Holm p    thin set aside  verdict
+moon                  j-north-wall         4.832e-06  4.8198e-06   -0.25%   1.16%        1   0.14%    0.000%  open
+moon                  j-south-floor       5.0485e-06  5.0634e-06    0.30%   1.70%        1   0.21%    0.000%  open
+moon                  j-west-ceiling      1.4602e-07  1.3653e-07   -6.50%  14.11%        1   7.12%    0.000%  open
+moon                  j-mid-wall          4.1864e-06  4.2037e-06    0.41%   2.12%        1   0.51%    0.000%  open
+moon                  j-east-ceiling      4.7239e-05  4.7377e-05    0.29%   0.71%        1   0.03%    0.000%  agrees
+moon                  j-panel-floor        0.0008106  0.00081056   -0.00%   0.11%        1   0.02%    0.000%  agrees
+moon                  j-ball-plinth       1.1546e-09  1.5177e-09   31.45%  49.91%        1 131.47%    0.000%  open
+moon                  j-partition         5.5274e-06  5.5481e-06    0.37%   2.42%        1   0.03%    0.000%  open
+moon                  j-bench             1.0424e-08  1.3092e-08   25.59%  29.94%        1 128.90%    0.000%  open
+moon                  j-eye-floor.matte   1.3569e-06  1.3513e-06   -0.41%   1.85%        1   0.17%    0.000%  open
+moon                  j-eye-floor.gloss   6.2975e-08  6.5618e-08    4.20%   4.24%        1   0.36%    0.000%  open
+sun                   j-north-wall            250.48      252.43    0.78%   0.82%        1   0.02%    2.218%  open
+sun                   j-south-floor            550.9       550.9    0.00%   0.49%        1   0.02%    1.453%  agrees
+sun                   j-west-ceiling          178.62      179.58    0.54%   1.03%        1   0.20%    0.976%  open
+sun                   j-mid-wall              67.313      67.763    0.67%   1.16%        1   0.09%   14.923%  open
+sun                   j-east-ceiling          2402.7        2412    0.39%   0.41%        1   0.02%    1.829%  agrees
+sun                   j-panel-floor           918.48      1039.6   13.19%  17.49%        1  48.20%    4.244%  open
+sun                   j-ball-plinth            2.332      2.2236   -4.65%   4.84%        1   1.88%    0.219%  open
+sun                   j-partition             36.058      37.141    3.00%   4.11%        1   0.03%    8.999%  open
+sun                   j-bench                 6.6012      6.4608   -2.13%   5.62%        1   0.47%    0.915%  open
+sun                   j-eye-floor.matte       3511.1      3523.1    0.34%   0.10%   0.0003   0.02%    0.075%  agrees
+sun                   j-eye-floor.gloss       163.13      163.14    0.01%   0.11%        1   0.02%    0.081%  agrees
+gallery-light-centre  j-north-wall           0.11464     0.11534    0.61%   1.40%        1   0.82%    0.000%  open
+gallery-light-centre  j-south-floor         0.049352    0.049555    0.41%   1.76%        1   0.62%    0.000%  open
+gallery-light-centre  j-west-ceiling          0.4666     0.45731   -1.99%   1.19%     0.24   0.21%    0.000%  open
+gallery-light-centre  j-mid-wall              16.104      16.096   -0.06%   0.13%        1   0.02%    0.000%  agrees
+gallery-light-centre  j-east-ceiling          0.1424     0.14406    1.17%   3.42%        1   1.68%    0.000%  open
+gallery-light-centre  j-panel-floor         0.071693    0.072009    0.44%   2.40%        1   0.42%    0.000%  open
+gallery-light-centre  j-ball-plinth        0.0025663   0.0025255   -1.59%  10.17%        1  75.20%    0.000%  open
+gallery-light-centre  j-partition             14.505      14.516    0.08%   0.23%        1   0.02%    0.000%  agrees
+gallery-light-centre  j-bench               0.028171    0.027172   -3.55%   2.30%     0.52   2.31%    0.000%  open
+gallery-light-centre  j-eye-floor.matte     0.021842    0.021925    0.38%   1.20%        1   1.30%    0.000%  open
+gallery-light-centre  j-eye-floor.gloss    0.0019689   0.0019727    0.19%   2.52%        1   1.66%    0.000%  open
+gallery-light-east    j-north-wall            7.2917      7.2857   -0.08%   0.32%        1   0.02%    0.000%  agrees
+gallery-light-east    j-south-floor           3.6807      3.6882    0.20%   0.63%        1   0.02%    0.000%  agrees
+gallery-light-east    j-west-ceiling        0.018093    0.017205   -4.91%   5.70%        1   3.44%    0.000%  open
+gallery-light-east    j-mid-wall             0.25536     0.25302   -0.92%   1.57%        1   0.78%    0.000%  open
+gallery-light-east    j-east-ceiling          6.6458      6.6843    0.58%   1.26%        1   0.02%    0.000%  open
+gallery-light-east    j-panel-floor           12.152      12.185    0.27%   0.57%        1   0.02%    0.000%  agrees
+gallery-light-east    j-ball-plinth       8.4595e-05  8.2522e-05   -2.45%  52.67%        1 109.90%    0.000%  open
+gallery-light-east    j-partition           0.061083      0.0601   -1.61%   2.87%        1   0.66%    0.000%  open
+gallery-light-east    j-bench             0.00081858  0.00075592   -7.65%  16.09%        1 103.30%    0.000%  open
+gallery-light-east    j-eye-floor.matte        1.094      1.0934   -0.05%   0.56%        1   0.02%    0.000%  agrees
+gallery-light-east    j-eye-floor.gloss     0.052753    0.052585   -0.32%   0.35%        1   0.03%    0.000%  agrees
+gallery-light-west    j-north-wall         0.0010981   0.0011322    3.11%  17.87%        1 106.44%    0.000%  open
+gallery-light-west    j-south-floor        0.0017475   0.0018129    3.74%  14.33%        1 107.12%    0.000%  open
+gallery-light-west    j-west-ceiling          15.355      15.379    0.16%   0.19%        1   0.02%    0.000%  agrees
+gallery-light-west    j-mid-wall            0.061165    0.061742    0.94%   1.62%        1   0.53%    0.000%  open
+gallery-light-west    j-east-ceiling       0.0053588   0.0054391    1.50%  10.26%        1  10.95%    0.000%  open
+gallery-light-west    j-panel-floor        0.0084442   0.0088381    4.67%   5.98%        1   5.38%    0.000%  open
+gallery-light-west    j-ball-plinth          0.11116     0.11144    0.26%   1.87%        1   1.90%    0.000%  open
+gallery-light-west    j-partition            0.11208     0.11222    0.12%   2.02%        1   1.89%    0.000%  open
+gallery-light-west    j-bench                 14.158      14.174    0.11%   0.26%        1   0.03%    0.000%  agrees
+gallery-light-west    j-eye-floor.matte   0.00076211  0.00080805    6.03%   9.63%        1  44.91%    0.000%  open
+gallery-light-west    j-eye-floor.gloss   6.3355e-05  7.4866e-05   18.17%  29.87%        1  54.46%    0.000%  open
+sky                   j-north-wall            136.17      136.55    0.28%   0.71%        1   0.09%    0.000%  agrees
+sky                   j-south-floor           320.33      320.93    0.19%   0.93%        1   0.24%    0.000%  agrees
+sky                   j-west-ceiling          225.65      225.81    0.07%   0.89%        1   0.30%    0.000%  agrees
+sky                   j-mid-wall              397.96       397.1   -0.22%   0.41%        1   0.12%    0.000%  agrees
+sky                   j-east-ceiling          322.79       321.1   -0.52%   0.64%        1   0.12%    0.000%  agrees
+sky                   j-panel-floor           457.87      457.23   -0.14%   0.50%        1   0.05%    0.000%  agrees
+sky                   j-ball-plinth           9.8313      9.7017   -1.32%   2.55%        1   2.37%    0.000%  open
+sky                   j-partition             356.79      355.28   -0.42%   0.61%        1   0.15%    0.000%  agrees
+sky                   j-bench                 25.521       25.74    0.86%   2.12%        1   1.70%    0.000%  open
+sky                   j-eye-floor.matte       116.77      117.48    0.61%   0.71%        1   0.20%    0.000%  agrees
+sky                   j-eye-floor.gloss       6.1142      6.0905   -0.39%   1.45%        1   2.34%    0.000%  open
+sky-ground            j-north-wall            32.581      32.561   -0.06%   1.76%        1   0.80%    0.000%  open
+sky-ground            j-south-floor           52.386      52.276   -0.21%   0.94%        1   0.46%    0.000%  agrees
+sky-ground            j-west-ceiling          239.77      239.62   -0.06%   0.68%        1   0.10%    0.000%  agrees
+sky-ground            j-mid-wall              98.198       97.68   -0.53%   0.56%        1   0.29%    0.000%  agrees
+sky-ground            j-east-ceiling          345.48      344.42   -0.31%   0.76%        1   0.03%    0.000%  agrees
+sky-ground            j-panel-floor           83.578      82.957   -0.74%   0.92%        1   0.16%    0.000%  agrees
+sky-ground            j-ball-plinth           1.6982      1.7017    0.21%   2.76%        1   8.28%    0.000%  open
+sky-ground            j-partition             52.162      52.503    0.65%   1.54%        1   0.47%    0.000%  open
+sky-ground            j-bench                 9.4595      9.3471   -1.19%   1.88%        1   3.42%    0.000%  open
+sky-ground            j-eye-floor.matte       15.425      15.427    0.01%   1.02%        1   0.43%    0.000%  open
+sky-ground            j-eye-floor.gloss       0.6656     0.66734    0.26%   3.87%        1   2.92%    0.000%  open
+{'agrees': 28, 'open': 49, 'DIFFERS': 0, 'dark': 0} interval holds zero 74/77
+
+moon                  returned light, reverse over forward  +0.13% ±0.48% (95%)
+sun                   returned light, reverse over forward  +0.43% ±0.27% (95%)
+gallery-light-centre  returned light, reverse over forward  +0.16% ±0.17% (95%)
+gallery-light-east    returned light, reverse over forward  +0.19% ±0.49% (95%)
+gallery-light-west    returned light, reverse over forward  +0.23% ±0.15% (95%)
+sky                   returned light, reverse over forward  -0.03% ±0.36% (95%)
+sky-ground            returned light, reverse over forward  +0.12% ±0.58% (95%)
+all lights alike      returned light, reverse over forward  +0.18% ±0.14% (95%)
+
+planted +0%: {'agrees': 43, 'open': 34, 'DIFFERS': 0, 'dark': 0}
+planted +4%: {'agrees': 0, 'open': 21, 'DIFFERS': 56, 'dark': 0}
+planted -4%: {'agrees': 0, 'open': 25, 'DIFFERS': 52, 'dark': 0}
+planted +10%: {'agrees': 0, 'open': 12, 'DIFFERS': 65, 'dark': 0}
+planted -10%: {'agrees': 0, 'open': 12, 'DIFFERS': 65, 'dark': 0}
