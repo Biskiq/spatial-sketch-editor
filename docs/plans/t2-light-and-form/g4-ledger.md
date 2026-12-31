@@ -9,6 +9,8 @@
 **Checkpoint 05 remains open after re-review of [draft #648](https://github.com/Biskiq/spatial-sketch-editor/pull/648).** [Evidence and restrictions](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md).
 The v1 second holdout met its four numerical checks. The first Gallery failure and original control failures stand. Restoring the declared room-wide Holm family gives **28/29** replacement direct duplications, missing west lamp at `sill`. The owner keeps 244 canonical comparisons unresolved with no other waiver. The other 84 historical agreements do not qualify the corrected spectral estimators. Root diagnostics expose sparse tails. Solar glass-first histories, pane support, common inputs and the original 159 Hall tiles remain unresolved. No adoption.
 
+**A second version (v2) is built and frozen, and waits for the owner's approval before its one run.** [Protocol, permitted uses and forecast](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md). An agreement there qualifies the total light of one source at one sensor, and no component. No new holdout has been traced.
+
 On fixed v1 surfaces, production is 7.50% and 8.20% below forward in Gallery and Hall. Pane termination is a large contributor in interacting ablations. Aggregate cancellation leaves local discrepancies. CP08 and CP17 own production exchange work. CP05 retains independent qualification.
 
 ## Historical evidence

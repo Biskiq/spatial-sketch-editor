@@ -6,7 +6,129 @@ follows paths from frozen sensors back to the lights through hand-written one-si
 sheet, glass, gloss, spectrum and light joining. They share only `inputs/<room>.txt`: the numbers of
 lights, sky and materials that `capture.mjs` read out of the mounted Worlds.
 
-## Re-review decision · CP05 remains open
+## Qualification protocol `g4-cp05-v2`, set before it runs
+
+[`qualification.json`](./qualification.json) pins every program, reader, input and sensor by sha256, with all seeds, counts and gates, the compiler with
+its flags, and the versions of what runs it. `qualify.py` works out the whole manifest again and refuses it unless it is the same to the last byte. It runs each line once and logs it. The gates are those of v1. None is relaxed.
+
+**What changed, and why.**
+- *Reverse* finds sun and moon that meet one glass body first (classes 5 and 6), light by polished metal, and any series of panes. Before,
+  the first was missing and the last cut at two. Its `glass` mode aims by maps traced from the glass bodies themselves. Light through two
+  separate bodies on one way is in forward alone. None reached a sensor in 1.9 × 10⁸ photons a room.
+- *Forward* raises the weight of a photon at two places only: at the draw of a wavelength below, and in roulette, which lifts it to at most a
+  tenth of what it was at the start. So no photon is ever worth more to the eye than its start / .9. Of the two lobes of a surface each goes on with a chance of at least what it keeps.
+  Where dispersive glass lets one of the 16 wavelengths go on, it is drawn nine times in ten by what each is worth to the eye, so the photon
+  is worth at most 1/.9 of the mean of the 16. Before, it could be worth the best of all 8,000: 3.4 times as much, and every bound with it.
+- *Rare histories.* The screens stand: under 32 positive roots, or one root above 1% of the absolute mass, in any batch. A history that trips
+  one, or that nobody met, is no longer judged by what was seen. It is charged whole at an upper bound that holds with 99% confidence over all pairs together (WS6, bounded scores, `judge.enclosed`):
+  what one photon can be worth follows from how photons are drawn, and 1% is split over 1,000 pairs and every choice of the histories. The
+  bound (`judge.score`) takes the better of a second-moment bound and Chernoff's. First and second landings of a photon are kept apart: only
+  what comes behind the second is bounded by what the surface sends back. The first form of this bound, seen only in development, charged every
+  landing as if it came back for ever. On the second Hall holdout at the planned counts it left all 88 pairs open, and no planted error could
+  have been told from none, so it was replaced before the freeze. No gate moved. The rest must agree by itself too. `forward.cpp` encloses what each kind of
+  surface sends back over every angle at once, by interval arithmetic (`sends`), so no sum is taken on trust. That rests on the maths library being as exact as it says, and on reflection
+  at a smooth face growing toward grazing. It must be at most 1 for every
+  surface of the room, or the reader refuses the run. The table of a gloss is finer near grazing than in v1, where one row for the thin pane,
+  which no surface uses, came to 1.05. A photon may fork: what its first two branches land is bounded by itself, and any later branch by the
+  chance of a third fork. `evidence.bounds` ties every line of landings to its history. It cannot tell
+  a wrong reflectance or count of forks that forward itself wrote: those rest on the program, and on its log's hashes from then on. Without the tie a lost line once turned `open` into `agrees`. A pair stays `open` where there is no
+  such bound (gloss toward an eye), where one side meets a history well and the other never does, and where reverse finds more than the bound.
+  So `agrees` now says more than in v1, where any rare history left a pair open: it may cover rare light, charged in full. The bound is on what
+  forward could have missed. A rare path that forward lacks and reverse never met would still go unseen.
+- *Inputs.* `materials.py` works out every material, the sheet colour, the lamps and their shadow flags again from the authored catalogue and
+  textures, without the capture. All are as authored.
+
+**Holdout.** `sensors/<room>-holdout-3.txt`: twelve places a room, drawn by lot (`places.py … draw`), bare in both programs and clear of all older
+sensors. No light has been computed there. Rehearsals use the second holdout, whose light is known.
+
+| Gate | Must hold |
+| --- | --- |
+| Difference | no pair of either room `DIFFERS`, frozen or holdout |
+| Coverage | the 95% interval holds zero in 90% of the lit pairs of each holdout |
+| Returned light | pooled over each holdout, for all sensors and for incident flux alone: within 1%, half-width below ⅓% |
+| Planted | an error of 4% or 10% never `agrees`; with none planted nothing `DIFFERS` and something `agrees` |
+| Controls, Holm over all lit pairs | `no-side-exit` at 5 of 5, with `amber-ceiling`, where it was first declared and failed; `hide-sliver` 1 of 1; `direct-twice` 29 of 29; the untouched and the impossible defect nowhere |
+| Scope | a pair is qualified only where it `agrees` |
+
+**Excluded beforehand.** Gloss toward an eye. The picture on the print (its mean is not checked). The gloss of travertine, walnut and warm plaster:
+production's `surfaceShading` gives textured finishes the roughness factor, not the texture (travertine 1 for a mean of .037), and both references
+take that number from it, so their agreement says nothing about it. That repair belongs to CP08 and CP17. The 159 Hall tiles of v1 have no
+identifiers and stay open. On whole regions that share no tile, [Hall sky is +0.47% ±0.50%](./results/hall-disjoint.txt).
+
+**What an agreement may be used for.** It qualifies one number: all the light of one source at one sensor, within 3%. Errors that cancel within it stay
+unseen: with a fifth of the gloss counted as returned light the judge still says `agrees`, as it should. So no component is qualified (direct, pane,
+glass, gloss, returned), nor a map, another place, a sum over sources, or a rule for sampling. `scope.py` writes this beside every result, with the
+components as a diagnosis and no authority of its own (`test_errors_that_cancel`).
+
+**When an agreement may be used at all.** Only when the whole formal run has passed: all four stages recorded, every gate passed, and all of it read again by
+`qualify.py report`, which then writes `qualified.json`. `scope.total` takes that folder, checks the log, the manifest and the readings against it, and returns
+the total of an agreeing pair. Rehearsals, development probes, unfinished runs and failed runs are diagnosis, also where single pairs agree and also for the stages
+that passed before the failure. `total` refuses them all. This guards against mistakes, not against somebody who writes these files by hand or reads the raw ones.
+
+| Checkpoint | May use | May not take from it |
+| --- | --- | --- |
+| CP12 | agreeing totals, to see that old estimators on shared rows still give the same light; the controls, to see that a lost or doubled path is found | that one guard, pane order or row is right by itself |
+| CP13 | agreeing totals of sun, moon and sky, where there are any | the split between points and integrated arms, sky against ground |
+| CP14 | the way both tracers treat glass, as code to compare with; agreeing totals that hold light through glass, as totals | light through pane or solid alone, and orders within a solid. They need the east oracle or a test of their own |
+| CP15 | both references as sources of variance to study | which of gloss, pane or returned light is wrong when a total is wrong, or right when it agrees |
+| CP16 | agreeing totals as fixed targets at equal work | any claim of a lower error by component or by family |
+| CP17 | agreeing totals as end checks of the whole | coverage by family, the returned-light deficit, gloss and roughness maps: each needs evidence for that component |
+
+A checkpoint that needs one component declares its own comparison of that component, with its bound, seeds and family of tests, before it looks. The raw
+batches keep all classes for that.
+
+**What is cut off, and what is known of it.** As read, the other cut-offs in `reverse.cpp` only choose where it looks, and cost time, not light. These do end
+light. The list comes from reading both programs, not from a proof that it is whole.
+*Proven* follows from the program for every path. *Calculated* is a number worked out for one case. *Observed* is what some runs showed; it bounds nothing outside them.
+
+| Cut | Known | What is known |
+| --- | --- | --- |
+| A way through a block under 10⁻¹² of its start | proven | what is dropped is under 10⁻¹² of that way |
+| Forward: a pass through glass under 10⁻¹² of its start | proven | the same |
+| Sun or moon through a ball after more than 14 turns within, unless `landings` found the way | calculated | 3 × 10⁻⁵ of what meets the ball, over its whole face at one index. At a single sensor it may be more |
+| Forward: a photon after 100,000 turns | observed | never reached in 2.4 × 10⁷ photons |
+| A way through a block after 400 turns | observed | never reached in 6,000 ways |
+| A walk after 4,000 steps | observed | one in some 300,000 walks, with 4 × 10⁻¹⁰ of its weight left |
+| A series of panes to a lamp beyond 4,000 | observed | never reached |
+| Reverse: sun or moon through two separate glass bodies before anything opaque | observed | none reached a sensor in 1.9 × 10⁸ photons a room. **No bound is known** |
+
+What reverse alone lacks shows as a difference to forward, if it is large enough to be seen; it is not a common error. The flat .02% that the judge adds to every
+total is a margin, no proof for any row. No observed or calculated row may be used as a bound, by a later checkpoint either.
+
+**Independent review of the draw and of what `.bounds` holds** (a fresh reader, before the freeze). No fault that touches a qualified line. *Proven* by argument: the draw keeps the mean;
+no photon is worth more than the declared most, also after roulette, repeated glass and forks; every landing of light lies in a group that is charged. Matte light must be
+kept by a chance of at most 1, which holds for these materials (.9216 at most) and is not checked for others. *Observed* beside that: the most that a photon was worth was .9000 of the bound,
+and 17,851 lines of bounds, made again from single landings, all matched. Two faults outside the qualified mode were mended: without `colour=waves` light behind
+dispersive glass was lost, and the check for stray light stopped the `east` room, which has no walls. A sensor that lies on no surface is now refused.
+The light of the qualified mode is the same to the last byte before and after.
+
+**Order, stopping and what voids what.** The inputs are checked first. Then come four stages, each with its gates read at once: the frozen
+Gallery with all controls, the Hall holdout, the Gallery holdout, the frozen Hall. The first failed gate ends the run as failed. The stages
+behind it stay unmeasured, and nothing is run again with other seeds or counts. A line that breaks off is run once more, the same. On each start, and again in
+`report`, the whole log is walked in the one order in which it can have been written. A record that is missing, empty, early, twice or not of its place is refused, and
+a failure on record ends the run even if it was cut off before it could say so. A defect in
+`forward.cpp` voids all forward runs and comparisons, one in `reverse.cpp` all of reverse, a wrong room input that room. A defect in a reader
+voids no batches: both readings are kept. Any correction made after a look at a holdout needs a new holdout. More light later is another
+protocol with its own seeds, declared before it runs, and these batches stay as they are.
+
+```
+python3 qualify.py run <folder>                      # 145 to 155 minutes on eight threads; goes on where it was cut off
+python3 qualify.py report <folder> <new folder>      # exits 1 when a gate fails or was not reached
+```
+
+**What development says to expect.** The planned counts with other seeds, on frozen sensors and the second holdout, which have all been looked at, so this
+is a forecast and no result. [What it cost](./costs.md).
+
+| | agree | open | differ | where they agree |
+| --- | ---: | ---: | ---: | --- |
+| Gallery, frozen | 27 of 168 | 141 | 0 | 23 lamp, 3 sun, 1 moon, no sky |
+| Hall, second holdout | 16 of 88 | 72 | 0 | 15 lamp, 1 sun, no moon or sky |
+| Hall, frozen | 10 of 160 | 150 | 0 | 7 lamp, 3 sun, no moon or sky |
+
+Most open pairs are open for the charge on rare light alone. All controls are found (5 of 5, 1 of 1, 29 of 29; the weakest is the west lamp at `sill`, Holm p = .0035).
+The Gallery holdout has no forecast at full count. Its budget is that of the frozen Gallery with a quarter of the light for the west lamp and, in reverse, all lamps.
+
+## Re-review of v1
 
 **Diagnostic use only.** The v1 record below is pinned to `e20ea174d`. It retains the original failures,
 the second holdout and the owner's acceptance of 244 unresolved comparisons. None of the 84 historical
@@ -317,7 +439,7 @@ programs of `f3ebd0589`, and `fd4650f6b` for `reverse-first`. The same seed give
 | Independent checks | **Open**. The east oracle reaches only three specular bounces and retains a significant sky discrepancy. The historical 159 Hall tiles lack identifiers. The 63 high tiles need disjoint geometry. |
 | Common inputs and adoption | **Open**. Neither reference independently checks shared roughness, light inputs or production's shadow overrides. No adoption. |
 
-Reverse lacks solar classes 5 and 6 (glass first, then opaque gloss or matte). The touched plinth is noisy.
+*This paragraph is about v1.* Reverse lacks solar classes 5 and 6 (glass first, then opaque gloss or matte). The touched plinth is noisy.
 Reverse lamp joins enumerate at most two pane reflections. No observed zero, forward-only interval or nominal
 margin bounds missing transport. Check the production pane-series cutoff at grazing angles. Both readers inherit
 roughness 1 on textured stone and wood from production shading while exchange uses mean roughness.

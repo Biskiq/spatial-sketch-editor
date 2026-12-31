@@ -15,8 +15,11 @@ def pool(room, sensors, a, b, count=8, inputs='inputs', *, incident=False):
         return stats.t.ppf(.975, count - 1) * np.hypot(x.std(ddof=1), y.std(ddof=1)) / count ** .5
     for light in lights:
         kinds = [4] if light in suns else [4, 6]
-        x, y = (sum((v[n][:, kinds].sum(1) for n in selected), np.zeros(count))
-                for v in (evidence.batches(f'{prefix}.{light}.batches', names, count) for prefix in (a, b)))
+        def returned(prefix, kinds):
+            v = evidence.batches(f'{prefix}.{light}.batches', names, count)
+            return sum((v[n][:, kinds].sum(1) for n in selected), np.zeros(count))
+        x, y = returned(a, [4, 6]), returned(b, kinds)
+        if light in suns: glass = returned(b + '-glass', [6]) # a run of its own, so its spread adds
         m = x.mean()
         if not m > 0: raise evidence.Refused(f'{light}: no forward return for normalization')
         q = y.mean() / m
@@ -24,6 +27,7 @@ def pool(room, sensors, a, b, count=8, inputs='inputs', *, incident=False):
         raw.append((x - m) / m)
         X.append(q * raw[-1])
         Y.append((y - y.mean()) / m)
+        if light in suns: Y[-1] = Y[-1] + (glass - glass.mean()) / m; q += glass.mean() / m; X[-1] = q * raw[-1]
         out.append((light, q - 1, max(half(X[-1], Y[-1]), half(raw[-1], Y[-1]))))
     out.append(('all lights alike', np.mean([row[1] for row in out]), max(half(np.mean(v, 0), np.mean(Y, 0)) for v in (X, raw))))
     if not np.isfinite([row[1:] for row in out]).all(): raise evidence.Refused('non-finite pool')

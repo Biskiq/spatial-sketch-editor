@@ -10,7 +10,15 @@
 // Classes of light, by what happened between the light and the place where it lands:
 //   0 direct  1 sheet: panes only  2 solid: glass bodies, no opaque lobe  3 broad: an opaque
 //   specular lobe  4 returned: at least one diffuse bounce  5, 6 as 3 and 4, but a glass body came
-//   before the first opaque surface (from a sun or moon, the reverse reference cannot find those).
+//   before the first opaque surface.
+//
+// No photon is ever worth more than the mean of its wavelengths at the start / .9. Of the two lobes of an opaque surface each goes
+// on with a chance of at least what it keeps of every wavelength, and where the two chances add up to more than one, both may go on.
+// Two events do add to a weight: the one draw of a wavelength at dispersive glass, by at most 1 / .9 (`given` is kept to that too), and
+// roulette, which lifts each wavelength to at most a tenth of `given`. So what lands on a sensor after the first landing is on average at
+// most a share `back` of it, and `back` of that, and so on. `<out>.<light>.bounds` holds these numbers, the sums
+// over first landings, and by itself what lands from a branch that forked off; `judge.py` makes of them
+// a bound on the light in all the histories that were met too seldom, or never.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -105,7 +113,8 @@ struct Spectrum {
 constexpr int STEPS = 8000, LANES = 16;
 struct Steps {
 	vector<V> parts, colour;
-	Steps() { for (int i = 0; i < STEPS; i++) { parts.push_back(partsAt(at(i))); colour.push_back(SPECTRUM.colour(at(i)) * 400); } }
+	vector<double> luma;
+	Steps() { for (int i = 0; i < STEPS; i++) { parts.push_back(partsAt(at(i))); colour.push_back(SPECTRUM.colour(at(i)) * 400); luma.push_back(::luma(colour[i])); } }
 	static double at(int i) { return 380 + (i + .5) * 400 / STEPS; }
 } const STEP;
 // Colours multiply channel by channel until light meets dispersive glass, or, with `colour=waves`,
@@ -120,11 +129,12 @@ struct Matter {
 	double spread = 0; // mean of the gloss
 	V later{}; // what of it `d1=g` hands on
 	V under{}; // albedo of the matte part below the gloss
-	vector<double> albedo; // of the gloss, by cosine
+	vector<double> albedo; // of the gloss, by the square root of the cosine: it changes fastest near grazing
+	double node(int i) const { const double x = double(i) / (albedo.size() - 1); return x * x; }
 	double at(double c) const {
-		const double f = c * (albedo.size() - 1);
-		const int i = std::min<int>(f, albedo.size() - 2);
-		return albedo[i] + (f - i) * (albedo[i + 1] - albedo[i]);
+		const int n = albedo.size() - 1, i = std::min<int>(std::sqrt(c) * n, n - 1);
+		const double lo = node(i), hi = node(i + 1);
+		return albedo[i] + (c - lo) / (hi - lo) * (albedo[i + 1] - albedo[i]);
 	}
 };
 struct Light {
@@ -162,11 +172,11 @@ void prepare(Matter &m) {
 	if (top <= 0) { m.under = m.rho; return; }
 	m.eta = (1 + std::sqrt(top)) / (1 - std::sqrt(top));
 	if (m.metal >= 1) return;
-	const int N = 64;
+	const int N = 128;
 	m.albedo.resize(N + 1);
 	// How much the gloss of a clear coat of index `eta` throws back, by midpoint sums.
 	for (int i = 0; i <= N; i++) {
-		const double c = std::max(1e-3, double(i) / N);
+		const double c = std::max(1e-6, m.node(i));
 		const V o{std::sqrt(1 - c * c), 0, c};
 		const int K = 400;
 		double sum = 0;
@@ -508,15 +518,18 @@ constexpr int CLASSES = 7;
 const int FIRSTS = 10;
 struct Mode {
 	double sum = 0, top = 0, absolute = 0, pending = 0;
+	struct Landings { double sum = 0, square = 0; long count = 0; } nth[2]; // weights of the first and of the second landings of a photon
 	long hits = 0, root = -1;
+	int landed = 0;
 	void finish() {
 		if (pending > 0) hits++;
 		top = std::max(top, std::fabs(pending));
 		absolute += std::fabs(pending);
 		pending = 0;
 	}
-	void add(long photon, double value) {
-		if (root != photon) { finish(); root = photon; }
+	void add(long photon, double value, double weight, bool main) {
+		if (root != photon) { finish(); root = photon; landed = 0; }
+		if (main && landed < 2) { Landings &n = nth[landed++]; n.count++; n.sum += weight; n.square += weight * weight; }
 		pending += value;
 		sum += value;
 	}
@@ -527,7 +540,9 @@ struct Tally {
 	vector<V> sensor; // by sensor and class
 	vector<V> cell; // direct, Q and returned
 	double sent = 0, escaped = 0, absorbed = 0, lost = 0;
-	long events = 0;
+	long events = 0, stray = 0, thrice = 0; // `thrice`: photons that forked more than twice
+	struct Extra { double first = 0, square = 0; long root = -1, landings = 0; };
+	vector<Extra> extra = vector<Extra>(2 * sensors.size()); // first landings of the first and second branch that fork off a photon
 	Tally() : sensor(sensors.size() * CLASSES), cell(cells.size() * 3) {}
 };
 string defect;
@@ -606,7 +621,7 @@ bool covered(V p) {
 bool asD1(char what) { return d1.find(what) != string::npos; }
 
 // ---- the walk ----
-struct Beam { double density; V o, d; };
+struct Beam { double density; V o, d; bool aimed; }; // `aimed`: it passes the mouth of a window or a glass body
 struct Aim { // straight lines along `d`, spread over the house with more of them through what matters
 	V a, b; double u0, v0, u1, v1; V d;
 	// A window is aimed at by its mouth in the outer face of the wall: aimed at by its pane, the light
@@ -654,23 +669,24 @@ struct Aim { // straight lines along `d`, spread over the house with more of the
 		const double x = dot(p, a), y = dot(p, b);
 		p = a * x + b * y;
 		double density = x > u0 && x < u1 && y > v0 && y < v1 ? wide / ((u1 - u0) * (v1 - v0)) : 0;
+		bool aimed = false;
 		for (const auto &s : spots) {
 			if (s.kind == 0) {
 				const Pane &q = panes[s.index];
 				const V c = p + d * ((s.at - p[q.axis]) / d[q.axis]);
 				const double g = q.axis == 0 ? c.y : c.x, h = q.axis == 0 ? c.z : c.y;
-				if (g >= q.lo[0] && g <= q.hi[0] && h >= q.lo[1] && h <= q.hi[1]) density += s.share / s.area;
+				if (g >= q.lo[0] && g <= q.hi[0] && h >= q.lo[1] && h <= q.hi[1]) density += s.share / s.area, aimed = true;
 			} else {
 				const V c = p - bodies[s.index].c, e = c - d * dot(c, d);
-				if (dot(e, e) <= bodies[s.index].r * bodies[s.index].r) density += s.share / s.area;
+				if (dot(e, e) <= bodies[s.index].r * bodies[s.index].r) density += s.share / s.area, aimed = true;
 			}
 		}
-		return {density, p - d * (dot(p, d) + 200), d};
+		return {density, p - d * (dot(p, d) + 200), d, aimed};
 	}
 };
 void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon) {
 	V o, d, w;
-	bool first = true;
+	bool first = true, aimed = true;
 	int met = 9;
 	if (l.kind == 3) {
 		const size_t k = std::upper_bound(patchPick.begin(), patchPick.end(), r() * patchTotal) - patchPick.begin();
@@ -706,12 +722,12 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 			w = l.sky[k] * (l.total / luma(l.sky[k]));
 		}
 		beam = Aim(d).draw(r);
-		o = beam.o; d = beam.d;
+		o = beam.o; d = beam.d; aimed = beam.aimed;
 		w = w * (1 / beam.density);
 	}
 	bool sheet = false, solid = false, broad = false, returned = l.kind == 3, early = false;
 	int lanes = 0, step[LANES]{}; // 0 while the light is of three channels
-	double amount[LANES];
+	double amount[LANES], given[LANES]; // `given`: at the start
 	auto intoWaves = [&](int n) {
 		const int first = r() * STEPS;
 		for (lanes = 0; lanes < n; lanes++) { step[lanes] = (first + lanes * STEPS / n) % STEPS; amount[lanes] = dot(w, STEP.parts[step[lanes]]); }
@@ -745,6 +761,25 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 	};
 	if (waves) intoWaves(LANES);
 	const double start = size();
+	std::copy(amount, amount + lanes, given);
+	auto weight = [&] { // what the light is worth at most to any sensor of light
+		if (!lanes) return luma(w);
+		double sum = 0;
+		for (int i = 0; i < lanes; i++) sum += amount[i] * std::fabs(STEP.luma[step[i]]);
+		return sum / lanes;
+	};
+	auto most = [&](V c) { // the most that a colour keeps of any part of this light
+		if (!lanes) return std::max({c.x, c.y, c.z});
+		double m = 0;
+		for (int i = 0; i < lanes; i++) m = std::max(m, dot(c, STEP.parts[step[i]]));
+		return m;
+	};
+	auto left = [&] { // of any part
+		if (!lanes) return size() / start;
+		double m = 0;
+		for (int i = 0; i < lanes; i++) if (given[i] > 0) m = std::max(m, amount[i] / given[i]);
+		return m;
+	};
 	t.sent += start;
 	auto index = [&](const Body &b) { const double um = Steps::at(step[0]) * 1e-3; return b.cauchy > 0 ? b.n + b.cauchy / (um * um) : b.n; };
 	int within = -1; // the glass body that the light is in, and the face where it came in
@@ -753,6 +788,25 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 		const double k = -dot(way, up), s2 = eta * eta * (1 - k * k);
 		return unit(way * eta + up * (eta * k - std::sqrt(1 - s2)));
 	};
+	// The second of two lobes that both go on, kept until the first has ended.
+	struct Fork {
+		V o, d, w;
+		bool broad, returned;
+		int met, lanes, within, branch, step[LANES];
+		double amount[LANES], given[LANES];
+	};
+	vector<Fork> forks;
+	int branch = 0, branches = 0;
+	auto keepAs = [&](int number) {
+		Fork f{o, d, w, broad, returned, met, lanes, within, number, {}, {}, {}};
+		std::copy(step, step + LANES, f.step); std::copy(amount, amount + lanes, f.amount); std::copy(given, given + lanes, f.given);
+		return f;
+	};
+	auto resume = [&](const Fork &f) {
+		o = f.o; d = f.d; w = f.w; broad = f.broad; returned = f.returned; met = f.met; lanes = f.lanes; within = f.within; branch = f.branch;
+		std::copy(f.step, f.step + LANES, step); std::copy(f.amount, f.amount + f.lanes, amount); std::copy(f.given, f.given + f.lanes, given);
+	};
+	auto fly = [&] {
 	for (int turn = 0; turn < 100000; turn++) {
 		Hit hit;
 		if (within >= 0) {
@@ -819,8 +873,20 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 			}
 			solid = true;
 			if (!broad && !returned) early = true;
-			if (b.cauchy > 0 && !lanes) intoWaves(1);
-			else if (b.cauchy > 0 && lanes > 1) { const int k = r() * lanes; step[0] = step[k]; amount[0] = amount[k]; lanes = 1; }
+			if (b.cauchy > 0 && !lanes) { intoWaves(1); given[0] = amount[0]; }
+			else if (b.cauchy > 0 && lanes > 1) { // one wavelength goes on: by what each is worth, so that the light is worth no more than before / .9
+				double all = 0, before = 0, u = r(), chance[LANES], was = size();
+				for (int i = 0; i < lanes; i++) { all += chance[i] = amount[i] * std::fabs(STEP.luma[step[i]]); before += given[i] * std::fabs(STEP.luma[step[i]]); }
+				for (int i = 0; i < lanes; i++) chance[i] = (all > 0 ? .9 * chance[i] / all : .9 / lanes) + .1 / lanes;
+				int k = 0;
+				while (k + 1 < lanes && u >= chance[k]) u -= chance[k++];
+				const double up = 1 / (lanes * chance[k]);
+				step[0] = step[k]; amount[0] = amount[k] * up; given[0] = given[k] * up;
+				// Roulette may raise `amount` to a tenth of `given`, which any value leaves unbiased. So that too is kept to the mean / .9.
+				if (const double l = std::fabs(STEP.luma[step[0]]); given[0] * l * .9 * lanes > before) given[0] = before / (.9 * lanes * l);
+				lanes = 1;
+				t.lost += was - size();
+			}
 			const double n = index(b);
 			if (r() < interfaceR(c, n)) { d = d + hit.n * (2 * c); o = p + hit.n * 1e-9; continue; }
 			d = bend(d, hit.n, 1 / n);
@@ -854,11 +920,13 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 							got = observed(m.metal == 0 ? V{f, f, f} : m.f0 * (1 - rise) + V{rise, rise, rise}) * g;
 						}
 					}
+					if (!aimed) t.stray++;
+					if (branch == 1 || branch == 2) if (Tally::Extra &x = t.extra[2 * s + branch - 1]; x.root != photon) { x.root = photon; x.landings++; x.first += weight(); x.square += weight() * weight(); }
 					t.sensor[s * CLASSES + kind] = t.sensor[s * CLASSES + kind] + got;
-					if (luma(got) != 0) t.modes[(s * CLASSES + kind) * FIRSTS + met].add(photon, luma(got));
+					if (luma(got) != 0) t.modes[(s * CLASSES + kind) * FIRSTS + met].add(photon, luma(got), weight(), !branch);
 					if (defect == "direct-twice" && kind == 0) { // counted again, as if it came through a sheet
 						t.sensor[s * CLASSES + 1] = t.sensor[s * CLASSES + 1] + got;
-						if (luma(got) != 0) t.modes[(s * CLASSES + 1) * FIRSTS + met].add(photon, luma(got));
+						if (luma(got) != 0) t.modes[(s * CLASSES + 1) * FIRSTS + met].add(photon, luma(got), weight(), !branch);
 					}
 				}
 				if (q.nu) {
@@ -879,56 +947,172 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 			else for (int x = 0; x < 3; x++) if (std::fabs(hit.n[x]) > .5) met = 2 * x + (hit.n[x] > 0);
 		}
 		if (defect == "no-metal-first" && m.metal > .5 && !returned && !broad) { t.lost += size(); return; } // what reverse seldom finds
-		// One of the two lobes, then the light that it keeps.
-		const double gloss = m.eta > 0 ? luma(m.f0) + (1 - luma(m.f0)) * std::pow(1 - c, 5) : 0, matte = luma(m.under);
-		const double pick = m.eta <= 0 ? 0 : matte <= 0 ? 1 : std::clamp(gloss / (gloss + matte), .1, .9);
+		// Both lobes are drawn. Each goes on with the chance of what it keeps, or more where that leaves some to spare.
 		V a, b;
 		frame(hit.n, a, b);
 		const V i{-dot(d, a), -dot(d, b), c};
-		V e, keep;
-		bool away = false;
-		const double before = size();
-		if (returned && asD1('g')) {
-			const double s = std::sqrt(r()), f = 2 * PI * r();
-			e = {s * std::cos(f), s * std::sin(f), std::sqrt(1 - s * s)};
-			keep = m.rho + m.later;
-			away = asD1('a');
-		} else if (r() < pick) {
+		const double s = std::sqrt(r()), f = 2 * PI * r(), before = size();
+		const V dull{s * std::cos(f), s * std::sin(f), std::sqrt(1 - s * s)};
+		const bool plain = returned && asD1('g'), whole = asD1('b') && !returned;
+		V shine{}, gloss{}, matte = plain ? m.rho + m.later : whole ? m.rho : m.under * (m.albedo.empty() ? 1 : m.at(c) * m.at(dull.z));
+		if (m.eta > 0 && !plain) {
 			const V h = visibleNormal(i, m.alpha, r(), r());
 			const double k = dot(i, h);
-			e = h * (2 * k) - i;
-			if (e.z <= 0) { t.lost += before; return; }
-			const double shade = (1 + smithL(c, m.alpha)) / (1 + smithL(c, m.alpha) + smithL(e.z, m.alpha)) / pick;
-			const double rise = std::pow(1 - k, 5);
-			if (m.metal == 0) { const double f = interfaceR(k, m.eta); keep = {f, f, f}; }
-			else keep = m.f0 * (1 - rise) + V{rise, rise, rise};
-			keep = keep * shade;
-			broad = true;
-		} else {
-			const double s = std::sqrt(r()), f = 2 * PI * r();
-			e = {s * std::cos(f), s * std::sin(f), std::sqrt(1 - s * s)};
-			keep = asD1('b') && !returned ? m.rho * (1 / (1 - pick)) : m.under * ((m.eta > 0 ? m.at(c) * m.at(e.z) : 1) / (1 - pick));
+			shine = h * (2 * k) - i;
+			if (shine.z > 0) {
+				const double shade = (1 + smithL(c, m.alpha)) / (1 + smithL(c, m.alpha) + smithL(shine.z, m.alpha)), rise = std::pow(1 - k, 5);
+				if (m.metal == 0) { const double g = interfaceR(k, m.eta); gloss = {g, g, g}; }
+				else gloss = m.f0 * (1 - rise) + V{rise, rise, rise};
+				gloss = gloss * shade;
+			}
+		}
+		double toGloss = most(gloss), toMatte = most(matte);
+		const double both = toGloss + toMatte;
+		if (!(both > 0)) { t.lost += before; return; }
+		if (both < 1) { toGloss /= both; toMatte /= both; }
+		const double pick = r();
+		const bool glossy = pick < toGloss, dim = pick >= 1 - toMatte;
+		auto leave = [&](V e, V keep, bool from) { // false where the light ends
+			tint(keep);
+			d = unit(a * e.x + b * e.y + hit.n * e.z);
+			o = p + hit.n * (within >= 0 ? GAP + 1e-9 : 1e-9);
+			if (from) {
+				const V to = elsewhere(p, hit.n, r);
+				if (covered(to + hit.n * 1e-6)) return false;
+				o = to + hit.n * 1e-9;
+			}
+			// Weak light goes on now and then, with the strength of all that stopped.
+			const double rest = left();
+			if (rest < .1) {
+				const double stay = std::max(rest / .1, .02);
+				if (!(rest > 0) || r() >= stay) return false;
+				scale(1 / stay);
+			}
+			return true;
+		};
+		if (dim) {
+			const Fork was = keepAs(branch);
 			returned = true;
-			away = asD1('a');
-		}
-		tint(keep);
-		t.lost += before - size();
-		d = unit(a * e.x + b * e.y + hit.n * e.z);
-		o = p + hit.n * (within >= 0 ? GAP + 1e-9 : 1e-9);
-		if (away) {
-			const V to = elsewhere(p, hit.n, r);
-			if (covered(to + hit.n * 1e-6)) { t.lost += size(); return; }
-			o = to + hit.n * 1e-9;
-		}
-		// Weak light goes on now and then, with the strength of all that stopped.
-		const double left = size() / start;
-		if (left < .1) {
-			const double stay = std::max(left / .1, .02);
-			if (!(size() > 0) || r() >= stay) { t.lost += size(); return; }
-			t.lost += size() * (1 - 1 / stay);
-			scale(1 / stay);
-		}
+			const bool on = leave(dull, matte * (1 / toMatte), asD1('a'));
+			if (!glossy) { t.lost += before - (on ? size() : 0); if (!on) return; continue; }
+			if (on) { forks.push_back(keepAs(++branches)); t.lost -= size(); if (branches == 3) t.thrice++; }
+			resume(was);
+		} else if (!glossy) { t.lost += before; return; }
+		broad = true;
+		const bool on = leave(shine, gloss * (1 / toGloss), false);
+		t.lost += before - (on ? size() : 0);
+		if (!on) return;
 	}
+	t.lost += size(); // still under way after 100,000 turns
+	};
+	fly();
+	while (!forks.empty()) {
+		const Fork f = forks.back();
+		forks.pop_back();
+		resume(f);
+		fly();
+	}
+}
+// The most that a photon of this light can be worth to a sensor as it starts, by what `walk` draws. The light of a sun or sky
+// gets into a room through the mouth of a window only: the house is a box, so what its outside throws back is gone for good.
+// `aimed` checks that. Such beams are drawn with a density of at least .7 over all mouths and bodies as the light sees them.
+double strongest(const Light &l) {
+	// The mean over the wavelengths that go together, at its most over all that can be drawn, and once / .9 where glass keeps one.
+	auto seen = [](V c) {
+		double m = 0;
+		for (int i = 0; i < STEPS / LANES; i++) {
+			double sum = 0;
+			for (int k = 0; k < LANES; k++) sum += dot(c, STEP.parts[i + k * STEPS / LANES]) * std::fabs(STEP.luma[i + k * STEPS / LANES]);
+			m = std::max(m, sum / LANES);
+		}
+		return m / .9;
+	};
+	if (l.kind == 1) return seen(l.power) * 4 * PI;
+	double glass = 0, round = 0, side[2] = {};
+	for (const Pane &p : panes) {
+		const double a = (p.hi[0] - p.lo[0]) * (p.hi[1] - p.lo[1]);
+		side[p.axis == 2] += a;
+	}
+	for (const Body &b : bodies) if (b.kind >= 2) round += PI * b.r * b.r;
+	if (l.kind == 0) glass = side[0] * std::min(1., std::fabs(l.to.x) + l.radius) + side[1] * std::min(1., std::fabs(l.to.z) + l.radius);
+	else glass = std::hypot(side[0], side[1]); // the most over all directions
+	const double beam = (glass + round) / .7;
+	if (l.kind == 0) return seen(l.power) * beam * (1 + std::cos(l.radius)) / (2 * std::cos(l.radius));
+	double m = 0;
+	for (const V &c : l.sky) if (luma(c) > 0) m = std::max(m, seen(c * (l.total / luma(c))));
+	return m * beam;
+}
+// The most that a surface sends on, of any part of the light from any side, by what `walk` draws: never less than the truth.
+// The gloss is F * shade over the unit square of its two draws. F falls with k, shade grows with the cosine out and falls with
+// the cosine in, so each cell of (cosine in, draw, draw) is worth at most its F at the least k and its shade at the greatest
+// cosine out, by interval arithmetic; a cell whose bound is loose is cut in eight. The matte part is exact: its table is linear
+// between nodes. `slack` pays for the rounding of the sums.
+//
+// Rounding. IEEE rounds + - * / and sqrt to the nearest number, so one step outward (`dn`, `up`) after each contains the truth. That
+// holds where numbers nearly cancel or a root is taken near zero too, as near grazing, where an error of 1e-16 under a root becomes
+// 1e-8: it widens the interval, and is never left out. Where only positive numbers are added and divided (`wz`, `steep`), a relative
+// 1e-14 is kept, over 40 roundings for some ten; for the cosine an absolute 1e-15, over 4 roundings. What stays unrounded is F and
+// the shade at a given end, and sums. Both lie in [0, 1]. Their only differences are of numbers up to 3, over sums of at least 1/3 in F
+// (index above 1, so the root in it stays off zero) and at least 1 in the shade, so each is off by less than 1e-13. The weights of cells
+// are powers of two, exact, and add up to 1, so all cells together are off by no more, plus 20 levels of sums at 1e-16 each. The matte
+// part is a few hundred positive terms, off by less than 1e-12. Together that is below 1e-11, a hundredth of `slack`.
+struct Span { double lo, hi; };
+static double dn(double x) { return std::nextafter(x, -1e300); }
+static double up(double x) { return std::nextafter(x, 1e300); }
+static Span mul(Span a, Span b) { const double p[4] = {a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi}; return {dn(*std::min_element(p, p + 4)), up(*std::max_element(p, p + 4))}; }
+static Span add(Span a, Span b) { return {dn(a.lo + b.lo), up(a.hi + b.hi)}; }
+static Span rest(Span a) { return {dn(1 - a.hi), up(1 - a.lo)}; }
+static Span root(Span a) { return {std::max(0., dn(std::sqrt(std::max(0., a.lo)))), up(std::sqrt(std::max(0., a.hi)))}; }
+// The clear coat's F must fall as the cosine rises. It does for an index up to 3.6; here it is 1.5.
+static double glossMost(const Matter &m, double top, Span c, double u0, double u1, double v0, double v1, int deep, double &least) {
+	const double a = m.alpha, loose = 1e-14;
+	const Span aa{a, a}, s = root(rest(mul(c, c)));
+	auto wz = [&](double x) { return x / std::sqrt(a * a * (1 - x * x) + x * x); };
+	const Span w{wz(c.lo) * (1 - loose), std::min(1., wz(c.hi) * (1 + loose))}, x = root(rest(mul(w, w))), one = add({1, 1}, w);
+	const Span z = rest(mul({v0, v1}, one)); // of the point on the sphere
+	const double far = std::max(std::fabs(z.lo), std::fabs(z.hi)), near = z.lo > 0 ? z.lo : z.hi < 0 ? -z.hi : 0;
+	const Span r = root(rest(mul({near, far}, {near, far}))), turn{std::cos(2 * PI * u1) - 1e-15, std::cos(2 * PI * u0) + 1e-15}; // half a turn
+	const Span hx = add(mul(r, turn), x), hz = mul({1 - v1, 1 - v0}, one); // the draws end on binary fractions: exact
+	const Span flat = add(add(mul(r, r), mul(x, x)), mul(mul(r, x), {2 * turn.lo, 2 * turn.hi})); // hx² + hy²
+	// k = (a s hx + c hz) / n and cos = hz / n, n² = a² flat + hz²
+	const Span over = add(mul(mul(aa, s), hx), mul(c, hz)), n = root(add(mul(mul(aa, aa), {std::max(0., flat.lo), std::max(0., flat.hi)}), mul(hz, hz)));
+	const double kl = std::clamp(n.hi > 0 ? dn(over.lo / n.hi) : 0., 0., 1.), kh = std::clamp(n.lo > 0 ? up(over.hi / n.lo) : 1., 0., 1.);
+	auto steep = [&](double h, double f) { return h <= 0 ? 0. : h / std::sqrt(h * h + a * a * std::max(0., f)); };
+	const double zh = std::min(1., up(2 * kh * steep(hz.hi, flat.lo) * (1 + loose) - c.lo)), zl = dn(2 * kl * steep(hz.lo, flat.hi) * (1 - loose) - c.hi);
+	auto worth = [&](double k, double in, double out) {
+		if (out <= 0) return 0.;
+		const double rise = std::pow(1 - k, 5), f = m.metal == 0 ? interfaceR(k, m.eta) : top * (1 - rise) + rise;
+		return in <= 0 ? f : f * (1 + smithL(in, a)) / (1 + smithL(in, a) + smithL(out, a));
+	};
+	const double high = worth(kl, c.lo, zh), low = worth(kh, c.hi, zl), size = (u1 - u0) * 2 * (v1 - v0);
+	if (deep > 0 && (high - low) * size > (c.hi < .02 ? 4e-7 : 1e-6)) {
+		const double um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+		return glossMost(m, top, c, u0, um, v0, vm, deep - 1, least) + glossMost(m, top, c, um, u1, v0, vm, deep - 1, least)
+			+ glossMost(m, top, c, u0, um, vm, v1, deep - 1, least) + glossMost(m, top, c, um, u1, vm, v1, deep - 1, least);
+	}
+	least += low * size;
+	return high * size;
+}
+double sends(const Matter &m, double *truth = nullptr) {
+	const double u = std::max({m.under.x, m.under.y, m.under.z}), top = std::max({m.f0.x, m.f0.y, m.f0.z}), slack = 1e-9;
+	if (m.eta <= 0) return u;
+	if (m.metal >= 1) return 1;
+	const int n = m.albedo.size() - 1;
+	double mean = 0, most = 0, best = 0;
+	for (int i = 0; i < n; i++) { const double p = m.node(i), q = m.node(i + 1), x = (p + q) / 2; mean += (q - p) * (p * m.albedo[i] + 4 * x * m.at(x) + q * m.albedo[i + 1]) / 3; } // Simpson, exact here
+	vector<double> cuts{0};
+	for (double c = m.alpha * 1e-3; c < 1; c += std::min(c * .04, .005)) cuts.push_back(c);
+	for (int i = 1; i <= n; i++) cuts.push_back(m.node(i));
+	std::sort(cuts.begin(), cuts.end());
+	for (size_t i = 0; i + 1 < cuts.size(); i++) {
+		const Span c{cuts[i], cuts[i + 1]};
+		if (!(c.hi > c.lo)) continue;
+		double low = 0;
+		const double g = glossMost(m, top, c, 0, .5, 0, 1, 10, low), t0 = m.at(c.lo), t1 = m.at(c.hi);
+		most = std::max(most, g + u * mean * std::max(t0, t1)); best = std::max(best, low + u * mean * std::min(t0, t1));
+	}
+	if (truth) *truth = best;
+	return most + slack;
 }
 
 int main(int argc, char **argv) {
@@ -1002,6 +1186,43 @@ int main(int argc, char **argv) {
 		log.precision(12);
 		std::ofstream modes(out + "." + l.id + ".modes");
 		modes.precision(12);
+		std::ofstream bounds(out + "." + l.id + ".bounds");
+		bounds.precision(12);
+		const bool bounded = waves && defect.empty() && d1.empty() && l.kind != 3;
+		// What each kind of surface sends on. Light that lands comes back at most `back` strong only if none sends on more than it gets.
+		static std::map<const Matter *, double> known;
+		static bool passive = true;
+		if (bounded && known.empty()) {
+			vector<std::thread> team;
+			for (const Matter &m : palette) known[&m] = 0;
+			for (auto &[m, most] : known) {
+				if (int(team.size()) == std::max(1, threads)) { for (auto &x : team) x.join(); team.clear(); }
+				team.emplace_back([m = m, &most = most] { most = sends(*m); });
+			}
+			for (auto &x : team) x.join();
+			for (auto &[m, most] : known) passive &= most <= 1;
+		}
+		const double worth = bounded ? strongest(l) : 0;
+		if (bounded) for (const Sensor &e : sensors) {
+			// photons, the most that one is worth, the most that the surface sends back, the most that the eye gets of it (-1: no bound)
+			double back = 0, eye = e.eye || !passive ? -1 : 1;
+			bool lies = false;
+			for (size_t i = 0; i < boxes.size(); i++) for (int f = 2 * e.axis + (e.sign > 0), k = 0; k < 1; k++) {
+				const Box &q = boxes[i];
+				const int x = e.axis == 0 ? 1 : 0, y = e.axis == 2 ? 1 : 2;
+				if (std::fabs((e.sign > 0 ? q.hi : q.lo)[e.axis] - e.at) > 1e-6 || q.hi[x] <= e.lo[0] || q.lo[x] >= e.hi[0] || q.hi[y] <= e.lo[1] || q.lo[y] >= e.hi[1]) continue;
+				const Matter &m = palette[q.face[f]];
+				lies = true;
+				back = std::max(back, known.at(&m));
+				if (e.eye == 1 && passive) {
+					double top = 1;
+					for (double v : m.albedo) top = std::max(top, v);
+					eye = std::max(eye, std::max({m.under.x, m.under.y, m.under.z}) * top * top / PI);
+				}
+			}
+			if (!lies) { std::cerr << e.name << ": on no surface, so nothing bounds it\n"; std::exit(1); }
+			bounds << "cap " << e.name << ' ' << batches * photons << ' ' << worth << ' ' << back << ' ' << eye << '\n';
+		}
 		vector<V> sum(cells.size() * 3);
 		vector<double> square(cells.size() * 3);
 		std::mutex gate;
@@ -1021,13 +1242,23 @@ int main(int argc, char **argv) {
 					for (int c = 0; c < CLASSES; c++) log << ' ' << v[c].x * per << ' ' << v[c].y * per << ' ' << v[c].z * per;
 					log << '\n';
 				};
+				if (t.stray && room != "east") { // `east` has no walls: there the beam may pass outside
+					std::cerr << l.id << ": light of a beam past every window\n"; std::exit(1);
+				}
 				row("all", t.total);
 				for (size_t i = 0; i < sensors.size(); i++) row(sensors[i].name, &t.sensor[i * CLASSES]);
 				for (size_t i = 0; i < t.modes.size(); i++) {
 					Mode &m = t.modes[i];
 					m.finish();
 					if (!m.absolute) continue;
+					if (bounded) bounds << b << ' ' << sensors[i / FIRSTS / CLASSES].name << ' ' << i / FIRSTS % CLASSES << ' ' << i % FIRSTS;
+					if (bounded) { for (const auto &n : m.nth) bounds << ' ' << n.sum * per << ' ' << n.square * per << ' ' << n.count; bounds << '\n'; }
 					modes << b << ' ' << sensors[i / FIRSTS / CLASSES].name << ' ' << i / FIRSTS % CLASSES << ' ' << i % FIRSTS << ' ' << m.sum * per << ' ' << m.hits << ' ' << m.top * per << ' ' << m.absolute * per << '\n';
+				}
+				if (bounded) for (size_t i = 0; i < sensors.size(); i++) {
+					bounds << "fork " << sensors[i].name << ' ' << b;
+					for (int k = 0; k < 2; k++) { const auto &x = t.extra[2 * i + k]; bounds << ' ' << x.first * per << ' ' << x.square * per << ' ' << x.landings; }
+					bounds << ' ' << t.thrice << '\n';
 				}
 				log << b << " ledger " << t.sent * per << ' ' << t.escaped * per << ' ' << t.absorbed * per << ' ' << t.lost * per << ' ' << double(t.events) / photons << '\n';
 			}

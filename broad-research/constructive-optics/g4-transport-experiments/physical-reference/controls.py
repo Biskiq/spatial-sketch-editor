@@ -6,9 +6,13 @@ import judge
 E = {'no-side-exit': ['amber-floor', 'mirror-floor'], 'hide-sliver': ['dark-sliver']}
 TWICE = {'gallery-light-centre': 'amber-floor amber-ceiling orb-floor brass-floor mirror-floor north-floor print sill centre-ceiling west-floor door-side eye-print.matte eye-orb.matte eye-orb.gloss eye-floor.matte eye-ceiling.matte eye-ceiling.gloss',
          'gallery-light-east': 'sun-floor sun-wall amber-floor amber-plinth mirror-floor', 'gallery-light-west': 'north-floor sill west-floor west-far west-corner door-side eye-floor.matte'}
+# Declared for the qualification: reverse now finds light through glass, so the place where the first form of the
+# control was declared and failed is asked for again, with two more that the defect darkens by 9% or more.
+MORE = ['amber-ceiling', 'amber-plinth', 'centre-ceiling']
 base = sys.argv[1]
 historical = sys.argv[2:] == ['--audit-v1']
 bad = 0
+if not historical: E['no-side-exit'] += MORE
 
 def rows(defect=None, which=()):
     # A defect changes only these streams. Include all the untouched streams

@@ -7,7 +7,7 @@ W = np.array([.2126, .7152, .0722])
 CLASSES, FIRSTS = 7, 10
 class Refused(Exception): pass
 def lights(room, inputs='inputs'):
-    """The lights of a room, and those that reverse cannot find through glass (its suns and moons)."""
+    """The lights of a room, and those whose light through glass reverse finds in a run of its own (its suns and moons)."""
     rows = [l.split() for l in Path(inputs, room + '.txt').read_text().splitlines() if l.strip() and l.split()[0] in ('distant', 'point', 'sky')]
     if len(set(r[1] for r in rows)) != len(rows): raise Refused(f'{room}: duplicate light')
     if not rows: raise Refused(f'{room}: no lights')
@@ -86,3 +86,44 @@ def run(prefix, light, names, count, kinds=range(CLASSES), *, historical=False):
             a, b = x[n][:, c], m[n][:, c, :, 0].sum(1)
             if np.abs(a - b).max() > 1e-6 * max(np.abs(a).max(), 1e-300) and np.abs(a - b).max() > 1e-12 * np.abs(x[n]).max(): raise Refused(f'{prefix}.{light}: {n} class {c} is not the sum of its histories')
     return x, m
+def bounds(prefix, light, names, count, met):
+    """Of forward, by sensor: (photons, the most that one is worth, what the surface sends back at most, what the eye gets of it at most),
+    [class, first, first or second landing, (mean, mean square)], the same of the first landings of the first and second branch that
+    forked off, and the number of photons that forked again. `met`: the histories of the same run. Each must have its line here and
+    each line its history, and the counts, means and squares must fit. None where the run told no bounds, as one with a defect."""
+    path = f'{prefix}.{light}.bounds'
+    if not os.path.exists(path) or not os.path.getsize(path): return None
+    FIELDS = {'cap': 4, 'fork': 7, 'land': 6}
+    caps, forks, lands = {}, {}, {}
+    for i, line in enumerate(Path(path).read_text().splitlines(), 1):
+        v, where = line.split(), f'{path}:{i}'
+        try:
+            kind = v[0] if v[0] in ('cap', 'fork') else 'land'; n = v[1]
+            if kind == 'cap': into, key, x = caps, n, v[2:]
+            elif kind == 'fork': into, key, x = forks, (n, int(v[2])), v[3:]
+            else: into, key, x = lands, (n, int(v[0]), int(v[2]), int(v[3])), v[4:]
+            x = np.array(x, float)
+        except (ValueError, IndexError): raise Refused(f'{where}: malformed')
+        if len(x) != FIELDS[kind] or not np.isfinite(x).all() or n not in names or key in into or (kind != 'cap' and (x < 0).any()): raise Refused(f'{where}: malformed')
+        if kind == 'cap' and (x[0] < 2 or x[0] % count or x[1] <= 0 or not 0 <= x[2] <= 1): raise Refused(f'{where}: no bound')
+        into[key] = x
+    if set(caps) != set(names) or set(forks) != {(n, b) for n in names for b in range(count)}: raise Refused(f'{path}: not every sensor')
+    active = {(n, *map(int, k)) for n in names for k in np.argwhere(met[n][..., 3] > 0)}
+    if set(lands) != active: raise Refused(f'{path}: {len(active ^ set(lands))} landings and histories do not match')
+    if len({(c[0], c[1]) for c in caps.values()}) != 1: raise Refused(f'{path}: one light, but not one most or one number of photons')
+    out = {n: [caps[n], np.zeros((CLASSES, FIRSTS, 2, 2)), np.zeros((2, 2)), 0] for n in names}
+    def fits(n, mean, square, number):
+        photons, most = caps[n][0] / count, caps[n][1]; near = 1 + 1e-9
+        return number == int(number) <= photons and (number > 0) == (mean > 0) == (square > 0) and square <= most * mean * near and mean * mean * photons <= square * number * near
+    for (n, b), x in forks.items():
+        one, two, more = x[:3], x[3:6], x[6]
+        if not fits(n, *one) or not fits(n, *two) or more != int(more) or more > caps[n][0] / count or more != forks[names[0], b][6]: raise Refused(f'{path}: {n} batch {b}: impossible branches')
+        out[n][2] += np.array([one[:2], two[:2]]) / count; out[n][3] += more
+    for (n, b, c, f), x in lands.items():
+        one, two = x[:3], x[3:]
+        if not fits(n, *one) or not fits(n, *two) or two[2] > one[2] or (c < 3 and two[2]): raise Refused(f'{path}: {n} batch {b}: worth more than the most, or impossible landings')
+        if met[n][b, c, f, 1] > one[2] + forks[n, b][2] + forks[n, b][5] + forks[n, b][6]: raise Refused(f'{path}: {n} batch {b}: fewer landings than roots')
+        eye = caps[n][3] # what lands before anything opaque lands once, so its light is known from its weight
+        if c < 3 and eye >= 0 and met[n][b, c, f, 3] > eye * one[0] * (1 + 1e-9): raise Refused(f'{path}: {n} batch {b}: more light than landed')
+        out[n][1][c, f] += np.array([one[:2], two[:2]]) / count
+    return out
