@@ -425,21 +425,40 @@ struct Weight { // what the way back to the sensor leaves of light, in three cha
 	}
 	F held = 1;
 	int panes = 0; // those that the last stretch to a light goes through; they tint it by wavelength like all else
-	Vec give(Vec light) const {
+	Vec give(Vec light, Vec response = {1, 1, 1}) const {
+		// Joining a coloured source to a coloured lobe multiplies two spectra.
+		// Upsampling their RGB product would discard cross terms.
+		if (!waves) light = by(light, response);
 		if (!waves) for (int i = 0; i < panes; i++) light = by(light, paneColour);
 		if (!waves && !split) return by(c, light);
 		if (!waves) return mul(colours.down[step[0]], held * in(by(c, light), colours.up[step[0]]));
 		Vec s{};
-		for (int i = 0; i < n; i++) s = add(s, colours.down[step[i]], a[i] * std::pow(in(paneColour, colours.up[step[i]]), panes) * in(light, colours.up[step[i]]) / n);
+		for (int i = 0; i < n; i++) s = add(s, colours.down[step[i]], a[i] * std::pow(in(paneColour, colours.up[step[i]]), panes) * in(light, colours.up[step[i]]) * in(response, colours.up[step[i]]) / n);
 		return s;
 	}
 	F size() const { F s = 0; for (int i = 0; i < n; i++) s += a[i]; return s / n; }
 };
 // Light by what it met first of all things opaque: a plain face by its normal (0-5: x-, x+, y-, y+, z-, z+), flat
-// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). With the number of arrivals and the
-// largest one, so that a judge can see a mean that hangs on a few.
+// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). Record positive roots, maximum absolute
+// root score and sum of absolute root scores per history and batch.
 const int FIRSTS = 10;
-struct Mode { F sum = 0, top = 0; long hits = 0; void add(F v) { sum += v; top = std::max(top, std::fabs(v)); hits++; } };
+// A path can make multiple light joins, including sixteen disc samples on
+// polished material. Accumulate all contributions before counting a root.
+struct Mode {
+	F sum = 0, top = 0, absolute = 0, score = 0;
+	long hits = 0, last = -1;
+	void closeRoot() {
+		absolute += std::abs(score);
+		top = std::max(top, std::abs(score));
+		hits += score > 0;
+		score = 0;
+	}
+	void add(long path, F v) {
+		if (last != path) { closeRoot(); last = path; }
+		score += v;
+		sum += v;
+	}
+};
 struct Sum { std::vector<Vec> v; std::vector<Mode> modes; }; // by source and class
 static F sheetBack(F c) { const F f = fresnel(c, 1.5); return 2 * f / (1 + f); }
 struct Path {
@@ -452,25 +471,28 @@ struct Path {
 	bool shut = false; // light of a lamp without shadows does not come this way
 	bool chain = false; // glass since the last opaque surface
 	int sun0, lamp0, sky0;
+	long root = 0;
 	int met = 9; // what the light meets first is what the way back met last
-	void put(int source, int kind, const Vec &light) {
-		const Vec got = w.give(light);
+	void put(int source, int kind, const Vec &light, Vec response = {1, 1, 1}) {
+		const Vec got = w.give(light, response);
 		Vec &s = out.v[source * CLASSES + kind]; s = add(s, got, scale);
-		if (const F y = lum(got) * scale; y != 0) out.modes[(source * CLASSES + kind) * FIRSTS + met].add(y);
+		if (const F y = lum(got) * scale; y != 0) out.modes[(source * CLASSES + kind) * FIRSTS + met].add(root, y);
 	}
 	int kind(bool sheets, bool d, bool g, bool glassFirst) const { return d ? (glassFirst ? 6 : 4) : g ? (glassFirst ? 5 : 3) : solid ? 2 : sheets ? 1 : 0; }
 
 	// All ways to a far light over the panes alone, from `p` toward `d`; `goal` is the light's own way.
-	void toSun(const Vec &p, const Vec &d, const Vec &goal, const Vec &keep, bool through, int depth, const std::function<void(const Vec &, bool)> &f) {
+	void toSun(const Vec &p, const Vec &d, const Vec &goal, const Vec &keep, bool through, const std::function<void(const Vec &, bool)> &f) {
 		const Meet m = meet(p, d);
 		if (!m.what) { if (std::fabs(d[0] - goal[0]) + std::fabs(d[2] - goal[2]) < 1e-12) f(keep, through); return; }
-		if (m.what != 2 || depth > 7) return;
+		// Every admitted disc is above the horizon. Vertical pane reflections
+		// preserve upward progress, so no light-dependent cutoff is needed.
+		if (m.what != 2) return;
 		const F r = sheetBack(std::fabs(in(d, m.n)));
 		const Vec at = add(p, d, m.t);
 		w.panes++;
-		toSun(add(at, m.n, -OFF), d, goal, mul(keep, 1 - r), true, depth + 1, f);
+		toSun(add(at, m.n, -OFF), d, goal, mul(keep, 1 - r), true, f);
 		w.panes--;
-		if (lum(keep) * r > 1e-6) { Vec b = d; const int x = windows[m.id].axis; b[x] = -b[x]; toSun(add(at, m.n, OFF), b, goal, mul(keep, r), true, depth + 1, f); }
+		if (r > 0) { Vec b = d; const int x = windows[m.id].axis; b[x] = -b[x]; toSun(add(at, m.n, OFF), b, goal, mul(keep, r), true, f); }
 	}
 	// `parts`: points of the disc. A polished face needs many, or a single lucky one carries the mean.
 	void suns4(const Vec &p, const Vec &n, int parts, const std::function<void(int, const Vec &, const Vec &, bool)> &f) {
@@ -484,7 +506,7 @@ struct Path {
 				if (flip & 1) d[0] = -d[0];
 				if (flip & 2) d[2] = -d[2];
 				if (in(d, n) <= 0) continue;
-				toSun(p, d, to, power, false, 0, [&](const Vec &k, bool t) { f(s, d, k, t); });
+				toSun(p, d, to, power, false, [&](const Vec &k, bool t) { f(s, d, k, t); });
 			}
 		}
 	}
@@ -706,12 +728,12 @@ struct Path {
 				Vec m, g;
 				parts(d, m, g);
 				if (first) { // the sensor itself, not a place on the way
-					if (!(lamp && closed && !lamps[source - lamp0].shadow)) put(source, t ? 1 : 0, by(light, add(m, g)));
+					if (!(lamp && closed && !lamps[source - lamp0].shadow)) put(source, t ? 1 : 0, light, add(m, g));
 					return;
 				}
 				const bool open = lamp && !lamps[source - lamp0].shadow;
-				if (!(open && closed)) put(source, 4, by(light, m));
-				if (!(open && (closed || shut))) put(source, returned ? 4 : 3, by(light, g));
+				if (!(open && closed)) put(source, 4, light, m);
+				if (!(open && (closed || shut))) put(source, returned ? 4 : 3, light, g);
 			};
 			if (mode == "day") suns4(p, n, s && s->a < .02 ? 16 : 1, [&](int i, const Vec &d, const Vec &l, bool t) { join(sun0 + i, d, l, t, false, false); });
 			else lamps3(p, n, [&](int i, const Vec &d, const Vec &l, bool t, bool c) { join(lamp0 + i, d, l, t, c, true); });
@@ -870,7 +892,9 @@ int main(int argc, char **argv) {
 		else if (word == "distant") {
 			Sun q; F r;
 			s >> q.id >> q.to[0] >> q.to[1] >> q.to[2] >> r >> q.L[0] >> q.L[1] >> q.L[2];
-			q.to = norm(q.to); q.sin = std::sin(r); q.L = mul(q.L, 1 / (pi * q.sin * q.sin)); suns.push_back(q);
+			q.to = norm(q.to); q.sin = std::sin(r);
+			if (!(q.to[1] > q.sin && q.sin > 0)) { std::cerr << "disc must be above horizon\n"; return 1; }
+			q.L = mul(q.L, 1 / (pi * q.sin * q.sin)); suns.push_back(q);
 		} else if (word == "point") { Lamp l; s >> l.id >> l.at[0] >> l.at[1] >> l.at[2] >> l.I[0] >> l.I[1] >> l.I[2] >> l.range >> l.shadow; lamps.push_back(l); }
 		else if (word == "sky") {
 			Sky k; s >> k.id >> k.nx >> k.ny;
@@ -953,7 +977,7 @@ int main(int argc, char **argv) {
 			n[q.r.axis] = q.r.sign;
 			for (long i = 0; i < paths; i++) {
 				Path path{e, sum, mode};
-				path.scale = area / paths; path.sun0 = sun0; path.lamp0 = lamp0; path.sky0 = sky0;
+				path.root = i; path.scale = area / paths; path.sun0 = sun0; path.lamp0 = lamp0; path.sky0 = sky0;
 				path.w.start(e);
 				Vec p;
 				p[q.r.axis] = q.r.at;
@@ -976,8 +1000,12 @@ int main(int argc, char **argv) {
 				logs[i] << b << ' ' << q.name;
 				for (int c = 0; c < CLASSES; c++) for (int k = 0; k < 3; k++) logs[i] << ' ' << sum.v[i * CLASSES + c][k];
 				logs[i] << '\n';
-				for (int k = 0; k < CLASSES * FIRSTS; k++) if (const Mode &m = sum.modes[i * CLASSES * FIRSTS + k]; m.hits)
-					modes[i] << b << ' ' << q.name << ' ' << k / FIRSTS << ' ' << k % FIRSTS << ' ' << m.sum << ' ' << m.hits << ' ' << m.top << '\n';
+				for (int k = 0; k < CLASSES * FIRSTS; k++) {
+					Mode &m = sum.modes[i * CLASSES * FIRSTS + k];
+					m.closeRoot();
+					if (!m.absolute) continue;
+					modes[i] << b << ' ' << q.name << ' ' << k / FIRSTS << ' ' << k % FIRSTS << ' ' << m.sum << ' ' << m.hits << ' ' << m.top << ' ' << m.absolute << '\n';
+				}
 			}
 		}
 	});

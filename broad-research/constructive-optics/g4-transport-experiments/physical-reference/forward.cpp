@@ -503,10 +503,24 @@ void placeCells() {
 }
 constexpr int CLASSES = 7;
 // Light by what it met first of all things opaque: a plain face by its normal (0-5: x-, x+, y-, y+, z-, z+), flat
-// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). With the number of arrivals and the
-// largest one, so that a judge can see a mean that hangs on a few.
+// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). Record positive roots, maximum absolute
+// root score and sum of absolute root scores per history and batch.
 const int FIRSTS = 10;
-struct Mode { double sum = 0, top = 0; long hits = 0; void add(double v) { sum += v; top = std::max(top, std::fabs(v)); hits++; } };
+struct Mode {
+	double sum = 0, top = 0, absolute = 0, pending = 0;
+	long hits = 0, root = -1;
+	void finish() {
+		if (pending > 0) hits++;
+		top = std::max(top, std::fabs(pending));
+		absolute += std::fabs(pending);
+		pending = 0;
+	}
+	void add(long photon, double value) {
+		if (root != photon) { finish(); root = photon; }
+		pending += value;
+		sum += value;
+	}
+};
 struct Tally {
 	vector<Mode> modes = vector<Mode>(sensors.size() * CLASSES * FIRSTS);
 	V total[CLASSES]{};
@@ -654,7 +668,7 @@ struct Aim { // straight lines along `d`, spread over the house with more of the
 		return {density, p - d * (dot(p, d) + 200), d};
 	}
 };
-void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
+void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon) {
 	V o, d, w;
 	bool first = true;
 	int met = 9;
@@ -694,7 +708,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		w = w * (1 / beam.density);
 	}
 	bool sheet = false, solid = false, broad = false, returned = l.kind == 3, early = false;
-	int lanes = 0, step[LANES]; // 0 while the light is of three channels
+	int lanes = 0, step[LANES]{}; // 0 while the light is of three channels
 	double amount[LANES];
 	auto intoWaves = [&](int n) {
 		const int first = r() * STEPS;
@@ -705,6 +719,16 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		for (int i = 0; i < lanes; i++) amount[i] *= dot(c, STEP.parts[step[i]]);
 	};
 	auto scale = [&](double k) { w = w * k; for (int i = 0; i < lanes; i++) amount[i] *= k; };
+	// The eye response is a spectral factor too. Evaluate it before projecting to RGB.
+	auto observed = [&](V response) {
+		if (!lanes) return w * response;
+		V sum{};
+		for (int i = 0; i < lanes; i++) {
+			const int k = step[i];
+			sum = sum + STEP.colour[k] * (amount[i] * dot(response, STEP.parts[k]));
+		}
+		return sum * (1. / lanes);
+	};
 	auto colour = [&] {
 		if (!lanes) return w;
 		V sum{};
@@ -820,18 +844,19 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 					if (e.eye) { // what the surface sends on toward an eye, by lobe: radiance over the sensor's area
 						const V way = unit(e.to - p), h = unit(way - d);
 						const double x = dot(way, hit.n), k = dot(way, h), z = dot(h, hit.n), a2 = m.alpha * m.alpha, q = z * z * (a2 - 1) + 1;
-						if (e.eye == 1) got = got * m.under * ((m.eta > 0 ? m.at(c) * m.at(x) : 1) / PI);
+						if (!(x > 0) || trace(p + hit.n * 1e-9, way, near).t < std::sqrt(dot(e.to - p, e.to - p))) continue;
+						if (e.eye == 1) got = observed(m.under) * ((m.eta > 0 ? m.at(c) * m.at(x) : 1) / PI);
 						else if (m.eta <= 0) got = {};
 						else {
 							const double g = a2 / (PI * q * q) / (1 + smithL(c, m.alpha) + smithL(x, m.alpha)) / (4 * c * x), rise = std::pow(1 - k, 5), f = m.metal == 0 ? interfaceR(k, m.eta) : 0;
-							got = got * (m.metal == 0 ? V{f, f, f} : m.f0 * (1 - rise) + V{rise, rise, rise}) * g;
+							got = observed(m.metal == 0 ? V{f, f, f} : m.f0 * (1 - rise) + V{rise, rise, rise}) * g;
 						}
 					}
 					t.sensor[s * CLASSES + kind] = t.sensor[s * CLASSES + kind] + got;
-					if (luma(got) != 0) t.modes[(s * CLASSES + kind) * FIRSTS + met].add(luma(got));
+					if (luma(got) != 0) t.modes[(s * CLASSES + kind) * FIRSTS + met].add(photon, luma(got));
 					if (defect == "direct-twice" && kind == 0) { // counted again, as if it came through a sheet
 						t.sensor[s * CLASSES + 1] = t.sensor[s * CLASSES + 1] + got;
-						if (luma(got) != 0) t.modes[(s * CLASSES + 1) * FIRSTS + met].add(luma(got));
+						if (luma(got) != 0) t.modes[(s * CLASSES + 1) * FIRSTS + met].add(photon, luma(got));
 					}
 				}
 				if (q.nu) {
@@ -985,7 +1010,7 @@ int main(int argc, char **argv) {
 			for (int b; (b = next++) < batches;) {
 				Random r(seed * 1000003 + s * 7919 + b * 104729ull + 0xF0);
 				Tally t;
-				for (long i = 0; i < photons; i++) walk(l, r, t, near);
+				for (long i = 0; i < photons; i++) walk(l, r, t, near, i);
 				const double per = 1. / photons;
 				std::lock_guard hold(gate);
 				for (size_t i = 0; i < t.cell.size(); i++) { const V v = t.cell[i] * per; sum[i] = sum[i] + v; square[i] += luma(v) * luma(v); }
@@ -996,8 +1021,12 @@ int main(int argc, char **argv) {
 				};
 				row("all", t.total);
 				for (size_t i = 0; i < sensors.size(); i++) row(sensors[i].name, &t.sensor[i * CLASSES]);
-				for (size_t i = 0; i < t.modes.size(); i++) if (const Mode &m = t.modes[i]; m.hits)
-					modes << b << ' ' << sensors[i / FIRSTS / CLASSES].name << ' ' << i / FIRSTS % CLASSES << ' ' << i % FIRSTS << ' ' << m.sum * per << ' ' << m.hits << ' ' << m.top * per << '\n';
+				for (size_t i = 0; i < t.modes.size(); i++) {
+					Mode &m = t.modes[i];
+					m.finish();
+					if (!m.absolute) continue;
+					modes << b << ' ' << sensors[i / FIRSTS / CLASSES].name << ' ' << i / FIRSTS % CLASSES << ' ' << i % FIRSTS << ' ' << m.sum * per << ' ' << m.hits << ' ' << m.top * per << ' ' << m.absolute * per << '\n';
+				}
 				log << b << " ledger " << t.sent * per << ' ' << t.escaped * per << ' ' << t.absorbed * per << ' ' << t.lost * per << ' ' << double(t.events) / photons << '\n';
 			}
 		});

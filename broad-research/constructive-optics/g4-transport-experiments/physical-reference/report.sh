@@ -1,11 +1,23 @@
 #!/bin/sh
-# The tables of the scored runs: ./report.sh <folder with the runs of score.sh> <out>
-R=$1; O=$2
-for r in gallery hall; do for k in frozen holdout-2; do
-	q=sensors/$r.txt; [ $k = frozen ] || q=sensors/$r-$k.txt
-	{ python3 judge.py $r $q $R/$r-$k-F $R/$r-$k-R; echo; python3 pool.py $r $q $R/$r-$k-F $R/$r-$k-R
-	[ $k = frozen ] || { echo; python3 planted.py $r $q $R/$r-$k-F $R/$r-$k-N; }; } > $O/$k-$r.txt &
-done; done
-python3 controls.py $R/gallery-frozen > $O/controls-2.txt &
-python3 histories.py $R > $O/histories.txt &
-wait
+# Generate all tables. A failed reader or gate must fail the entire report.
+set -eu
+R=${1:?runs}; O=${2:?output}; P=${3:-.}
+mkdir -p "$O"
+for r in gallery hall; do
+    for k in frozen holdout-2; do
+        q=sensors/$r.txt
+        if [ "$k" != frozen ]; then q=sensors/$r-$k.txt; fi
+        prefix=$R/$r-$k
+        {
+            python3 "$P/judge.py" "$r" "$q" "$prefix-F" "$prefix-R"
+            echo
+            python3 "$P/pool.py" "$r" "$q" "$prefix-F" "$prefix-R"
+            if [ "$k" != frozen ]; then
+                echo
+                python3 "$P/planted.py" "$r" "$q" "$prefix-F" "$prefix-N"
+            fi
+        } > "$O/$k-$r.txt"
+    done
+done
+python3 "$P/controls.py" "$R/gallery-frozen" > "$O/controls-2.txt"
+python3 "$P/histories.py" "$R" > "$O/histories.txt"

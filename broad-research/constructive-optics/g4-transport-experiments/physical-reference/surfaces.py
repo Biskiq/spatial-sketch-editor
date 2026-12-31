@@ -19,7 +19,10 @@ def field(folder):
 def exchange(folder):
     """What production's exchange has arriving on each surface, returned light only, and what the surfaces are made of."""
     d = json.load(open(f'{folder}/patches.json')); n = len(d['patches'])
-    rho, send, x, caustic, h0 = (np.array(d[k], float).reshape(n, 3) for k in ('rho', 'send', 'exitance', 'caustic', 'h0'))
+    if d.get('status') != 'converged': raise ValueError(f'{folder}: unconverged exchange')
+    arrays = [np.array(d[k], float).reshape(n, 3) for k in ('rho', 'send', 'exitance', 'caustic', 'h0')]
+    if not np.isfinite(arrays).all(): raise ValueError(f'{folder}: non-finite exchange')
+    rho, send, x, caustic, h0 = arrays
     got, area, laws = defaultdict(float), defaultdict(float), defaultdict(set)
     for i, p in enumerate(d['patches']):
         k = surface(p['path'], p['normal'], p['mid'])
@@ -34,28 +37,50 @@ def total(folder, prefixes, out):
     for j, p in enumerate(prefixes):
         for l in head['sources']:
             v = np.fromfile(f'{p}.{l}.cells', 'f4').reshape(-1, 12).astype(float)
-            assert len(v) == len(F), f'{p}.{l}: not the cells of this capture'
+            if len(v) != len(F) or not np.isfinite(v).all(): raise ValueError(f'{p}.{l}: invalid cells')
             for c, part in ((0, v[:, :3] + v[:, 4:7]), (1, v[:, 8:11])): np.add.at(S[j, :, c], index[ok], (part @ W)[ok])
     area = np.zeros(len(names)); np.add.at(area, index[ok], F[ok, 3])
     np.savez_compressed(out, names=np.array([json.dumps(k) for k in names]), sums=S, area=area)
-def read(npz): z = np.load(npz); return [tuple(json.loads(k)) for k in z['names']], z['sums'], z['area']
+def read(npz):
+    with np.load(npz) as z:
+        names, sums, area = [tuple(json.loads(k)) for k in z['names']], z['sums'], z['area']
+    if (len(set(names)) != len(names) or sums.shape != (8, len(names), 2) or area.shape != (len(names),)
+            or not np.isfinite(sums).all() or not np.isfinite(area).all() or (area <= 0).any()):
+        raise ValueError(f'{npz}: invalid or incomplete surface evidence')
+    return names, sums, area
 def support(capture, full):
     names, S, area = read(full); got, size, laws = exchange(capture); m = S.mean(0)
     return [i for i, k in enumerate(names) if k in got and len(laws[k]) == 1 and min(next(iter(laws[k]))[3:]) > 0 and abs(size[k] / area[i] - 1) < .02 and m[i, 1] > .3 * m[i].sum()]
-def runs(what, names, use):
-    if what.endswith('.npz'): n, S, _ = read(what); assert n == names; return S[:, use, 1]
-    got = exchange(what)[0]; return np.array([[got[names[i]] for i in use]])
+def runs(what, names, area, use):
+    if what.endswith('.npz'):
+        n, S, sizes = read(what)
+        if n != names or not np.array_equal(area, sizes): raise ValueError(f'{what}: surfaces changed')
+        return S[:, use, 1]
+    got, size, laws = exchange(what)
+    for i in use:
+        k = names[i]
+        if (k not in got or len(laws[k]) != 1 or min(next(iter(laws[k]))[3:]) <= 0
+                or not abs(size[k] / area[i] - 1) < .02):
+            raise ValueError(f'{what}: support changed at {k}')
+    return np.array([[got[names[i]] for i in use]])
 def ratio(a, b):
     """a over b - 1 of the totals and by surface, with standard errors over the runs of each side."""
-    def e(v): return v.std(0, ddof=1) / len(v) ** .5 if len(v) > 1 else 0 * v[0]
-    def r(x, y): return x.mean(0) / y.mean(0) - 1, np.hypot(e(x) / y.mean(0), e(y) * x.mean(0) / y.mean(0) ** 2)
+    # mechanisms.sh always uses seeds 7001..7008 in order for each arm.
+    # A single production observation is held fixed across all eight runs.
+    if len(a) not in (1, len(b)) or len(b) < 2 or not b.shape[1]:
+        raise ValueError('missing or unpaired surface runs')
+    def r(x, y):
+        if not (y.mean(0) > 0).all(): raise ValueError('no reference return')
+        q = x.mean(0) / y.mean(0)
+        influence = (x - q * y) / y.mean(0)
+        return q - 1, influence.std(0, ddof=1) / len(y) ** .5
     return r(a.sum(1, keepdims=True), b.sum(1, keepdims=True)), r(a, b)
 def table(capture, full, others, show):
     names, S, area = read(full); use = support(capture, full); ref = S[:, use, 1]
     print(f'support: {len(use)} of {len(names)} surfaces, {area[use].sum():.0f} m2, {ref.mean(0).sum():.6g} lm of returned light ±{100 * ref.sum(1).std(ddof=1) / len(ref) ** .5 / ref.sum(1).mean():.2f}%')
-    base = runs(capture, names, use)
+    base = runs(capture, names, area, use)
     for o in [full, *others]:
-        x = runs(o, names, use); npz = o.endswith('.npz')
+        x = runs(o, names, area, use); npz = o.endswith('.npz')
         (t, te), (d, de) = ratio(x, ref) if o != full else ((np.zeros(1), np.zeros(1)), (np.zeros(len(use)), np.zeros(len(use))))
         (g, ge), (h, he) = ratio(base, x) if npz else ((t, te), (d, de))
         q = np.average(np.abs(h), weights=ref.mean(0))

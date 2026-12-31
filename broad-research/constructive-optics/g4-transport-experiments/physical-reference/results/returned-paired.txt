@@ -1,0 +1,209 @@
+Returned flux in lumens on the frozen v1 surface support. Percent changes ± one Monte Carlo standard error.
+Reference arms are paired by seed 7001..7008. Production observations and selection of surfaces are held fixed.
+p ends returns at panes, a redistributes within a patch, s goes straight through solids, g uses exchange gloss,
+b flattens the first bounce. Each arm is compared with full, then production with that arm.
+
+== Gallery
+support: 60 of 128 surfaces, 376 m2, 228677 lm of returned light ±0.04%
+gallery-full.npz           moves the reference  +0.000% ±0.000  leaves production  -7.496% ±0.033   mean gap of a surface  9.93%, 48 of 60 over 3% by 3 errors
+gallery-p.npz              moves the reference -13.180% ±0.076  leaves production  +6.547% ±0.101   mean gap of a surface  9.90%, 43 of 60 over 3% by 3 errors
+gallery-a.npz              moves the reference  +6.896% ±0.070  leaves production -13.463% ±0.057   mean gap of a surface 13.46%, 50 of 60 over 3% by 3 errors
+gallery-s.npz              moves the reference  -0.864% ±0.053  leaves production  -6.690% ±0.061   mean gap of a surface  8.98%, 43 of 60 over 3% by 3 errors
+gallery-g.npz              moves the reference  -0.821% ±0.087  leaves production  -6.730% ±0.096   mean gap of a surface  9.13%, 43 of 60 over 3% by 3 errors
+gallery-b.npz              moves the reference  +0.156% ±0.073  leaves production  -7.640% ±0.067   mean gap of a surface  9.91%, 46 of 60 over 3% by 3 errors
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.553% ±0.076   mean gap of a surface  3.30%, 32 of 60 over 3% by 3 errors
+gallery-asgb.npz           moves the reference  +4.793% ±0.084  leaves production -11.727% ±0.082   mean gap of a surface 11.69%, 49 of 60 over 3% by 3 errors
+gallery-psgb.npz           moves the reference -14.789% ±0.050  leaves production  +8.559% ±0.070   mean gap of a surface 10.96%, 43 of 60 over 3% by 3 errors
+gallery-pagb.npz           moves the reference  -6.086% ±0.075  leaves production  -1.502% ±0.079   mean gap of a surface  3.65%, 34 of 60 over 3% by 3 errors
+gallery-pasb.npz           moves the reference  -5.804% ±0.056  leaves production  -1.796% ±0.066   mean gap of a surface  3.97%, 39 of 60 over 3% by 3 errors
+gallery-pasg.npz           moves the reference  -7.084% ±0.056  leaves production  -0.443% ±0.070   mean gap of a surface  3.28%, 33 of 60 over 3% by 3 errors
+gallery-d-seed2                                                  production        -7.811% ±0.033   mean gap of a surface  9.60%, 48 of 60 over 3% by 3 errors
+gallery-d-tolonly                                                production        -7.443% ±0.033   mean gap of a surface  9.88%, 49 of 60 over 3% by 3 errors
+gallery-d-rays                                                   production        -7.596% ±0.033   mean gap of a surface 10.28%, 45 of 60 over 3% by 3 errors
+gallery-d-tol                                                    production        -7.233% ±0.034   mean gap of a surface  9.91%, 44 of 60 over 3% by 3 errors
+surface by surface, against the full reference
+  ery-shell-F.gallery-partition-east y-   3.20   41.40 m2  reference      69824 lm ±0.04%   production   -8.95% ±0.03
+  all-chain-1.gallery-partition-east x+   9.50   25.23 m2  reference      29837 lm ±0.04%   production   -7.88% ±0.03
+  wall-chain-2.gallery-shell         x-  13.90   23.48 m2  reference      25571 lm ±0.06%   production   -6.33% ±0.06
+  wall-chain-3.gallery-shell         z-   8.90   14.40 m2  reference      15634 lm ±0.06%   production   -7.57% ±0.06
+  in-4.gallery-shell-F.gallery-shell y-   3.20   43.20 m2  reference      14459 lm ±0.06%   production   -0.78% ±0.06
+  ery-shell-F.gallery-partition-west y-   3.20   41.40 m2  reference     9838.8 lm ±0.09%   production   -2.89% ±0.09
+  tion-west-b.gallery-partition-east z+   0.10   11.55 m2  reference     9373.7 lm ±0.11%   production  -11.09% ±0.09
+  wall-chain-2.gallery-shell         y-   0.00    1.80 m2  reference     7901.1 lm ±0.62%   production  +30.55% ±0.82
+  all-chain-1.gallery-partition-east x-   9.30   25.23 m2  reference     5529.4 lm ±0.07%   production  -15.04% ±0.06
+  all-chain-1.gallery-partition-west x-   4.50   25.23 m2  reference     5455.9 lm ±0.12%   production   -9.52% ±0.11
+  all-chain-1.gallery-partition-west x+   4.70   25.23 m2  reference     5002.9 lm ±0.10%   production  -10.30% ±0.09
+  wall-chain-4.gallery-shell         x+   0.10   28.16 m2  reference     4446.2 lm ±0.12%   production  -10.49% ±0.11
+  wall-chain-1.gallery-shell         z+   0.10   11.55 m2  reference     3167.4 lm ±0.13%   production   -2.37% ±0.13
+  ery-shell-b.gallery-partition-west z+   0.10   12.06 m2  reference     3103.2 lm ±0.22%   production  -10.97% ±0.20
+  plinth-glass-block                 z+   4.85    0.54 m2  reference     2830.3 lm ±0.23%   production   -5.69% ±0.22
+  ery-shell-b.gallery-partition-east z-   8.90   12.84 m2  reference     1839.9 lm ±0.13%   production   -0.65% ±0.13
+  plinth-glass-block                 x-  10.95    0.54 m2  reference     1581.6 lm ±0.32%   production   +8.61% ±0.35
+  ery-shell-b.gallery-partition-west z-   8.90   14.40 m2  reference     1323.2 lm ±0.17%   production   -8.93% ±0.15
+  wall-chain-2.gallery-shell         y-   2.65    0.52 m2  reference     1216.7 lm ±0.27%   production  -54.12% ±0.12
+  ery-shell-b.gallery-partition-west y-   2.45    0.44 m2  reference     1192.6 lm ±0.40%   production  -40.76% ±0.24
+  tion-west-b.gallery-partition-east y-   2.45    0.38 m2  reference     1182.3 lm ±0.36%   production  -33.63% ±0.24
+  wall-chain-1.gallery-shell         y-   2.45    0.38 m2  reference     1087.3 lm ±0.45%   production  -48.18% ±0.23
+  wall-chain-2.gallery-shell         z+   3.20    0.36 m2  reference     862.36 lm ±0.38%   production  -56.94% ±0.16
+  all-chain-1.gallery-partition-east z+   3.85    0.45 m2  reference     755.44 lm ±0.23%   production   +2.21% ±0.24
+  tion-west-b.gallery-partition-east x-  12.65    0.30 m2  reference     749.74 lm ±0.60%   production  -54.67% ±0.27
+  wall-chain-1.gallery-shell         x-   3.25    0.30 m2  reference     678.08 lm ±0.52%   production   -4.41% ±0.50
+  ery-shell-b.gallery-partition-west x-   8.10    0.30 m2  reference      601.2 lm ±0.42%   production  -46.85% ±0.22
+  all-chain-1.gallery-partition-east z-   5.15    0.45 m2  reference      549.8 lm ±0.22%   production  -33.51% ±0.15
+  all-chain-1.gallery-partition-east y-   2.25    0.26 m2  reference     518.88 lm ±0.33%   production  -21.07% ±0.26
+  plinth-mirror                      z-   2.42    0.80 m2  reference     340.05 lm ±0.47%   production  -31.41% ±0.32
+  plinth-mirror                      x-   1.62    0.80 m2  reference     221.96 lm ±0.56%   production  -11.83% ±0.49
+  plinth-mirror                      x+   2.58    0.80 m2  reference     198.24 lm ±0.50%   production  -12.33% ±0.44
+  gallery-bench-centre               y+   0.44    1.05 m2  reference     176.31 lm ±0.26%   production   +2.19% ±0.26
+  plinth-brass                       x-   7.50    0.48 m2  reference     154.89 lm ±0.55%   production +131.19% ±1.28
+  plinth-brass                       z-   1.70    0.48 m2  reference     153.72 lm ±1.11%   production  -53.70% ±0.51
+  plinth-brass                       x+   8.30    0.48 m2  reference     132.65 lm ±0.37%   production   -6.83% ±0.34
+  gallery-bench-centre               z-   7.12    0.84 m2  reference     122.07 lm ±0.46%   production  -28.42% ±0.33
+  plinth-mirror                      y+   0.84    0.90 m2  reference     113.64 lm ±0.53%   production  -37.41% ±0.33
+  gallery-bench-centre               z+   7.68    0.84 m2  reference     111.13 lm ±0.79%   production  -25.62% ±0.59
+  plinth-glass-orb                   y+   0.84    0.90 m2  reference     109.63 lm ±0.48%   production  -21.27% ±0.38
+  plinth-brass                       z+   2.50    0.48 m2  reference     99.206 lm ±0.77%   production  -13.17% ±0.67
+  gallery-bench-west                 z+   7.68    0.84 m2  reference     90.314 lm ±0.65%   production  -10.66% ±0.58
+  plinth-brass                       y+   0.60    0.39 m2  reference     86.746 lm ±0.58%   production  -34.90% ±0.38
+  gallery-bench-west                 y+   0.44    1.05 m2  reference     85.851 lm ±0.69%   production   -2.58% ±0.67
+  all-chain-1.gallery-partition-west z-   5.15    0.45 m2  reference     83.263 lm ±0.49%   production  -18.89% ±0.40
+  all-chain-1.gallery-partition-west z+   3.85    0.45 m2  reference     52.643 lm ±0.80%   production   +4.73% ±0.84
+  all-chain-1.gallery-partition-west y-   2.25    0.26 m2  reference      49.78 lm ±1.68%   production   -5.54% ±1.58
+  gallery-bench-centre               x-   6.25    0.24 m2  reference     39.526 lm ±0.87%   production   -6.17% ±0.81
+  gallery-bench-centre               x+   8.15    0.24 m2  reference     38.801 lm ±0.76%   production   -0.13% ±0.76
+  gallery-bench-west                 x+   3.25    0.24 m2  reference     25.669 lm ±0.89%   production  -14.39% ±0.76
+  gallery-bench-west                 x-   1.35    0.24 m2  reference       24.4 lm ±1.52%   production   +8.01% ±1.64
+  exhibit-matte-artwork              z-   3.86    0.03 m2  reference     10.265 lm ±1.94%   production  -45.44% ±1.06
+  exhibit-matte-artwork              x+   6.84    0.03 m2  reference     7.4086 lm ±2.33%   production   -8.38% ±2.13
+  exhibit-matte-artwork              z+   2.84    0.03 m2  reference     6.7821 lm ±2.62%   production  +27.86% ±3.35
+  exhibit-matte-artwork              z-   2.82    0.03 m2  reference     6.7289 lm ±4.42%   production  -32.29% ±3.00
+  exhibit-matte-artwork              x+   8.18    0.03 m2  reference     6.6359 lm ±2.76%   production  -22.01% ±2.15
+  exhibit-matte-artwork              x-   8.16    0.03 m2  reference     5.3066 lm ±3.35%   production  -18.17% ±2.74
+  exhibit-matte-artwork              x-   6.82    0.03 m2  reference     4.7339 lm ±3.61%   production  -27.69% ±2.61
+  exhibit-matte-artwork              z+   3.88    0.03 m2  reference     4.4392 lm ±2.26%   production  +23.15% ±2.78
+  exhibit-matte-artwork              y-   0.04    0.09 m2  reference    0.92439 lm ±4.70%   production  +28.33% ±6.03
+== Gallery, production a against the reference with all five put in
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.553% ±0.076   mean gap of a surface  3.30%, 32 of 60 over 3% by 3 errors
+== Gallery, production d-seed2 against the reference with all five put in
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.892% ±0.076   mean gap of a surface  3.57%, 39 of 60 over 3% by 3 errors
+== Gallery, production d-tolonly against the reference with all five put in
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.496% ±0.076   mean gap of a surface  3.30%, 32 of 60 over 3% by 3 errors
+== Gallery, production d-rays against the reference with all five put in
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.660% ±0.076   mean gap of a surface  1.46%, 7 of 60 over 3% by 3 errors
+== Gallery, production d-tol against the reference with all five put in
+gallery-pasgb.npz          moves the reference  -6.981% ±0.066  leaves production  -0.271% ±0.076   mean gap of a surface  1.24%, 7 of 60 over 3% by 3 errors
+
+== Hall
+support: 99 of 190 surfaces, 2419 m2, 1.06902e+06 lm of returned light ±0.04%
+hall-full.npz              moves the reference  +0.000% ±0.000  leaves production  -8.202% ±0.036   mean gap of a surface  9.50%, 80 of 99 over 3% by 3 errors
+hall-p.npz                 moves the reference -10.192% ±0.082  leaves production  +2.215% ±0.095   mean gap of a surface  6.79%, 63 of 99 over 3% by 3 errors
+hall-a.npz                 moves the reference  +0.912% ±0.068  leaves production  -9.032% ±0.053   mean gap of a surface  9.55%, 67 of 99 over 3% by 3 errors
+hall-s.npz                 moves the reference  -0.393% ±0.110  leaves production  -7.840% ±0.086   mean gap of a surface  9.06%, 76 of 99 over 3% by 3 errors
+hall-g.npz                 moves the reference  -0.627% ±0.070  leaves production  -7.623% ±0.067   mean gap of a surface  8.88%, 73 of 99 over 3% by 3 errors
+hall-b.npz                 moves the reference  +1.447% ±0.129  leaves production  -9.512% ±0.108   mean gap of a surface 10.67%, 81 of 99 over 3% by 3 errors
+hall-pasgb.npz             moves the reference  -8.294% ±0.074  leaves production  +0.100% ±0.097   mean gap of a surface  2.03%, 46 of 99 over 3% by 3 errors
+hall-asgb.npz              moves the reference  +0.559% ±0.097  leaves production  -8.713% ±0.088   mean gap of a surface  9.27%, 64 of 99 over 3% by 3 errors
+hall-psgb.npz              moves the reference  -9.826% ±0.089  leaves production  +1.801% ±0.088   mean gap of a surface  6.34%, 60 of 99 over 3% by 3 errors
+hall-pagb.npz              moves the reference  -7.901% ±0.080  leaves production  -0.327% ±0.107   mean gap of a surface  2.14%, 45 of 99 over 3% by 3 errors
+hall-pasb.npz              moves the reference  -7.668% ±0.075  leaves production  -0.579% ±0.061   mean gap of a surface  2.28%, 48 of 99 over 3% by 3 errors
+hall-pasg.npz              moves the reference  -9.549% ±0.081  leaves production  +1.488% ±0.105   mean gap of a surface  3.03%, 49 of 99 over 3% by 3 errors
+surface by surface, against the full reference
+  hall-ground-floor                  y+   0.00  379.79 m2  reference 1.5586e+05 lm ±0.03%   production   -5.89% ±0.03
+  hall-upper-slab                    y-   4.20  322.50 m2  reference 1.4841e+05 lm ±0.04%   production   -7.14% ±0.03
+  wall-chain-1.hall-ground-shell     z+   0.10   75.00 m2  reference  1.241e+05 lm ±0.04%   production   -9.20% ±0.03
+  hall-roof                          y-   8.50  384.00 m2  reference  1.105e+05 lm ±0.03%   production   -6.03% ±0.03
+  ll-corridor-wall-b.hall-cross-west z-   2.40   74.90 m2  reference      99174 lm ±0.06%   production  -14.30% ±0.06
+  hall-upper-slab                    y+   4.50  323.10 m2  reference      69757 lm ±0.04%   production   -5.24% ±0.04
+  wall-chain-1.hall-corridor-wall    z-   2.40   17.70 m2  reference      35748 lm ±0.06%   production  -16.02% ±0.05
+  wall-chain-2.hall-upper-shell      y-   4.50    3.20 m2  reference      24266 lm ±0.91%   production   -3.38% ±0.88
+  wall-chain-2.hall-upper-shell      y+   8.50    1.61 m2  reference      22625 lm ±0.58%   production  -10.96% ±0.52
+  wall-chain-2.hall-upper-shell      x-  23.90   59.20 m2  reference      22399 lm ±0.07%   production   -3.12% ±0.06
+  -ground-shell-b.hall-corridor-wall x+   0.10   10.08 m2  reference      20953 lm ±0.10%   production   -7.51% ±0.09
+  wall-chain-1.hall-upper-shell      z+   0.10   95.20 m2  reference      17211 lm ±0.07%   production   -8.72% ±0.07
+  wall-chain-1.hall-upper-shell      y-   4.50    4.80 m2  reference      15890 lm ±1.50%   production  -21.34% ±1.18
+  -ground-shell-b.hall-corridor-wall y+   4.20    1.90 m2  reference      15800 lm ±0.35%   production  -19.64% ±0.29
+  wall-chain-3.hall-upper-shell      z-  15.90   69.28 m2  reference      15282 lm ±0.09%   production   -6.78% ±0.08
+  -3.hall-ground-shell-b.hall-alcove z-  15.90   63.00 m2  reference      13507 lm ±0.10%   production   -6.06% ±0.10
+  wall-chain-1.hall-cross-west       x-   4.90   52.22 m2  reference      13228 lm ±0.14%   production   -2.67% ±0.13
+  wall-chain-4.hall-ground-shell     x+   0.10   56.28 m2  reference      12673 lm ±0.10%   production   +0.44% ±0.10
+  wall-chain-2.hall-ground-shell     x-  23.90   10.08 m2  reference      12530 lm ±0.19%   production   -8.77% ±0.17
+  ll-corridor-wall-b.hall-cross-west z+   2.60   74.90 m2  reference      11284 lm ±0.09%   production   -8.28% ±0.08
+  wall-chain-4.hall-upper-shell      x+   0.10   63.20 m2  reference     9091.8 lm ±0.08%   production   -7.73% ±0.07
+  -ground-shell-b.hall-corridor-wall y-   0.00    1.90 m2  reference     8645.4 lm ±0.80%   production  +14.01% ±0.91
+  b.hall-corridor-wall-b.hall-alcove y+   4.20    0.80 m2  reference     6455.8 lm ±1.58%   production  -30.34% ±1.10
+  wall-chain-1.hall-ground-shell     y-   3.20    1.92 m2  reference     6047.5 lm ±0.25%   production  -34.85% ±0.16
+  all-ground-shell-b.hall-cross-west z-  15.90   20.58 m2  reference     5539.9 lm ±0.17%   production   -1.64% ±0.16
+  -ground-shell-b.hall-corridor-wall x-  23.90   39.90 m2  reference       4810 lm ±0.16%   production  -11.07% ±0.14
+  wall-chain-1.hall-ground-shell     y-   0.00    4.80 m2  reference     4648.6 lm ±0.85%   production  +53.20% ±1.30
+  hall-column-0                      x-   6.75    2.10 m2  reference     4414.2 lm ±0.14%   production   -7.01% ±0.13
+  wall-chain-2.hall-ground-shell     y+   4.20    0.50 m2  reference       3977 lm ±2.01%   production  -23.35% ±1.54
+  wall-chain-3.hall-upper-shell      y-   4.50    4.80 m2  reference     3742.7 lm ±1.64%   production  -14.98% ±1.39
+  b.hall-corridor-wall-b.hall-alcove y-   0.00    0.80 m2  reference       3702 lm ±1.79%   production  +40.58% ±2.51
+  wall-chain-1.hall-corridor-wall    z+   2.60   17.70 m2  reference     2935.8 lm ±0.13%   production   -7.98% ±0.12
+  wall-chain-4.hall-upper-shell      y-   4.50    3.20 m2  reference     2582.5 lm ±1.15%   production  -20.48% ±0.91
+  -3.hall-ground-shell-b.hall-alcove y+   4.20    3.00 m2  reference     2409.5 lm ±1.03%   production  -28.13% ±0.74
+  wall-chain-4.hall-ground-shell     y+   4.20    2.70 m2  reference     2257.2 lm ±1.80%   production  -16.22% ±1.51
+  wall-chain-2.hall-ground-shell     y-   0.00    0.50 m2  reference       2249 lm ±2.83%   production  -11.83% ±2.49
+  wall-chain-1.hall-alcove           x-  19.90   14.82 m2  reference     1687.9 lm ±0.15%   production  -17.62% ±0.12
+  wall-chain-2.hall-alcove           z-  11.90   16.80 m2  reference     1607.1 lm ±0.24%   production  -15.95% ±0.20
+  hall-plinth-mirror                 z+   6.47    0.80 m2  reference     1576.3 lm ±0.26%   production   -2.20% ±0.26
+  hall-column-0                      z-  11.75    2.10 m2  reference     1531.9 lm ±0.34%   production  +25.94% ±0.43
+  wall-chain-1.hall-ground-shell     x-   4.20    0.52 m2  reference     1467.4 lm ±0.32%   production  -61.69% ±0.12
+  wall-chain-1.hall-ground-shell     x-  10.20    0.52 m2  reference     1315.2 lm ±0.55%   production  -62.35% ±0.21
+  hall-plinth-amber                  z+   1.77    0.80 m2  reference     1299.2 lm ±0.41%   production  -14.67% ±0.35
+  wall-chain-1.hall-ground-shell     x-  16.20    0.52 m2  reference     1273.7 lm ±0.42%   production  -40.99% ±0.25
+  hall-plinth-amber                  y+   0.84    0.90 m2  reference     1203.5 lm ±0.36%   production  -38.39% ±0.22
+  wall-chain-1.hall-ground-shell     x-  22.20    0.52 m2  reference     1195.6 lm ±0.45%   production  -48.99% ±0.23
+  hall-column-2                      x-  11.75    2.10 m2  reference     972.39 lm ±0.47%   production  -13.05% ±0.41
+  wall-chain-1.hall-corridor-wall    x-   2.80    0.48 m2  reference     903.88 lm ±0.17%   production  -15.40% ±0.15
+  all-ground-shell-b.hall-cross-west y+   4.20    1.00 m2  reference     818.57 lm ±1.04%   production  -19.32% ±0.84
+  hall-column-3                      z-   4.75    2.10 m2  reference     815.19 lm ±0.30%   production   +2.85% ±0.30
+  hall-upper-slab                    z+   5.50    3.00 m2  reference     729.02 lm ±0.27%   production  +30.18% ±0.35
+  ll-corridor-wall-b.hall-cross-west x-  14.80    0.56 m2  reference     726.85 lm ±0.54%   production  -22.11% ±0.42
+  wall-chain-2.hall-upper-shell      y-   7.50    0.40 m2  reference     669.03 lm ±0.45%   production  -47.25% ±0.24
+  hall-column-1                      z+   5.25    2.10 m2  reference     656.94 lm ±0.42%   production  +37.98% ±0.57
+  hall-upper-slab                    x-  11.50    1.80 m2  reference     647.64 lm ±0.36%   production  +38.98% ±0.50
+  hall-upper-slab                    z-  11.50    3.00 m2  reference     629.02 lm ±0.49%   production   -5.17% ±0.47
+  wall-chain-2.hall-upper-shell      z+   5.00    0.40 m2  reference     628.98 lm ±0.69%   production  -61.99% ±0.26
+  hall-column-0                      z+  12.25    2.10 m2  reference     544.21 lm ±0.50%   production   +3.87% ±0.52
+  hall-column-1                      x-   9.25    2.10 m2  reference     507.63 lm ±0.50%   production  +15.40% ±0.57
+  ll-corridor-wall-b.hall-cross-west x+  13.20    0.56 m2  reference     493.88 lm ±0.42%   production   -1.94% ±0.41
+  hall-column-3                      x-  14.25    2.10 m2  reference     493.47 lm ±0.35%   production   -9.17% ±0.32
+  wall-chain-1.hall-corridor-wall    x+   1.60    0.48 m2  reference     485.11 lm ±0.48%   production   +3.63% ±0.50
+  hall-column-5                      x-  19.25    2.10 m2  reference     476.94 lm ±0.41%   production  +10.41% ±0.45
+  hall-upper-slab                    x-  18.50    1.80 m2  reference     471.81 lm ±0.35%   production   +2.47% ±0.36
+  hall-column-4                      x-  16.75    2.10 m2  reference     436.62 lm ±0.44%   production  -13.34% ±0.38
+  -ground-shell-b.hall-corridor-wall y+   4.20    0.50 m2  reference     422.81 lm ±4.09%   production  -26.30% ±3.02
+  wall-chain-1.hall-corridor-wall    y-   2.40    0.24 m2  reference      408.2 lm ±0.55%   production  -10.65% ±0.49
+  ll-corridor-wall-b.hall-cross-west y-   2.80    0.32 m2  reference     392.39 lm ±0.54%   production   +6.45% ±0.57
+  hall-column-2                      z-  11.75    2.10 m2  reference     387.12 lm ±0.41%   production  -18.01% ±0.34
+  hall-column-1                      z-   4.75    2.10 m2  reference     380.66 lm ±0.50%   production   -6.77% ±0.47
+  hall-column-0                      x+   7.25    2.10 m2  reference     375.45 lm ±0.42%   production   -2.66% ±0.41
+  hall-column-1                      x+   9.75    2.10 m2  reference     369.75 lm ±0.33%   production   -7.38% ±0.31
+  hall-column-3                      z+   5.25    2.10 m2  reference     368.96 lm ±0.60%   production   -4.37% ±0.58
+  wall-chain-1.hall-cross-west       z+  11.80    0.52 m2  reference     367.25 lm ±0.48%   production  +23.30% ±0.59
+  hall-upper-slab                    x+   6.50    1.80 m2  reference     348.73 lm ±0.54%   production   -1.11% ±0.53
+  hall-upper-slab                    x+  13.50    1.80 m2  reference     342.86 lm ±0.53%   production  -10.32% ±0.47
+  wall-chain-1.hall-cross-west       z-  13.20    0.52 m2  reference      326.5 lm ±0.50%   production  +21.52% ±0.60
+  hall-column-2                      z+  12.25    2.10 m2  reference     312.58 lm ±0.64%   production   -0.70% ±0.64
+  hall-column-4                      z-  11.75    2.10 m2  reference     300.23 lm ±0.41%   production   +7.96% ±0.44
+  hall-column-3                      x+  14.75    2.10 m2  reference     250.09 lm ±0.41%   production   -0.39% ±0.41
+  hall-column-5                      z-   4.75    2.10 m2  reference     239.47 lm ±0.75%   production  -14.38% ±0.65
+  hall-column-5                      z+   5.25    2.10 m2  reference     239.09 lm ±0.68%   production  -24.20% ±0.52
+  hall-column-2                      x+  12.25    2.10 m2  reference     233.74 lm ±0.66%   production   -7.83% ±0.60
+  wall-chain-1.hall-cross-west       y-   2.60    0.28 m2  reference     217.52 lm ±0.53%   production  +25.25% ±0.67
+  hall-plinth-mirror                 z-   5.53    0.80 m2  reference      213.5 lm ±0.50%   production   -9.66% ±0.45
+  b.hall-corridor-wall-b.hall-alcove x-  23.90   16.38 m2  reference     179.54 lm ±0.59%   production   -6.18% ±0.55
+  hall-column-4                      z+  12.25    2.10 m2  reference      172.8 lm ±0.65%   production   -1.44% ±0.64
+  wall-chain-3.hall-ground-shell     z-  15.90   16.38 m2  reference     170.57 lm ±0.39%   production  +13.57% ±0.45
+  hall-column-4                      x+  17.25    2.10 m2  reference      166.3 lm ±0.46%   production   -2.43% ±0.45
+  hall-plinth-orb                    y+   0.84    0.90 m2  reference     159.36 lm ±0.86%   production  -32.43% ±0.58
+  hall-column-5                      x+  19.75    2.10 m2  reference     150.74 lm ±0.61%   production  -13.94% ±0.52
+  hall-plinth-brass                  z-   7.53    0.80 m2  reference     142.45 lm ±0.79%   production  -21.77% ±0.62
+  wall-chain-2.hall-alcove           z+  12.10   15.96 m2  reference     107.82 lm ±0.99%   production  +26.26% ±1.25
+  wall-chain-1.hall-alcove           x+  20.10   13.98 m2  reference     85.341 lm ±0.93%   production  +30.42% ±1.21
+  hall-plinth-brass                  y+   0.84    0.90 m2  reference     83.081 lm ±0.59%   production  +33.99% ±0.79
+  hall-plinth-brass                  x+  16.48    0.80 m2  reference     73.523 lm ±1.19%   production   +6.42% ±1.27
+  wall-chain-1.hall-alcove           z-  15.25    0.44 m2  reference     27.166 lm ±1.72%   production  -17.89% ±1.41
+  wall-chain-1.hall-alcove           z+  14.35    0.44 m2  reference     19.278 lm ±0.85%   production   -7.50% ±0.79
+  wall-chain-1.hall-alcove           y-   2.20    0.18 m2  reference     8.6504 lm ±4.03%   production  -28.86% ±2.87

@@ -6,7 +6,7 @@ FIRST = ['x-', 'x+', 'y-', 'y+', 'z-', 'z+', 'panel', 'ball', 'cylinder', 'nothi
 def modes(path, batches=8):
     got = defaultdict(lambda: np.zeros((batches, 3)))
     for line in open(path):
-        b, name, c, f, y, hits, top = line.split()
+        b, name, c, f, y, hits, top, *_ = line.split()
         got[name, int(c), int(f)][int(b)] = float(y), int(hits), float(top)
     return got
 def main():

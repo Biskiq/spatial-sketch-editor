@@ -1,0 +1,42 @@
+Gallery room-wide Holm family, lit pairs: 168
+no-side-exit: DIFFERS at 2 of the 2 places where it must
+    sun                   amber-floor          +59.50% ±4.95%   Holm 2.7668e-06   untouched +1.52% ±3.15%
+    sun                   mirror-floor          +7.76% ±1.53%   Holm 4.3777e-05   untouched -0.23% ±1.34%
+  also DIFFERS at []
+hide-sliver: DIFFERS at 1 of the 1 places where it must
+    sun                   dark-sliver         +100.00% ±1.92%   Holm 1.0316e-10   untouched -1.48% ±2.44%
+  also DIFFERS at []
+direct-twice: DIFFERS at 28 of the 29 places where it must
+  MISSED gallery-light-west sill -8.86% ±4.17%
+    gallery-light-centre  amber-floor          -38.40% ±0.36%   Holm 2.836e-15   untouched +0.29% ±0.28%
+    gallery-light-centre  amber-ceiling        -34.29% ±0.38%   Holm 1.0018e-12   untouched +0.03% ±0.19%
+    gallery-light-centre  orb-floor            -41.00% ±0.21%   Holm 5.404e-16   untouched +0.03% ±0.20%
+    gallery-light-centre  brass-floor          -29.33% ±0.40%   Holm 1.3202e-16   untouched -0.27% ±0.44%
+    gallery-light-centre  mirror-floor         -29.33% ±0.99%   Holm 6.8214e-14   untouched -0.25% ±1.16%
+    gallery-light-centre  north-floor          -24.51% ±0.63%   Holm 2.1337e-15   untouched +0.51% ±0.82%
+    gallery-light-centre  print                -37.01% ±0.32%   Holm 3.5914e-15   untouched +0.14% ±0.21%
+    gallery-light-centre  sill                 -25.64% ±1.70%   Holm 1.7617e-07   untouched -0.36% ±1.37%
+    gallery-light-centre  centre-ceiling       -45.11% ±0.11%   Holm 5.9528e-32   untouched -0.07% ±0.16%
+    gallery-light-centre  west-floor           -37.25% ±0.64%   Holm 2.0619e-20   untouched +0.19% ±0.86%
+    gallery-light-centre  door-side            -40.30% ±0.69%   Holm 2.6312e-11   untouched +0.06% ±0.41%
+    gallery-light-centre  eye-print.matte      -36.96% ±0.39%   Holm 4.3407e-18   untouched +0.22% ±0.33%
+    gallery-light-centre  eye-orb.matte        -41.13% ±0.21%   Holm 2.7538e-16   untouched -0.49% ±0.20%
+    gallery-light-centre  eye-orb.gloss        -37.14% ±0.39%   Holm 1.6032e-20   untouched -0.10% ±0.57%
+    gallery-light-centre  eye-floor.matte      -37.32% ±0.60%   Holm 9.7641e-21   untouched +0.62% ±0.77%
+    gallery-light-centre  eye-ceiling.matte    -33.79% ±0.44%   Holm 3.5475e-21   untouched +0.45% ±0.47%
+    gallery-light-centre  eye-ceiling.gloss    -35.18% ±0.42%   Holm 1.7174e-16   untouched -0.04% ±0.36%
+    gallery-light-east    sun-floor            -35.23% ±0.35%   Holm 1.5262e-14   untouched +0.02% ±0.40%
+    gallery-light-east    sun-wall             -27.41% ±0.52%   Holm 6.8944e-12   untouched -0.01% ±0.25%
+    gallery-light-east    amber-floor          -42.06% ±0.95%   Holm 3.5051e-11   untouched -1.04% ±1.62%
+    gallery-light-east    amber-plinth         -35.30% ±0.50%   Holm 8.0758e-20   untouched +1.18% ±0.70%
+    gallery-light-east    mirror-floor         -37.67% ±0.65%   Holm 3.8952e-13   untouched +0.09% ±1.03%
+    gallery-light-west    north-floor          -22.34% ±1.26%   Holm 4.3481e-13   untouched +0.26% ±1.34%
+    gallery-light-west    sill                  -8.86% ±4.17%   Holm 0.087701   untouched -1.72% ±6.68%
+    gallery-light-west    west-floor           -32.96% ±0.53%   Holm 4.9318e-13   untouched +0.32% ±0.78%
+    gallery-light-west    west-far             -27.46% ±0.19%   Holm 1.9084e-17   untouched +0.09% ±0.13%
+    gallery-light-west    west-corner          -27.37% ±0.22%   Holm 1.9084e-17   untouched +0.22% ±0.23%
+    gallery-light-west    door-side            -31.16% ±0.38%   Holm 5.3994e-14   untouched +0.18% ±0.49%
+    gallery-light-west    eye-floor.matte      -33.68% ±0.22%   Holm 1.1247e-25   untouched +0.01% ±0.29%
+  also DIFFERS at [('gallery-light-centre', 'eye-floor.gloss')]
+no-next-side-exit, which light cannot take: must not differ anywhere: none
+untouched: DIFFERS at none

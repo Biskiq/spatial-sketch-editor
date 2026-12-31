@@ -1,0 +1,25 @@
+Matched Gallery probe, 8 batches. Forward total or reverse class 4, change relative to v1 ± paired SE.
+f sun                   j-eye-floor.matte   +0.08857% ±0.00023
+f sun                   j-eye-floor.gloss   +0.00000% ±0.00000
+r sun                   h-mirror-side       -0.21765% ±0.00044
+r sun                   j-panel-floor       -0.28540% ±0.00090
+r sun                   j-eye-floor.matte   -0.17819% ±0.00038
+r sun                   j-eye-floor.gloss   -0.17325% ±0.00025
+r moon                  h-mirror-side       -0.17091% ±0.00090
+r moon                  j-panel-floor       -0.15263% ±0.00055
+r moon                  j-eye-floor.matte   -0.13349% ±0.00082
+r moon                  j-eye-floor.gloss   -0.14469% ±0.00309
+  h-mirror-side, batch 3, returned via flat panel: 2744 arrivals, 171 positive roots, largest 88.74% of absolute mass
+r gallery-light-centre  h-mirror-side       -0.24913% ±0.00037
+r gallery-light-centre  j-panel-floor       -0.23065% ±0.00138
+r gallery-light-centre  j-eye-floor.matte   -0.22571% ±0.00138
+r gallery-light-centre  j-eye-floor.gloss   -0.22877% ±0.00170
+r gallery-light-east    h-mirror-side       -0.24753% ±0.00136
+r gallery-light-east    j-panel-floor       -0.22329% ±0.00029
+r gallery-light-east    j-eye-floor.matte   -0.21314% ±0.00024
+r gallery-light-east    j-eye-floor.gloss   -0.22595% ±0.00113
+r gallery-light-west    h-mirror-side       -0.16557% ±0.00449
+r gallery-light-west    j-panel-floor       -0.15957% ±0.00646
+r gallery-light-west    j-eye-floor.matte   -0.17879% ±0.01058
+r gallery-light-west    j-eye-floor.gloss   -0.18232% ±0.00313
+Both sky streams and both forward incident flux cuts unchanged in every batch.
