@@ -7,8 +7,11 @@
  * Options (QEI, see docs/qa/qei/README.md):
  *   --lane=<ws1-preview|ws1|integrated>  run a named witness selection (default integrated)
  *   --witness=<id,...>    run these witnesses; their prerequisite phases are resolved
- *   --missing             skip selected witnesses that already have compatible evidence
+ *   --mechanism=<m,...>   select witnesses by mechanism (dielectric, spectral, explicit-u, relight, epoch, ...)
+ *   --missing             skip selected witnesses that already have compatible passing evidence
  *   --list                print the phase plan and gate inventory, run nothing
+ *   --plan                print full dry-run cost projection, stale-file diffs, and preflight blockers
+ *   --preflight           validate prerequisites, host readiness, and locks without running (exit 0/3)
  *   --allow-contended     run although the host is not ready (evidence is diagnostic)
  *   --diagnostic          record diagnostic evidence only
  *   --trace-gc            trace garbage collection and match it to slice breaches (diagnostic)
@@ -39,21 +42,19 @@
  * Writes `mounted.json`, full telemetry JSON files, PNG captures and a contact
  * sheet to `outDir` when given. Exits non-zero on a failed gate.
  */
-import { chromium } from '@playwright/test';
-import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { release as osRelease } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-	acquireHostLock,
 	computeBase,
 	createRun,
 	expectedContext,
 	hostIdentity,
 	hostReadiness,
 	inventoryOf,
+	lockStatus,
 	pendingOf,
 	planPhases,
 	readRuns,
@@ -62,6 +63,12 @@ import {
 	storeRoot,
 	witnessFingerprint,
 } from '../../../../../tools/qualification/qei.mjs';
+import { acquireLease } from '../../../../../tools/qualification/coord.mjs';
+import {
+	formatPlanReport,
+	planExperiment,
+	selectByMechanism,
+} from '../../../../../tools/qualification/preflight.mjs';
 import { breachGcOverlap, GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcPauses, gcTraceEvents } from './gc-trace.mjs';
 import { CAPABILITIES, FINGERPRINT_GROUPS, LANES, PHASES, PROGRAMME, runConfig, WITNESSES } from './witnesses.mjs';
 
@@ -199,10 +206,14 @@ const initialProvenance = gitProvenance();
 const programme = { PROGRAMME, PHASES, WITNESSES, CAPABILITIES };
 let selectedIds;
 try {
-	selectedIds = selectWitnesses(programme, LANES, {
-		lane: typeof flags.lane === 'string' ? flags.lane : null,
-		witness: typeof flags.witness === 'string' ? flags.witness : null,
-	});
+	if (typeof flags.mechanism === 'string' && !flags.witness) {
+		selectedIds = selectByMechanism(programme, flags.mechanism);
+	} else {
+		selectedIds = selectWitnesses(programme, LANES, {
+			lane: typeof flags.lane === 'string' ? flags.lane : null,
+			witness: typeof flags.witness === 'string' ? flags.witness : null,
+		});
+	}
 } catch (error) {
 	console.error(String(error.message ?? error));
 	process.exit(2);
@@ -212,22 +223,62 @@ const fingerprintSpec = {
 	environment: hostIdentity(),
 	config: RUN_CONFIG,
 };
+const store = storeRoot(repoRoot, PROGRAMME);
+if (flags.plan || flags.preflight) {
+	const { runs } = readRuns(store);
+	const plan = planExperiment({
+		repo: repoRoot,
+		root: store,
+		programme,
+		selected: selectedIds,
+		spec: fingerprintSpec,
+		runs,
+		minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
+		tierRequest: flags.diagnostic ? 'diagnostic' : 'acceptance',
+		readiness: hostReadiness(),
+		lock: lockStatus(store),
+	});
+	if (!existsSync(join(editorDir, '.svelte-kit/tsconfig.json'))) {
+		plan.blockers.push('apps/editor/.svelte-kit is missing (run: npm exec -w @portfolio/editor svelte-kit sync)');
+		plan.readyForExecution = false;
+	}
+	console.log(formatPlanReport(plan));
+	if (flags.preflight) process.exit(plan.readyForExecution ? 0 : 3);
+	process.exit(0);
+}
 if (flags.missing) {
 	const base = computeBase(repoRoot, fingerprintSpec);
-	const { runs } = readRuns(storeRoot(repoRoot, PROGRAMME));
+	const { runs } = readRuns(store);
 	const keep = [];
+	const preservedFailures = [];
 	for (const id of selectedIds) {
 		const witness = WITNESSES.find((w) => w.id === id);
 		const { retained } = retentionFor(runs, witness, witnessFingerprint(base), {
 			minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
 			context: expectedContext(PHASES, witness),
 		});
-		if (retained) console.log(`retained ${id}: run ${retained.runId} (${retained.record.verdict})`);
-		else keep.push(id);
+		if (retained) {
+			if (retained.record.verdict !== 'pass') {
+				console.log(
+					`retained FAILURE ${id}: run ${retained.runId} (${retained.record.verdict}) — failed gate remains failed`,
+				);
+				preservedFailures.push({ id, runId: retained.runId, verdict: retained.record.verdict });
+			} else {
+				console.log(`retained ${id}: run ${retained.runId} (${retained.record.verdict})`);
+			}
+		} else {
+			keep.push(id);
+		}
 	}
 	selectedIds = keep;
 	if (selectedIds.length === 0) {
-		console.log('every selected witness has compatible evidence; nothing to run (see tools/qualification/report.mjs)');
+		if (preservedFailures.length > 0) {
+			console.error(
+				`no missing witnesses to run, but ${preservedFailures.length} retained failure(s) remain open on these inputs: ${preservedFailures.map((f) => `${f.id}=${f.verdict}`).join(', ')}`,
+			);
+			process.exit(1);
+		}
+		console.log('every selected witness has compatible passing evidence; nothing to run (see tools/qualification/report.mjs)');
 		process.exit(0);
 	}
 }
@@ -261,7 +312,8 @@ if (!readiness.ready && !flags['allow-contended']) {
 }
 let releaseLock;
 try {
-	releaseLock = acquireHostLock(storeRoot(repoRoot, PROGRAMME), {
+	releaseLock = acquireLease(store, {
+		workloadClass: 'gpu-timing',
 		owner: process.env.QEI_OWNER ?? 'unattributed',
 		label: `${PROGRAMME} ${selectedIds.join(',')}`.slice(0, 200),
 		worktree: repoRoot,
@@ -298,6 +350,10 @@ const RECEIVERS = [
 	{ name: 'west interior wall', position: [0.13, 1.5, 4.5], normal: [1, 0, 0] },
 ];
 
+const [{ chromium }, { createServer }] = await Promise.all([
+	import('@playwright/test'),
+	import('vite'),
+]);
 const server = await createServer({
 	root: editorDir,
 	configFile: join(editorDir, 'tests/e2e/g4-stage-6b/vite.config.ts'),

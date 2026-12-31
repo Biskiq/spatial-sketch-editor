@@ -543,6 +543,94 @@ export async function cachedReference(root, provenance, generate) {
 	return { key, reused: false, data, meta };
 }
 
+/**
+ * Obtain an immutable multi-file artifact bundle (JSON and/or binary files)
+ * keyed by its full provenance.
+ *
+ * `provenance` must name `problem`, `algorithm`, `precision`, `sampling` and
+ * `generator` (any extra semantic boundary fields such as `support`,
+ * `normalization`, `ownership`, `rngNamespace`, `measurementDef` are also
+ * included in the key). `fileNames` lists the relative filenames the generator
+ * produces into a staging directory. Every file's SHA-256 is verified on every
+ * read; any missing or corrupted file triggers clean atomic regeneration.
+ */
+export async function cachedArtifact(root, provenance, fileNames, generate) {
+	for (const key of ['problem', 'algorithm', 'precision', 'sampling', 'generator']) {
+		if (provenance?.[key] === undefined) throw new Error(`artifact provenance lacks ${key}`);
+	}
+	if (!Array.isArray(fileNames) || fileNames.length === 0) {
+		throw new Error('cachedArtifact requires a non-empty fileNames list');
+	}
+	for (const name of fileNames) {
+		if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name === '..') {
+			throw new Error(`cachedArtifact requires single-segment filenames, got ${JSON.stringify(name)}`);
+		}
+	}
+	const key = sha256(stableJson({ semantics: QEI_SEMANTICS, files: [...fileNames].sort(), ...provenance }));
+	const dir = join(root, 'artifacts', key);
+	const metaPath = join(dir, 'provenance.json');
+	if (existsSync(metaPath)) {
+		try {
+			const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+			const allIntact =
+				meta.key === key &&
+				fileNames.every((name) => {
+					const full = join(dir, name);
+					return existsSync(full) && meta.files?.[name] === sha256(readFileSync(full));
+				});
+			if (allIntact) {
+				return {
+					key,
+					dir,
+					reused: true,
+					files: Object.fromEntries(fileNames.map((name) => [name, join(dir, name)])),
+					meta,
+				};
+			}
+		} catch {
+			/* fall through to clean regeneration */
+		}
+	}
+	const stage = join(root, 'artifacts', `.stage-${key}-${process.pid}-${randomBytes(3).toString('hex')}`);
+	mkdirSync(stage, { recursive: true });
+	const started = performance.now();
+	try {
+		await generate(stage);
+		const digests = {};
+		let totalBytes = 0;
+		for (const name of fileNames) {
+			const full = join(stage, name);
+			if (!existsSync(full)) throw new Error(`cachedArtifact generator did not produce ${name}`);
+			const bytes = readFileSync(full);
+			digests[name] = sha256(bytes);
+			totalBytes += bytes.byteLength;
+		}
+		const meta = {
+			key,
+			provenance,
+			files: digests,
+			totalBytes,
+			generatedAt: new Date().toISOString(),
+			generationMs: Math.round(performance.now() - started),
+			host: hostname(),
+		};
+		writeJsonAtomic(join(stage, 'provenance.json'), meta);
+		mkdirSync(join(root, 'artifacts'), { recursive: true });
+		if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+		renameSync(stage, dir);
+		return {
+			key,
+			dir,
+			reused: false,
+			files: Object.fromEntries(fileNames.map((name) => [name, join(dir, name)])),
+			meta,
+		};
+	} catch (error) {
+		rmSync(stage, { recursive: true, force: true });
+		throw error;
+	}
+}
+
 // ---------------------------------------------------------------- host
 
 const HEAVY =

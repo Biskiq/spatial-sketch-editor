@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
 	attemptsFor,
+	changedFiles,
 	computeBase,
 	evaluateWitness,
 	expectedContext,
@@ -30,6 +31,7 @@ import {
 	hostReadiness,
 	lockStatus,
 	pendingOf,
+	readRunFiles,
 	readRuns,
 	retentionFor,
 	stableJson,
@@ -39,6 +41,7 @@ import {
 	witnessClosure,
 	witnessFingerprint,
 } from './qei.mjs';
+import { formatPlanReport, planExperiment } from './preflight.mjs';
 
 const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const flags = Object.fromEntries(
@@ -77,6 +80,25 @@ const laneName = typeof flags.lane === 'string' ? flags.lane : 'integrated';
 if (!LANES[laneName]) {
 	console.error(`unknown lane ${laneName}; known: ${Object.keys(LANES).join(', ')}`);
 	process.exit(2);
+}
+if (flags.plan) {
+	const { runs } = readRuns(root);
+	const plan = planExperiment({
+		repo,
+		root,
+		programme,
+		selected: LANES[laneName],
+		spec: {
+			groups: FINGERPRINT_GROUPS,
+			environment: hostIdentity(),
+			config: runConfig(process.env),
+		},
+		runs,
+		readiness: hostReadiness(),
+		lock: lockStatus(root),
+	});
+	console.log(formatPlanReport(plan));
+	process.exit(0);
 }
 const base = computeBase(repo, {
 	groups: FINGERPRINT_GROUPS,
@@ -242,10 +264,24 @@ for (const row of rows) {
 		);
 	}
 	if (!row.runId && row.explain.length > 0) {
-		for (const item of row.explain.slice(0, 3))
+		for (const item of row.explain.slice(0, 3)) {
 			console.log(
 				`         rejected ${item.runId} (${item.verdict}): ${item.reasons.slice(0, 4).join('; ')}`,
 			);
+			for (const reason of item.reasons) {
+				const match = reason.match(/^changed: group:(.+)$/);
+				if (!match) continue;
+				const prev = readRunFiles(root, item.runId, match[1]);
+				if (prev && base.files[match[1]]) {
+					const diff = changedFiles(prev, base.files[match[1]], 6);
+					if (diff.total > 0) {
+						console.log(
+							`           ${match[1]} (${diff.total} files): ${diff.paths.join(', ')}${diff.total > diff.paths.length ? ', ...' : ''}`,
+						);
+					}
+				}
+			}
+		}
 	}
 	if (flags.gates) {
 		for (const gate of row.replay.gates)

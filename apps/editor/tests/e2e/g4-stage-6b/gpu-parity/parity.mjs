@@ -1,7 +1,13 @@
 /**
  * G4 Stage 6b WS8 · the view traced on the GPU against the CPU that defines it.
  *
- *   node apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs
+ *   node apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs [--plan] [--only=<parts>] [--no-cache] [--no-lock]
+ *
+ * Options:
+ *   --plan             inspect problem/reference cache status and host lock without launching Chromium
+ *   --only=<a,b>       run a focused subset of parts (still-life, misty-life, window-life, display, gpu)
+ *   --no-cache         regenerate frozen problem artifacts instead of reusing content-addressed QEI artifacts
+ *   --no-lock          skip exclusive gpu-timing lease (diagnostic only)
  *
  * Both trace one frozen World with the same random numbers, so what is left between them is
  * single precision and whatever the GPU does wrong. The CPU's pictures are a QEI reference: they
@@ -13,22 +19,25 @@
  * `GROUPS=<n>` allows no more groups along one dimension.
  */
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
+	cachedArtifact,
 	cachedReference,
 	gitIdentity,
 	hostIdentity,
 	hostReadiness,
+	QEI_SEMANTICS,
 	sha256,
 	stableJson,
 	storeRoot,
 	writeJsonAtomic,
 } from '../../../../../../tools/qualification/qei.mjs';
+import { acquireLease, preflightResources } from '../../../../../../tools/qualification/coord.mjs';
 import { fewGroups, GROUPS } from '../few-groups.mjs';
 import { generatorOf } from '../generator.mjs';
 
@@ -183,11 +192,102 @@ function compareSolves(reference, traced) {
 	return gates.map((gate) => ({ ...gate, pass: gate.value <= gate.limit }));
 }
 
+const flags = Object.fromEntries(
+	process.argv
+		.slice(2)
+		.filter((arg) => arg.startsWith('--'))
+		.map((arg) => {
+			const [key, ...value] = arg.slice(2).split('=');
+			return [key, value.length ? value.join('=') : true];
+		}),
+);
+const ALL_PARTS = ['still-life', 'misty-life', 'window-life', 'display', 'gpu'];
+const selectedParts =
+	typeof flags.only === 'string'
+		? [...new Set(flags.only.split(',').map((s) => s.trim()).filter(Boolean))]
+		: ALL_PARTS;
+for (const part of selectedParts) {
+	if (!ALL_PARTS.includes(part)) {
+		throw new Error(`unknown --only part ${part}; expected ${ALL_PARTS.join(', ')}`);
+	}
+}
+const partialRun = selectedParts.length < ALL_PARTS.length;
+const needsMainProblem = selectedParts.includes('display') || selectedParts.includes('gpu');
+
 const readiness = hostReadiness();
 const store = storeRoot(repo, 'g4-stage-6b-gpu-parity');
+const sampling = /export const SAMPLING = (\{[\s\S]*?\n\}) as const;/.exec(
+	readFileSync(join(here, 'trace.ts'), 'utf8'),
+)[1];
+const safeGen = async (path) => {
+	try {
+		return await generatorOf(path);
+	} catch (error) {
+		if (flags.plan) return null;
+		throw error;
+	}
+};
+const problemGen = needsMainProblem ? await safeGen(join(here, 'problem.ts')) : null;
+const stillGen = selectedParts.some((p) => p.endsWith('-life'))
+	? await safeGen(join(here, 'still-life.ts'))
+	: null;
+
+const problemSpecs = [
+	...(needsMainProblem
+		? [{ id: 'problem', script: 'problem.ts', args: [], files: ['problem.json', 'problem.bin'], generator: problemGen }]
+		: []),
+	...(selectedParts.includes('still-life')
+		? [{ id: 'still-life', script: 'still-life.ts', args: [], files: ['still-life.json', 'still-life.bin'], generator: stillGen }]
+		: []),
+	...(selectedParts.includes('misty-life')
+		? [{ id: 'misty-life', script: 'still-life.ts', args: ['misty'], files: ['misty-life.json', 'misty-life.bin'], generator: stillGen }]
+		: []),
+	...(selectedParts.includes('window-life')
+		? [{ id: 'window-life', script: 'still-life.ts', args: ['window'], files: ['window-life.json', 'window-life.bin'], generator: stillGen }]
+		: []),
+];
+const problemProvenance = (spec) => ({
+	problem: `gpu-parity/${spec.id}`,
+	algorithm: 'frozen-problem/1',
+	precision: 'float64',
+	sampling,
+	generator: spec.generator,
+});
+
+if (flags.plan) {
+	const check = preflightResources(store, { workloadClass: 'gpu-timing', requireQuietHost: false });
+	console.log(`gpu-parity dry-run plan · parts: ${selectedParts.join(', ')}${partialRun ? ' (partial)' : ''}`);
+	for (const spec of problemSpecs) {
+		if (!spec.generator) {
+			console.log(`  problem ${spec.id.padEnd(12)} : preflight blocked (dependencies missing — run npm ci)`);
+			continue;
+		}
+		const key = sha256(
+			stableJson({ semantics: QEI_SEMANTICS, files: [...spec.files].sort(), ...problemProvenance(spec) }),
+		);
+		const hit = existsSync(join(store, 'artifacts', key, 'provenance.json'));
+		console.log(`  problem ${spec.id.padEnd(12)} : ${hit ? 'CACHE HIT (saves ~9-35 s)' : 'miss (will build)'} [${key.slice(0, 12)}]`);
+	}
+	console.log(`  gpu-timing lock : ${check.ok ? 'free' : check.blockers.join('; ')}`);
+	console.log(`  host readiness  : ${readiness.ready ? 'ready' : readiness.reasons.join(', ')}`);
+	process.exit(0);
+}
+
+let releaseLock = null;
+if (!flags['no-lock']) {
+	releaseLock = acquireLease(store, {
+		workloadClass: 'gpu-timing',
+		owner: process.env.QEI_OWNER ?? 'gpu-parity',
+		label: `gpu-parity ${selectedParts.join(',')}`,
+		worktree: repo,
+	});
+	process.on('exit', () => releaseLock?.());
+}
+
 const folder = mkdtempSync(join(tmpdir(), 'g4-parity-'));
 const started = performance.now();
 const clock = {};
+const problemCache = {};
 const timed = async (name, work) => {
 	const from = performance.now();
 	const result = await work();
@@ -197,38 +297,52 @@ const timed = async (name, work) => {
 let failed = true;
 try {
 	await timed('problem', () =>
-		Promise.all([node('problem.ts', folder), node('still-life.ts', folder), node('still-life.ts', folder, 'misty'), node('still-life.ts', folder, 'window')]),
-	);
-	const problem = sha256(
-		sha256(readFileSync(join(folder, 'problem.json'))) + sha256(readFileSync(join(folder, 'problem.bin'))),
-	);
-	const sampling = /export const SAMPLING = (\{[\s\S]*?\n\}) as const;/.exec(
-		readFileSync(join(here, 'trace.ts'), 'utf8'),
-	)[1];
-	const generator = await generatorOf(join(here, 'reference.ts'));
-	const gpuFiles = Object.keys(generator.files).filter((file) => file.includes('/gpu-view/'));
-	if (gpuFiles.length) throw new Error(`The reference depends on the GPU view: ${gpuFiles.join(' ')}`);
-	const PARTS = 4;
-	const reference = await timed('reference', () =>
-		cachedReference(
-			store,
-			{ problem, algorithm: 'cpu-view/2', precision: 'float64', sampling, generator },
-			async () => {
-				// Once for the solution that all pictures read, then the pictures and the solves.
-				await node('reference.ts', folder, '0', '1');
-				await Promise.all(
-					Array.from({ length: PARTS }, (_, i) => node('reference.ts', folder, String(i), String(PARTS))),
+		Promise.all(
+			problemSpecs.map(async (spec) => {
+				if (flags['no-cache']) {
+					await node(spec.script, folder, ...spec.args);
+					problemCache[spec.id] = { reused: false };
+					return;
+				}
+				const art = await cachedArtifact(store, problemProvenance(spec), spec.files, (stage) =>
+					node(spec.script, stage, ...spec.args),
 				);
-				const read = (name) => JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
-				const parts = Array.from({ length: PARTS }, (_, i) => read(`reference-${i}`));
-				return {
-					solution: read('solution'),
-					pictures: parts.flatMap(({ pictures }) => pictures),
-					solves: parts.flatMap(({ solves }) => solves),
-				};
-			},
+				for (const name of spec.files) copyFileSync(art.files[name], join(folder, name));
+				problemCache[spec.id] = { reused: art.reused, key: art.key.slice(0, 12), generationMs: art.meta.generationMs };
+			}),
 		),
 	);
+	let problem = null;
+	let reference = null;
+	if (needsMainProblem) {
+		problem = sha256(
+			sha256(readFileSync(join(folder, 'problem.json'))) + sha256(readFileSync(join(folder, 'problem.bin'))),
+		);
+		const generator = await generatorOf(join(here, 'reference.ts'));
+		const gpuFiles = Object.keys(generator.files).filter((file) => file.includes('/gpu-view/'));
+		if (gpuFiles.length) throw new Error(`The reference depends on the GPU view: ${gpuFiles.join(' ')}`);
+		const PARTS = 4;
+		reference = await timed('reference', () =>
+			cachedReference(
+				store,
+				{ problem, algorithm: 'cpu-view/2', precision: 'float64', sampling, generator },
+				async () => {
+					// Once for the solution that all pictures read, then the pictures and the solves.
+					await node('reference.ts', folder, '0', '1');
+					await Promise.all(
+						Array.from({ length: PARTS }, (_, i) => node('reference.ts', folder, String(i), String(PARTS))),
+					);
+					const read = (name) => JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
+					const parts = Array.from({ length: PARTS }, (_, i) => read(`reference-${i}`));
+					return {
+						solution: read('solution'),
+						pictures: parts.flatMap(({ pictures }) => pictures),
+						solves: parts.flatMap(({ solves }) => solves),
+					};
+				},
+			),
+		);
+	}
 
 	const { createServer } = await import(
 		req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js')
@@ -244,11 +358,11 @@ try {
 	const browser = await chromium.launch({
 		args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 	});
-	let traced;
-	let stillLife;
-	let mistyLife;
-	let windowLife;
-	let display;
+	let traced = null;
+	let stillLife = null;
+	let mistyLife = null;
+	let windowLife = null;
+	let display = null;
 	const errors = [];
 	try {
 		const page = await browser.newPage();
@@ -261,52 +375,77 @@ try {
 			`${server.resolvedUrls.local[0]}${relative(editor, here).replaceAll('\\', '/')}/page.html`,
 		);
 		await timed('open', () => page.waitForFunction(() => window.parity, null, { timeout: 120_000 }));
-		stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife('still-life')));
-		mistyLife = await timed('misty-life', () => page.evaluate(() => window.stillLife('misty-life')));
-		windowLife = await timed('window-life', () => page.evaluate(() => window.stillLife('window-life')));
-		display = await timed('display', () => page.evaluate((solution) => window.display(solution), reference.data.solution));
-		traced = await timed('gpu', () => page.evaluate((solution) => window.parity(solution), reference.data.solution));
+		if (selectedParts.includes('still-life'))
+			stillLife = await timed('still-life', () => page.evaluate(() => window.stillLife('still-life')));
+		if (selectedParts.includes('misty-life'))
+			mistyLife = await timed('misty-life', () => page.evaluate(() => window.stillLife('misty-life')));
+		if (selectedParts.includes('window-life'))
+			windowLife = await timed('window-life', () => page.evaluate(() => window.stillLife('window-life')));
+		if (selectedParts.includes('display'))
+			display = await timed('display', () => page.evaluate((solution) => window.display(solution), reference.data.solution));
+		if (selectedParts.includes('gpu'))
+			traced = await timed('gpu', () => page.evaluate((solution) => window.parity(solution), reference.data.solution));
 	} finally {
 		if (errors.length) console.error(errors.join('\n'));
 		await browser.close();
 		await server.close();
 	}
-	const byGpu = [...traced.pictures, ...stillLife.gpu, ...mistyLife.gpu, ...windowLife.gpu].every(({ labels }) => labels.includes('gpu-view'));
-	const byCpu = [...reference.data.pictures, ...stillLife.cpu, ...mistyLife.cpu, ...windowLife.cpu].every(({ labels }) => !labels.includes('gpu-view'));
+	const gpuPics = [...(traced?.pictures ?? []), ...(stillLife?.gpu ?? []), ...(mistyLife?.gpu ?? []), ...(windowLife?.gpu ?? [])];
+	const cpuPics = [
+		...(traced ? reference.data.pictures : []),
+		...(stillLife?.cpu ?? []),
+		...(mistyLife?.cpu ?? []),
+		...(windowLife?.cpu ?? []),
+	];
+	const byGpu = gpuPics.every(({ labels }) => labels.includes('gpu-view'));
+	const byCpu = cpuPics.every(({ labels }) => !labels.includes('gpu-view'));
 	const gates = [
-		{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` },
-		...compare(reference.data.pictures, traced.pictures),
-		...compare(stillLife.cpu, stillLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `still-life.${gate.id}` })),
-		...compare(mistyLife.cpu, mistyLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `misty-life.${gate.id}` })),
-		...compare(windowLife.cpu, windowLife.gpu, T3, WINDOW_LIMITS).map((gate) => ({ ...gate, id: `window-life.${gate.id}` })),
-		...compare(windowLife.cpu, windowLife.gpu, T3, STILL_LIMITS)
-			.filter(({ id }) => id.includes('explicitU'))
-			.map((gate) => ({ ...gate, id: `window-life.gathered.${gate.id}` })),
+		...(gpuPics.length > 0 || cpuPics.length > 0
+			? [{ id: 'tracers', pass: byGpu && byCpu, value: `gpu ${byGpu}, cpu ${byCpu}` }]
+			: []),
+		...(traced ? compare(reference.data.pictures, traced.pictures) : []),
+		...(stillLife ? compare(stillLife.cpu, stillLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `still-life.${gate.id}` })) : []),
+		...(mistyLife ? compare(mistyLife.cpu, mistyLife.gpu, T3, STILL_LIMITS).map((gate) => ({ ...gate, id: `misty-life.${gate.id}` })) : []),
+		...(windowLife ? compare(windowLife.cpu, windowLife.gpu, T3, WINDOW_LIMITS).map((gate) => ({ ...gate, id: `window-life.${gate.id}` })) : []),
+		...(windowLife
+			? compare(windowLife.cpu, windowLife.gpu, T3, STILL_LIMITS)
+					.filter(({ id }) => id.includes('explicitU'))
+					.map((gate) => ({ ...gate, id: `window-life.gathered.${gate.id}` }))
+			: []),
 		// The picture that stays on the GPU against the one that is read, before the denoiser.
-		...display.flatMap(({ view, ...found }) =>
-			Object.entries(found).map(([name, value]) => ({
-				id: `display.${view}.${name}`,
-				pass: value <= DISPLAY_LIMITS[name],
-				value,
-				limit: DISPLAY_LIMITS[name],
-			})),
-		),
-		...compareSolves(reference.data.solves, traced.solves),
+		...(display
+			? display.flatMap(({ view, ...found }) =>
+					Object.entries(found).map(([name, value]) => ({
+						id: `display.${view}.${name}`,
+						pass: value <= DISPLAY_LIMITS[name],
+						value,
+						limit: DISPLAY_LIMITS[name],
+					})),
+				)
+			: []),
+		...(traced ? compareSolves(reference.data.solves, traced.solves) : []),
 		// The GPU against itself: caustic light may not touch the ordinary light under it.
-		...Object.entries(traced.ordinary).map(([view, { pixels, changed }]) => ({
-			id: `${view}.ordinary-unchanged`,
-			pass: pixels > 0 && changed === 0,
-			value: changed,
-			limit: 0,
-			detail: `${pixels} pixels`,
-		})),
+		...(traced
+			? Object.entries(traced.ordinary).map(([view, { pixels, changed }]) => ({
+					id: `${view}.ordinary-unchanged`,
+					pass: pixels > 0 && changed === 0,
+					value: changed,
+					limit: 0,
+					detail: `${pixels} pixels`,
+				}))
+			: []),
 	];
 	failed = gates.some(({ pass }) => !pass);
 	const record = {
 		git: gitIdentity(repo),
 		host: hostIdentity(),
 		readiness,
-		reference: { key: reference.key, reused: reference.reused, generationMs: reference.meta.generationMs },
+		partial: partialRun,
+		selectedParts,
+		problemCache,
+		reference: reference
+			? { key: reference.key, reused: reference.reused, generationMs: reference.meta.generationMs }
+			: null,
 		problem,
 		clock: { ...clock, all: Math.round(performance.now() - started) },
 		gates,
@@ -318,8 +457,9 @@ try {
 		console.log(
 			`${pass ? 'pass' : 'FAIL'}  ${id}  ${typeof value === 'number' ? value.toPrecision(3) : value}${limit === undefined ? '' : ` ≤ ${limit}`}${shift === undefined ? '' : `  (${(100 * shift).toFixed(3)} % ± ${(100 * se).toFixed(3)})`}`,
 		);
-	console.log(JSON.stringify({ ...record.reference, ...record.clock }), file);
+	console.log(JSON.stringify({ partial: partialRun, problemCache, ...(record.reference ?? {}), ...record.clock }), file);
 } finally {
+	releaseLock?.();
 	rmSync(folder, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;
