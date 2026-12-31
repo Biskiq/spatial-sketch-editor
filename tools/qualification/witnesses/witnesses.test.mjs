@@ -13,7 +13,15 @@ import {
 test('all 10 independent mathematical and physical witnesses pass with active negative controls', () => {
 	const summary = runAllWitnesses();
 	assert.equal(summary.total, ALL_WITNESSES.length);
-	assert.equal(summary.failed, 0, JSON.stringify(summary.results.filter((r) => !r.pass), null, 2));
+	assert.equal(
+		summary.failed,
+		0,
+		JSON.stringify(
+			summary.results.filter((r) => !r.pass),
+			null,
+			2,
+		),
+	);
 	assert.equal(summary.passed, 10);
 	for (const row of summary.results) {
 		assert.equal(row.pass, true, row.id);
@@ -48,7 +56,10 @@ test('exact polygon contour integral matches symmetric parallel square closed fo
 		[-a, h, a],
 	];
 	const contour = exactPolygonIrradiance([0, 0, 0], [0, 1, 0], verts, 1);
-	assert.ok(Math.abs(contour - closedForm) < 1e-13, `contour=${contour} vs closedForm=${closedForm}`);
+	assert.ok(
+		Math.abs(contour - closedForm) < 1e-13,
+		`contour=${contour} vs closedForm=${closedForm}`,
+	);
 });
 
 test('dielectric block tracer conserves energy across incidence angles and exposes side-exit defect', () => {

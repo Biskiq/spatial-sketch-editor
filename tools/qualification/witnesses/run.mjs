@@ -15,13 +15,21 @@ const flags = Object.fromEntries(
 			return [k, v.length ? v.join('=') : true];
 		}),
 );
-const only = typeof flags.only === 'string' ? flags.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
+const only =
+	typeof flags.only === 'string'
+		? flags.only
+				.split(',')
+				.map((s) => s.trim())
+				.filter(Boolean)
+		: null;
 const report = runAllWitnesses({ only });
 
 if (flags.json) {
 	console.log(JSON.stringify(report, null, 2));
 } else {
-	console.log(`G4 Independent Witnesses · ${report.passed}/${report.total} passed in ${report.elapsedMs} ms`);
+	console.log(
+		`G4 Independent Witnesses · ${report.passed}/${report.total} passed in ${report.elapsedMs} ms`,
+	);
 	for (const r of report.results) {
 		console.log(
 			`  ${r.pass ? 'PASS' : 'FAIL'}  ${r.id.padEnd(30)} (${r.elapsedMs.toFixed(1)} ms)  [${r.checkpoints.join(', ')}]`,

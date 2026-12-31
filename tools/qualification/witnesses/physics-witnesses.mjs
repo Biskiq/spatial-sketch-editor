@@ -69,7 +69,16 @@ export function exactPolygonIrradiance(p, n, verts, radiance) {
 }
 
 /** Independent 2D Gauss-Legendre quadrature over a rectangular emitter. */
-export function quadRectIrradiance(p, n, center, uVec, vVec, radiance, order = 16, { doubleDirect = false, omitCosine = false } = {}) {
+export function quadRectIrradiance(
+	p,
+	n,
+	center,
+	uVec,
+	vVec,
+	radiance,
+	order = 16,
+	{ doubleDirect = false, omitCosine = false } = {},
+) {
 	// 16-point composite midpoint on 64x64 grid for independent verification (<1e-7 rel error)
 	const nn = unit(n);
 	const eNormal = unit(cross(uVec, vVec));
@@ -286,7 +295,8 @@ export function witnessSpectralWeighting() {
 	const lambdas = Array.from({ length: 31 }, (_, i) => 400 + 10 * i);
 	// Smooth synthetic CIE-like positive + negative-lobe dual projection weights
 	const rgbDual = (wl) => {
-		const r = Math.exp(-0.5 * ((wl - 600) / 45) ** 2) - 0.15 * Math.exp(-0.5 * ((wl - 510) / 25) ** 2);
+		const r =
+			Math.exp(-0.5 * ((wl - 600) / 45) ** 2) - 0.15 * Math.exp(-0.5 * ((wl - 510) / 25) ** 2);
 		const g = Math.exp(-0.5 * ((wl - 540) / 40) ** 2);
 		const b = Math.exp(-0.5 * ((wl - 450) / 30) ** 2);
 		return [r, g, b];
@@ -317,7 +327,11 @@ export function witnessSpectralWeighting() {
 	const srcRgb = normalize(project(sourceL));
 	const paneRgb = normalize(project(paneT));
 	const wallRgb = normalize(project(wallRho));
-	const brokenRgb = [srcRgb[0] * paneRgb[0] * wallRgb[0], srcRgb[1] * paneRgb[1] * wallRgb[1], srcRgb[2] * paneRgb[2] * wallRgb[2]];
+	const brokenRgb = [
+		srcRgb[0] * paneRgb[0] * wallRgb[0],
+		srcRgb[1] * paneRgb[1] * wallRgb[1],
+		srcRgb[2] * paneRgb[2] * wallRgb[2],
+	];
 
 	const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 	const rgbBugRelErr = Math.abs(luma(brokenRgb) - luma(exactRgb)) / luma(exactRgb);
@@ -356,7 +370,16 @@ export function witnessSpectralWeighting() {
  *   adjacent side with angle > 41.81 deg undergo TIR and exit opposite/other faces,
  *   while rays below critical angle exit the adjacent side directly!
  */
-export function traceBlockFlux({ thetaDeg, entryX = 0.0, width = 0.3, height = 0.2, ior = 1.5, sigma = 0, blockSideExits = false, maxBounces = 24 }) {
+export function traceBlockFlux({
+	thetaDeg,
+	entryX = 0.0,
+	width = 0.3,
+	height = 0.2,
+	ior = 1.5,
+	sigma = 0,
+	blockSideExits = false,
+	maxBounces = 24,
+}) {
 	const th = (thetaDeg * Math.PI) / 180;
 	const cosI = Math.cos(th);
 	const sinI = Math.sin(th);
@@ -405,7 +428,15 @@ export function traceBlockFlux({ thetaDeg, entryX = 0.0, width = 0.3, height = 0
 		weight *= R;
 	}
 	const total = reflectedFront + exitOpposite + exitSide + exitFrontInternal + absorbed + weight;
-	return { reflectedFront, exitOpposite, exitSide, exitFrontInternal, absorbed, residual: weight, total };
+	return {
+		reflectedFront,
+		exitOpposite,
+		exitSide,
+		exitFrontInternal,
+		absorbed,
+		residual: weight,
+		total,
+	};
 }
 
 export function witnessGlassBlockExits() {
@@ -413,7 +444,12 @@ export function witnessGlassBlockExits() {
 	const normal = traceBlockFlux({ thetaDeg: 0, entryX: 0, ior: 1.5 });
 	// Oblique incidence near edge with ior=1.25 (critical angle 53.1 deg) -> strong direct adjacent-side exit
 	const oblique = traceBlockFlux({ thetaDeg: 55, entryX: 0.11, ior: 1.25 });
-	const obliqueDefect = traceBlockFlux({ thetaDeg: 55, entryX: 0.11, ior: 1.25, blockSideExits: true });
+	const obliqueDefect = traceBlockFlux({
+		thetaDeg: 55,
+		entryX: 0.11,
+		ior: 1.25,
+		blockSideExits: true,
+	});
 	// Oblique incidence at ior=1.5 near edge -> hits side at > critical angle (TIR!) -> zero side transmission on first hit!
 	const ior15Tir = traceBlockFlux({ thetaDeg: 45, entryX: 0.12, ior: 1.5 });
 
@@ -494,8 +530,7 @@ export function witnessRareHistories() {
 	const trueVarMean = repSums.reduce((s, x) => s + (x - meanRep) ** 2, 0) / (R - 1) / R;
 	// Negative control 2: treating 8 landings of the SAME root as 8 independent draws across replicates [1,1,1,1,1,1,1,1]
 	const fakeUngrouped = [1, 1, 1, 1, 1, 1, 1, 1];
-	const fakeVarMean =
-		fakeUngrouped.reduce((s, x) => s + (x - 1) ** 2, 0) / (R - 1) / R;
+	const fakeVarMean = fakeUngrouped.reduce((s, x) => s + (x - 1) ** 2, 0) / (R - 1) / R;
 
 	// Bounded-score empirical-Bernstein radius for rare sliver (p=0.0038, B=1, N=384)
 	const ebZeroHits = empiricalBernsteinRadius(0, 1.0, 384, 0.01);
@@ -643,7 +678,9 @@ export function witnessRepairClosure() {
 		const next = { ...prev };
 		let retraced = 0;
 		for (const [rayId, rayDeps] of Object.entries(deps)) {
-			const effectiveDeps = includeMisses ? rayDeps : rayDeps.filter((d) => !d.startsWith('empty-'));
+			const effectiveDeps = includeMisses
+				? rayDeps
+				: rayDeps.filter((d) => !d.startsWith('empty-'));
 			if (effectiveDeps.some((d) => dirtySet.has(d))) {
 				next[rayId] = freshAfterBlocker[rayId];
 				retraced += 1;
@@ -662,7 +699,8 @@ export function witnessRepairClosure() {
 	return {
 		id: 'W09.repair-closure',
 		checkpoints: ['CP10', 'CP11', 'CP17'],
-		pass: exactFreshParity && goodRepair.retraced === 1 && badMissedChange && badRepair.retraced === 0,
+		pass:
+			exactFreshParity && goodRepair.retraced === 1 && badMissedChange && badRepair.retraced === 0,
 		exact: { retraced: goodRepair.retraced, totalRays: 4, exactFreshParity },
 		negativeControls: {
 			ignoredMissSpanStaleLight: badRepair.state.r1,
@@ -718,11 +756,7 @@ export function witnessStatisticalPopulations() {
 	return {
 		id: 'W10.statistical-populations',
 		checkpoints: ['CP05', 'CP07', 'CP15', 'CP16'],
-		pass:
-			fixedRate > 0.035 &&
-			fixedRate < 0.065 &&
-			peekRate > 0.11 &&
-			cancellationRatio > 500,
+		pass: fixedRate > 0.035 && fixedRate < 0.065 && peekRate > 0.11 && cancellationRatio > 500,
 		exact: { fixedType1Rate: fixedRate, cancellationRatio },
 		negativeControls: {
 			unadjustedPeekingType1Rate: peekRate,

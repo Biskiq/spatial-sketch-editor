@@ -125,7 +125,9 @@ export function acquireLease(
 	} = {},
 ) {
 	if (!WORKLOAD_CLASSES.includes(workloadClass)) {
-		throw new Error(`unknown workloadClass ${workloadClass}; expected ${WORKLOAD_CLASSES.join(', ')}`);
+		throw new Error(
+			`unknown workloadClass ${workloadClass}; expected ${WORKLOAD_CLASSES.join(', ')}`,
+		);
 	}
 	if (workloadClass === 'gpu-timing') {
 		const { active } = readCpuLeases(root);
@@ -180,7 +182,10 @@ export function acquireLease(
 		throw err;
 	}
 	const dir = cpuSlotsDir(root);
-	const leaseFile = join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+	const leaseFile = join(
+		dir,
+		`${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
+	);
 	const body = {
 		workloadClass: 'cpu-heavy',
 		cores: requested,
@@ -212,7 +217,12 @@ export function acquireLease(
 /** Non-destructive preflight check: can this workload class start cleanly right now? */
 export function preflightResources(
 	root,
-	{ workloadClass = 'gpu-timing', cores = 1, requireQuietHost = workloadClass === 'gpu-timing', totalCores = cpus().length } = {},
+	{
+		workloadClass = 'gpu-timing',
+		cores = 1,
+		requireQuietHost = workloadClass === 'gpu-timing',
+		totalCores = cpus().length,
+	} = {},
 ) {
 	const status = coordStatus(root, { totalCores });
 	const blockers = [];
@@ -232,9 +242,7 @@ export function preflightResources(
 		}
 	} else if (workloadClass === 'cpu-heavy') {
 		if (status.gpuTiming.held) {
-			blockers.push(
-				`exclusive gpu-timing lock held by pid ${status.gpuTiming.holder?.pid}`,
-			);
+			blockers.push(`exclusive gpu-timing lock held by pid ${status.gpuTiming.holder?.pid}`);
 		}
 		if (cores > status.availableCores) {
 			blockers.push(
@@ -267,7 +275,9 @@ function runCli() {
 	const root = defaultRoot(process.cwd());
 	if (cmd === 'status') {
 		const s = coordStatus(root);
-		console.log(`Host ${s.host}: ${s.totalCores} cores (cpu-heavy pool ${s.reservedCores}/${s.maxCpuCores} reserved, ${s.availableCores} free)`);
+		console.log(
+			`Host ${s.host}: ${s.totalCores} cores (cpu-heavy pool ${s.reservedCores}/${s.maxCpuCores} reserved, ${s.availableCores} free)`,
+		);
 		console.log(
 			`  gpu-timing : ${s.gpuTiming.held ? `HELD by pid ${s.gpuTiming.holder?.pid} (${s.gpuTiming.holder?.owner}: ${s.gpuTiming.holder?.label ?? ''})` : 'free'}`,
 		);
@@ -300,7 +310,9 @@ function runCli() {
 	}
 	if (cmd === 'run') {
 		if (cmdArgs.length === 0) {
-			console.error('usage: coord.mjs run --class=cpu-heavy|gpu-timing [--cores=N] [--owner=X] [--label=Y] -- <cmd...>');
+			console.error(
+				'usage: coord.mjs run --class=cpu-heavy|gpu-timing [--cores=N] [--owner=X] [--label=Y] -- <cmd...>',
+			);
 			process.exit(2);
 		}
 		const workloadClass = typeof flags.class === 'string' ? flags.class : 'cpu-heavy';
@@ -308,7 +320,7 @@ function runCli() {
 		const release = acquireLease(root, {
 			workloadClass,
 			cores,
-			owner: typeof flags.owner === 'string' ? flags.owner : process.env.QEI_OWNER ?? 'cli',
+			owner: typeof flags.owner === 'string' ? flags.owner : (process.env.QEI_OWNER ?? 'cli'),
 			label: typeof flags.label === 'string' ? flags.label : cmdArgs.join(' ').slice(0, 120),
 		});
 		const child = spawn(cmdArgs[0], cmdArgs.slice(1), { stdio: 'inherit' });

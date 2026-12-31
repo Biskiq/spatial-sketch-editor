@@ -84,8 +84,7 @@ export function erf(x) {
 	const t = 1 / (1 + 0.3275911 * a);
 	const poly =
 		t *
-		(0.254829592 +
-			t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+		(0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
 	return sign * (1 - poly * Math.exp(-a * a));
 }
 
@@ -253,7 +252,8 @@ export function welchTest(meanA, varA, nA, meanB, varB, nB, alpha = 0.05) {
 		};
 	}
 	const se = Math.sqrt(varDiff);
-	const denom = (se2A > 0 ? (se2A * se2A) / (nA - 1) : 0) + (se2B > 0 ? (se2B * se2B) / (nB - 1) : 0);
+	const denom =
+		(se2A > 0 ? (se2A * se2A) / (nA - 1) : 0) + (se2B > 0 ? (se2B * se2B) / (nB - 1) : 0);
 	const df = (varDiff * varDiff) / denom;
 	const t = diff / se;
 	const p = studentTTwoSidedP(t, df);
@@ -357,14 +357,19 @@ export function assessSampleBudget({
 	const adequatePoint = proposedBudget >= pointRequiredBudget;
 	const adequateConservative = proposedBudget >= conservativeRequiredBudget;
 	return {
-		status: adequatePoint ? (adequateConservative ? 'adequate' : 'marginal') : 'advisory-underpowered',
+		status: adequatePoint
+			? adequateConservative
+				? 'adequate'
+				: 'marginal'
+			: 'advisory-underpowered',
 		targetHalfWidth,
 		tCrit,
 		projectedHalfWidth,
 		pointRequiredBudget,
 		conservativeRequiredBudget,
 		proposedBudget,
-		shortfallFactor: proposedBudget > 0 ? pointRequiredBudget / proposedBudget : Number.POSITIVE_INFINITY,
+		shortfallFactor:
+			proposedBudget > 0 ? pointRequiredBudget / proposedBudget : Number.POSITIVE_INFINITY,
 		reason: adequatePoint
 			? adequateConservative
 				? `proposed budget (${proposedBudget}) clears conservative requirement (${conservativeRequiredBudget})`
@@ -499,7 +504,9 @@ export function neymanAllocation(strata, totalBudget, minFloor = 1) {
 	});
 	const totalScore = scores.reduce((a, b) => a + b, 0);
 	const extra = strata.map((_, i) =>
-		totalScore > 0 ? Math.floor((remaining * scores[i]) / totalScore) : Math.floor(remaining / strata.length),
+		totalScore > 0
+			? Math.floor((remaining * scores[i]) / totalScore)
+			: Math.floor(remaining / strata.length),
 	);
 	let leftover = remaining - extra.reduce((a, b) => a + b, 0);
 	const byRemainder = strata

@@ -20,14 +20,7 @@ import {
 	selectByMechanism,
 	validateExperimentManifest,
 } from './preflight.mjs';
-import {
-	acquireHostLock,
-	cachedArtifact,
-	createRun,
-	need,
-	readRuns,
-	storeRoot,
-} from './qei.mjs';
+import { acquireHostLock, cachedArtifact, createRun, need, readRuns, storeRoot } from './qei.mjs';
 import {
 	assessControlDiscriminability,
 	assessSampleBudget,
@@ -142,7 +135,10 @@ test('Neyman allocation preserves mandatory floors while concentrating work on h
 	assert.equal(byId.dark.budget, 100);
 	assert.equal(byId.easy.budget, 200);
 	assert.equal(byId.hard.budget, 1000);
-	assert.equal(alloc.reduce((s, a) => s + a.budget, 0), 1300);
+	assert.equal(
+		alloc.reduce((s, a) => s + a.budget, 0),
+		1300,
+	);
 });
 
 // ---------------------------------------------------------------- preflight.mjs
@@ -283,7 +279,9 @@ test('manifest validation refuses seed collisions, missing fields, impossible to
 		budget: { replicates: 8, samplesPerReplicate: 500_000, maxBudget: 2_000_000 },
 		seeds: { pilot: 1001, production: 2001, reference: 3001, holdout: 4001 },
 		tolerances: [{ id: 'flux', tolerance: 0.03, systematicFloor: 0.0002 }],
-		controls: [{ name: 'direct-twice', effectSize: 0.5, combinedSe: 0.01, df: 14, familySize: 168 }],
+		controls: [
+			{ name: 'direct-twice', effectSize: 0.5, combinedSe: 0.01, df: 14, familySize: 168 },
+		],
 	});
 	assert.equal(good.valid, true);
 	assert.equal(good.errors.length, 0);
@@ -390,13 +388,9 @@ test('numerical evidence replays across reader changes and refuses subtle unsafe
 	assert.equal(loaded.manifest.strataIds.length, 2);
 
 	// 1. Reader/statistics change: reuses ALL strata cleanly without rerunning simulation
-	const r1 = replayNumericalEvidence(
-		root,
-		saved.key,
-		provenance,
-		(s) => Object.keys(s).sort(),
-		{ readerVersion: 'judge-v2' },
-	);
+	const r1 = replayNumericalEvidence(root, saved.key, provenance, (s) => Object.keys(s).sort(), {
+		readerVersion: 'judge-v2',
+	});
 	assert.equal(r1.allReusable, true);
 	assert.deepEqual(r1.judgement, ['pane-only', 'solid-only']);
 
@@ -455,13 +449,24 @@ test('hardware coordinator separates gpu-timing from cpu-heavy and enforces core
 	const root = storeRoot(repo, 'coord-test');
 
 	// Two cpu-heavy leases share up to totalCores - 1 = 7 cores
-	const c1 = acquireLease(root, { workloadClass: 'cpu-heavy', cores: 4, owner: 'cp05', totalCores: 8 });
-	const c2 = acquireLease(root, { workloadClass: 'cpu-heavy', cores: 3, owner: 'vitest', totalCores: 8 });
+	const c1 = acquireLease(root, {
+		workloadClass: 'cpu-heavy',
+		cores: 4,
+		owner: 'cp05',
+		totalCores: 8,
+	});
+	const c2 = acquireLease(root, {
+		workloadClass: 'cpu-heavy',
+		cores: 3,
+		owner: 'vitest',
+		totalCores: 8,
+	});
 	assert.equal(coordStatus(root, { totalCores: 8 }).reservedCores, 7);
 
 	// Third cpu-heavy lease exceeding core budget is refused
 	assert.throws(
-		() => acquireLease(root, { workloadClass: 'cpu-heavy', cores: 1, owner: 'extra', totalCores: 8 }),
+		() =>
+			acquireLease(root, { workloadClass: 'cpu-heavy', cores: 1, owner: 'extra', totalCores: 8 }),
 		{ code: 'COORD_CONFLICT' },
 	);
 
@@ -476,9 +481,13 @@ test('hardware coordinator separates gpu-timing from cpu-heavy and enforces core
 
 	// Now gpu-timing succeeds and blocks cpu-heavy AND QEI's own acquireHostLock
 	const gpu = acquireLease(root, { workloadClass: 'gpu-timing', owner: 'mounted', totalCores: 8 });
-	assert.equal(preflightResources(root, { workloadClass: 'cpu-heavy', cores: 2, totalCores: 8 }).ok, false);
+	assert.equal(
+		preflightResources(root, { workloadClass: 'cpu-heavy', cores: 2, totalCores: 8 }).ok,
+		false,
+	);
 	assert.throws(
-		() => acquireLease(root, { workloadClass: 'cpu-heavy', cores: 1, owner: 'cp05', totalCores: 8 }),
+		() =>
+			acquireLease(root, { workloadClass: 'cpu-heavy', cores: 1, owner: 'cp05', totalCores: 8 }),
 		{ code: 'COORD_CONFLICT' },
 	);
 	assert.throws(() => acquireHostLock(root, { owner: 'other' }), { code: 'QEI_LOCKED' });

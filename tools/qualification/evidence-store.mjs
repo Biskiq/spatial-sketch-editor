@@ -117,7 +117,10 @@ export function assertValidProvenance(provenance) {
 	if (!(Number(s.budget) > 0)) {
 		throw new Error(`provenance.sampling.budget must be positive (got ${s.budget})`);
 	}
-	if (provenance.components !== undefined && (typeof provenance.components !== 'object' || Array.isArray(provenance.components))) {
+	if (
+		provenance.components !== undefined &&
+		(typeof provenance.components !== 'object' || Array.isArray(provenance.components))
+	) {
 		throw new Error('provenance.components must be a plain object mapping componentId -> digest');
 	}
 }
@@ -151,11 +154,15 @@ export function assertValidSufficientStats(strata, expectedReplicates) {
 				!Number.isFinite(absMass) ||
 				absMass < 0
 			) {
-				throw new Error(`stratum "${stratumId}" replicate ${r} has malformed or non-finite statistics`);
+				throw new Error(
+					`stratum "${stratumId}" replicate ${r} has malformed or non-finite statistics`,
+				);
 			}
 			if (absMass === 0) {
 				if (sum !== 0 || maxAbsRoot !== 0 || positiveRoots !== 0) {
-					throw new Error(`stratum "${stratumId}" replicate ${r} has zero absMass with non-zero fields`);
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has zero absMass with non-zero fields`,
+					);
 				}
 				continue;
 			}
@@ -187,7 +194,11 @@ export function assertValidSufficientStats(strata, expectedReplicates) {
  * is deliberately excluded from the simulation provenance so updated readers
  * can replay verified sufficient statistics safely.
  */
-export function checkReuseCompatibility(storedProvenance, currentProvenance, requiredComponents = null) {
+export function checkReuseCompatibility(
+	storedProvenance,
+	currentProvenance,
+	requiredComponents = null,
+) {
 	const reasons = [];
 	const invalidatedComponents = [];
 	try {
@@ -202,7 +213,14 @@ export function checkReuseCompatibility(storedProvenance, currentProvenance, req
 	}
 
 	// Core non-negotiable simulation boundary checks
-	for (const key of ['problem', 'role', 'simulatorDigest', 'fixtureDigest', 'measurementDef', 'platform']) {
+	for (const key of [
+		'problem',
+		'role',
+		'simulatorDigest',
+		'fixtureDigest',
+		'measurementDef',
+		'platform',
+	]) {
 		if (stableJson(storedProvenance[key]) !== stableJson(currentProvenance[key])) {
 			reasons.push(`changed: ${key}`);
 		}
@@ -210,7 +228,9 @@ export function checkReuseCompatibility(storedProvenance, currentProvenance, req
 
 	// Subtle sampling/measure/ownership/RNG boundary checks — NEVER allow silent reuse
 	for (const key of REQUIRED_SAMPLING_KEYS) {
-		if (stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])) {
+		if (
+			stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])
+		) {
 			reasons.push(`changed: sampling.${key}`);
 		}
 	}
@@ -220,7 +240,9 @@ export function checkReuseCompatibility(storedProvenance, currentProvenance, req
 		...Object.keys(currentProvenance.sampling),
 	])) {
 		if (REQUIRED_SAMPLING_KEYS.includes(key)) continue;
-		if (stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])) {
+		if (
+			stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])
+		) {
 			reasons.push(`changed: sampling.${key}`);
 		}
 	}
@@ -325,12 +347,21 @@ export function loadNumericalEvidence(root, key) {
  * declared `dependencies` so unrelated operator edits do not force reruns of
  * unaffected strata while affected strata are strictly refused.
  */
-export function replayNumericalEvidence(root, key, currentProvenance, readerFn, { readerVersion = 'unspecified' } = {}) {
+export function replayNumericalEvidence(
+	root,
+	key,
+	currentProvenance,
+	readerFn,
+	{ readerVersion = 'unspecified' } = {},
+) {
 	const { manifest, strata } = loadNumericalEvidence(root, key);
 	const reusedStrata = {};
 	const rejectedStrata = {};
 	for (const [stratumId, entry] of Object.entries(strata)) {
-		const deps = Array.isArray(entry.dependencies) && entry.dependencies.length > 0 ? entry.dependencies : null;
+		const deps =
+			Array.isArray(entry.dependencies) && entry.dependencies.length > 0
+				? entry.dependencies
+				: null;
 		const compat = checkReuseCompatibility(manifest.provenance, currentProvenance, deps);
 		if (compat.reusable) {
 			reusedStrata[stratumId] = entry;
@@ -341,7 +372,11 @@ export function replayNumericalEvidence(root, key, currentProvenance, readerFn, 
 	const allReusable = Object.keys(rejectedStrata).length === 0;
 	const judgement =
 		Object.keys(reusedStrata).length > 0
-			? readerFn(reusedStrata, { provenance: manifest.provenance, readerVersion, partial: !allReusable })
+			? readerFn(reusedStrata, {
+					provenance: manifest.provenance,
+					readerVersion,
+					partial: !allReusable,
+				})
 			: null;
 	return {
 		key,

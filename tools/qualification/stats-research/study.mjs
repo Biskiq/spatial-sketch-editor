@@ -18,11 +18,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import {
-	empiricalBernsteinRadius,
-	neymanAllocation,
-	studentTQuantile,
-} from '../stats.mjs';
+import { empiricalBernsteinRadius, neymanAllocation, studentTQuantile } from '../stats.mjs';
 
 function makeRng(seed) {
 	let s = seed >>> 0;

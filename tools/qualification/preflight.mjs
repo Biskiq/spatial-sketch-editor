@@ -86,7 +86,11 @@ export const DEFAULT_MOUNTED_MECHANISMS = {
 	],
 	preview: ['ws1.preview-initial-publication', 'ws1.full-scene-readback'],
 	spectral: ['ws8.spectral-first-publication', 'ws8.dispersive-admission-replay'],
-	'explicit-u': ['ws8.explicit-u-publication', 'ws8.u-gain-replay', 'ws6.exhibition-artwork-qualification'],
+	'explicit-u': [
+		'ws8.explicit-u-publication',
+		'ws8.u-gain-replay',
+		'ws6.exhibition-artwork-qualification',
+	],
 	relight: ['ws8.u-gain-replay', 'ws4.lifecycle'],
 	epoch: ['ws0.epoch-fault', 'ws4.epoch-journeys'],
 	toggle: ['ws0.full-g4-toggle', 'ws6.matched-g4-on-qualification'],
@@ -102,7 +106,11 @@ export const DEFAULT_MOUNTED_MECHANISMS = {
  * Select witnesses matching one or more mechanism names (comma-separated string or array).
  * Fails closed if any requested mechanism is unknown.
  */
-export function selectByMechanism(programme, mechanisms, mechanismMap = DEFAULT_MOUNTED_MECHANISMS) {
+export function selectByMechanism(
+	programme,
+	mechanisms,
+	mechanismMap = DEFAULT_MOUNTED_MECHANISMS,
+) {
 	const raw = Array.isArray(mechanisms)
 		? mechanisms
 		: String(mechanisms)
@@ -223,10 +231,7 @@ export function planExperiment({
 	}
 
 	const always = WITNESSES.filter((w) => w.lane === 'always');
-	const fullWitnessObjs = [
-		...selected.map((id) => WITNESSES.find((w) => w.id === id)),
-		...always,
-	];
+	const fullWitnessObjs = [...selected.map((id) => WITNESSES.find((w) => w.id === id)), ...always];
 	const missingWitnessObjs = [
 		...needToRun.map((id) => WITNESSES.find((w) => w.id === id)),
 		...always,
@@ -246,7 +251,18 @@ export function planExperiment({
 				p90TotalMs += stat.p90Ms;
 				measuredPhases += 1;
 			}
-			return { id, measured: Boolean(stat), ...(stat ?? { samples: 0, medianMs: null, p90Ms: null, failCount: 0, timeoutCount: 0, failRate: 0 }) };
+			return {
+				id,
+				measured: Boolean(stat),
+				...(stat ?? {
+					samples: 0,
+					medianMs: null,
+					p90Ms: null,
+					failCount: 0,
+					timeoutCount: 0,
+					failRate: 0,
+				}),
+			};
 		});
 		return {
 			phases: rows,
@@ -259,7 +275,8 @@ export function planExperiment({
 	};
 
 	const blockers = [];
-	if (base.unknown.length > 0) blockers.push(`unknown fingerprint groups: ${base.unknown.join('; ')}`);
+	if (base.unknown.length > 0)
+		blockers.push(`unknown fingerprint groups: ${base.unknown.join('; ')}`);
 	if (tierRequest === 'acceptance' && base.dirty.length > 0) {
 		blockers.push(
 			`${base.dirty.length} fingerprinted source file(s) differ from HEAD (commit before acceptance or pass --diagnostic)`,
@@ -352,7 +369,16 @@ export function validateExperimentManifest(manifest) {
 		return { valid: false, errors: ['manifest must be an object'], warnings };
 	}
 
-	for (const field of ['id', 'decision', 'mechanism', 'comparator', 'fixtureDigest', 'budget', 'seeds', 'tolerances']) {
+	for (const field of [
+		'id',
+		'decision',
+		'mechanism',
+		'comparator',
+		'fixtureDigest',
+		'budget',
+		'seeds',
+		'tolerances',
+	]) {
 		if (manifest[field] === undefined || manifest[field] === null || manifest[field] === '') {
 			errors.push(`missing required manifest field "${field}"`);
 		}
@@ -368,7 +394,9 @@ export function validateExperimentManifest(manifest) {
 			errors.push(`budget.samplesPerReplicate must be finite and > 0 (got ${samplesPerReplicate})`);
 		}
 		if (maxBudget !== undefined && Number(samplesPerReplicate) > Number(maxBudget)) {
-			errors.push(`budget.samplesPerReplicate (${samplesPerReplicate}) exceeds budget.maxBudget (${maxBudget})`);
+			errors.push(
+				`budget.samplesPerReplicate (${samplesPerReplicate}) exceeds budget.maxBudget (${maxBudget})`,
+			);
 		}
 	}
 
@@ -417,7 +445,11 @@ export function validateExperimentManifest(manifest) {
 		for (const ctrl of manifest.controls) {
 			const check = assessControlDiscriminability(ctrl);
 			controlAssessments.push(check);
-			if (check.status === 'hard-inert-control' || check.status === 'hard-below-floor' || check.status === 'invalid') {
+			if (
+				check.status === 'hard-inert-control' ||
+				check.status === 'hard-below-floor' ||
+				check.status === 'invalid'
+			) {
 				errors.push(check.reason);
 			} else if (check.status === 'underpowered-control') {
 				warnings.push(check.reason);
@@ -474,7 +506,9 @@ export function formatPlanReport(plan) {
 			: w.staleReasons.length > 0
 				? ` [${w.staleReasons.slice(0, 2).join('; ')}]`
 				: '';
-		lines.push(`    ${w.state.padEnd(18)} ${w.id.padEnd(38)} (${w.owner}, ${w.gateCount} gates)${extra}`);
+		lines.push(
+			`    ${w.state.padEnd(18)} ${w.id.padEnd(38)} (${w.owner}, ${w.gateCount} gates)${extra}`,
+		);
 	}
 	if (plan.blockers.length > 0) {
 		lines.push('  PREFLIGHT BLOCKERS:');

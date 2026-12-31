@@ -562,11 +562,21 @@ export async function cachedArtifact(root, provenance, fileNames, generate) {
 		throw new Error('cachedArtifact requires a non-empty fileNames list');
 	}
 	for (const name of fileNames) {
-		if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name === '..') {
-			throw new Error(`cachedArtifact requires single-segment filenames, got ${JSON.stringify(name)}`);
+		if (
+			typeof name !== 'string' ||
+			!name ||
+			name.includes('/') ||
+			name.includes('\\') ||
+			name === '..'
+		) {
+			throw new Error(
+				`cachedArtifact requires single-segment filenames, got ${JSON.stringify(name)}`,
+			);
 		}
 	}
-	const key = sha256(stableJson({ semantics: QEI_SEMANTICS, files: [...fileNames].sort(), ...provenance }));
+	const key = sha256(
+		stableJson({ semantics: QEI_SEMANTICS, files: [...fileNames].sort(), ...provenance }),
+	);
 	const dir = join(root, 'artifacts', key);
 	const metaPath = join(dir, 'provenance.json');
 	if (existsSync(metaPath)) {
@@ -591,7 +601,11 @@ export async function cachedArtifact(root, provenance, fileNames, generate) {
 			/* fall through to clean regeneration */
 		}
 	}
-	const stage = join(root, 'artifacts', `.stage-${key}-${process.pid}-${randomBytes(3).toString('hex')}`);
+	const stage = join(
+		root,
+		'artifacts',
+		`.stage-${key}-${process.pid}-${randomBytes(3).toString('hex')}`,
+	);
 	mkdirSync(stage, { recursive: true });
 	const started = performance.now();
 	try {
