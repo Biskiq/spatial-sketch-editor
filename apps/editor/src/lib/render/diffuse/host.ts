@@ -202,8 +202,6 @@ export function createDiffuseHost(
 	help?: () => PointHelp,
 	/** Pays for solves that are kept for a World that comes back. */
 	capacity?: OpticalCapacity,
-	/** Optional GPU-resident coupled D1 solver with global weighted residual certification. */
-	gpuCoupledSolve?: import('./engine-types').DiffuseRequest['gpuCoupledSolve'],
 ) {
 	let engine: DiffuseEngine | null = null;
 	let optionsKey = '';
@@ -378,7 +376,6 @@ export function createDiffuseHost(
 					? {
 							caustic: job.caustic,
 							retainOrdinaryClosure: true,
-							...(gpuCoupledSolve ? { gpuCoupledSolve } : {}),
 						}
 					: {}),
 				shouldStop: () => token.stopped || !scene.current(epoch),

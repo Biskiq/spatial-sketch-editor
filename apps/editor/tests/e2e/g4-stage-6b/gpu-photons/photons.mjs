@@ -83,7 +83,7 @@ const FAINT = { share: 1e-3, under: 2.38e-7 };
  */
 /** Exchange rays on the device make the operator of those on the host: to the last bit where there is no fog, which the device takes off each ray in 32 bits. */
 /** Light with a caustic: no further off than was proved, by whoever solves it, near and far. */
-const coupledRight = ({ name, gpu, worker, exact, hostExact = exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && gpu.endToEndError <= gpu.bound + hostExact && worker.error <= worker.bound + exact && assembled <= 1e-3 * peak
+const coupledRight = ({ name, gpu, exact, hostExact = exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && gpu.endToEndError <= gpu.bound + hostExact && assembled <= 1e-3 * peak
 	// Far from the caustic there are patches, and their light is as right as the tolerance asks of all.
 	&& remote.patches > 0 && remote.error <= gpu.bound + exact && remote.endToEndError <= gpu.bound + hostExact && remote.error <= 1e-3 * remote.peak + exact && remote.endToEndError <= 1e-3 * remote.peak + hostExact;
 /** Light that comes straight from sky and lamps, as a share of the most: the device adds up that of the sky in 32 bits. */

@@ -62,13 +62,7 @@ import {
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createGpuPatchRays } from '../gpu-photons/patch-rays';
-import {
-	createGpuD1Solver,
-	exactFp64ResidualCheck,
-	packD1OperatorForGpu,
-	type GpuD1Solver,
-	type PackedGpuD1Operator,
-} from '../gpu-photons/resident-d1-gpu';
+import { createGpuD1Solver, type GpuD1Solver } from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
 import { closeTables } from '../gpu-view/shared-tables';
@@ -279,10 +273,6 @@ export function createSceneHost(
 	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
 	let gpuD1Opening: Promise<GpuD1Solver | null> | null = null;
 	let gpuD1Ref: GpuD1Solver | null = null;
-	const packedD1Cache = new WeakMap<
-		object,
-		{ readonly send: Float64Array; readonly packed: PackedGpuD1Operator }
-	>();
 	const openGpuD1 = (): Promise<GpuD1Solver | null> => {
 		gpuD1Opening ??= device()
 			.then((dev) => (dev ? createGpuD1Solver(dev, capacity) : null))
@@ -300,69 +290,12 @@ export function createSceneHost(
 			.catch(() => null);
 		return gpuD1Opening;
 	};
-	const gpuCoupledD1Solve: Parameters<typeof createDiffuseHost>[3] = hostOptions.spawnTileWorker
-		? async ({ operator, send, rho, h0, seed, causticRhs, tolerance, maxSweeps }) => {
-				if (resolveG4ExecutionMode() === 'incumbent') return null;
-				// Lossless components fall back to exact CPU withholding logic.
-				for (let k = 0; k < send.length; k++) if (send[k]! >= 1 - 1e-12) return null;
-				const solver = await openGpuD1();
-				if (!solver) return null;
-				let cached = packedD1Cache.get(operator);
-				if (
-					!cached ||
-					cached.send.length !== send.length ||
-					cached.send.some((v, i) => v !== send[i])
-				) {
-					const packed = packD1OperatorForGpu(operator, send);
-					if (!(packed.q < 1)) return null;
-					cached = { send: Float64Array.from(send), packed };
-					packedD1Cache.set(operator, cached);
-				}
-				const b = new Float64Array(3 * operator.n);
-				for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]! + causticRhs[k]!;
-				const gpuSol = await solver.solve({
-					packed: cached.packed,
-					b,
-					seed,
-					tolerance,
-					maxIterations: Math.max(64, maxSweeps),
-				});
-				if (!gpuSol || !gpuSol.certified) return null;
-				// Verify exact FP64 residual & local settling so GPU coupled D1 meets identical guarantees.
-				const fp64Check = exactFp64ResidualCheck(
-					operator,
-					send,
-					b,
-					gpuSol.x,
-					cached.packed.w,
-					cached.packed.q,
-					cached.packed.peakWeight,
-				);
-				let peak = 0;
-				for (let k = 0; k < gpuSol.x.length; k++) peak = Math.max(peak, Math.abs(gpuSol.x[k]!));
-				const target = tolerance * Math.max(peak, 1e-30);
-				if (!(fp64Check.exactBound <= target)) return null;
-				return {
-					x: gpuSol.x,
-					residual: fp64Check.residualInf,
-					bound: Math.max(gpuSol.certifiedBound, fp64Check.exactBound),
-					q: cached.packed.q,
-					sweeps: gpuSol.iterations,
-					status: 'converged',
-					settledLocally: fp64Check.residualInf <= tolerance * Math.max(peak, 1e-30),
-					withheld: new Uint8Array(operator.n),
-					multigrid: null,
-					milliseconds: gpuSol.milliseconds,
-				};
-			}
-		: undefined;
 	const diffuse = createDiffuseHost(
 		scene,
 		tileHelpers && gpuRays
 			? () => gpuRays.begin(scene, () => tileHelpers.beginPoints(scene))
 			: undefined,
 		capacity,
-		gpuCoupledD1Solve,
 	);
 	const designs = createDesignStore(capacity);
 	const pilotRepair = createPilotRepairCache(capacity);

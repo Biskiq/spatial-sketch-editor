@@ -1074,21 +1074,10 @@ export class DiffuseEngine {
 		}
 		const causticRhsVec =
 			causticResolution && causticResolution.inject ? causticResolution.rhs : null;
-		const gpuCertified =
-			causticRhsVec && request.gpuCoupledSolve && !isHeld(operator)
-				? await request.gpuCoupledSolve({
-						operator,
-						send,
-						rho,
-						h0,
-						seed: ordinaryCacheNext ? ordinaryCacheNext.x : x0,
-						causticRhs: causticRhsVec,
-						tolerance: o.tolerance,
-						maxSweeps: o.maxSweeps,
-					})
-				: null;
-		const solution: Solution =
-			gpuCertified ?? (await solved(ordinaryCacheNext ? ordinaryCacheNext.x : x0, causticRhsVec));
+		const solution: Solution = await solved(
+			ordinaryCacheNext ? ordinaryCacheNext.x : x0,
+			causticRhsVec,
+		);
 		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
 			// Safe withholding: discard this attempt's shared rows/cache and deliver a
 			// conventional D1 update. The rejected attempt keeps its diagnostic stats

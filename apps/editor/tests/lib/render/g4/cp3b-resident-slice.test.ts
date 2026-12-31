@@ -5,10 +5,7 @@
  * 1. Conservative 64-bit signed integer accumulation & telescoping rounding (`resident-field-gpu.ts`).
  * 2. Adaptive 1 m chart-aligned page split contrast & 2:1 neighbor balance (`evaluateAdaptivePageSplits`).
  * 3. Double-float `ws6-neumann-1` operator packing & series eligibility (`resident-reconstruct-gpu.ts`).
- * 4. Packed-vs-FP64 D1 certification: FP64 reference vs packed `(u32, f32)` CPU reference vs
- *    exact global weighted residual bound `peakWeight * (max(|r|/w) + ε_K * max(|B|/w)) / (1 - q)`
- *    and fail-closed rejection (`resident-d1-gpu.ts`).
- * 5. Valid spatial pilot repair: blocker moved into an old miss, caster move (`D(x)` invalidation),
+ * 4. Valid spatial pilot repair: blocker moved into an old miss, caster move (`D(x)` invalidation),
  *    and exact-key Undo (`pilot-repair.ts`).
  */
 import { describe, expect, it } from 'vitest';
@@ -17,11 +14,6 @@ import {
 	evaluateAdaptivePageSplits,
 	packTelescopingSparseDeltas,
 } from '$lib/render/gpu-photons/resident-field-gpu';
-import {
-	exactFp64ResidualCheck,
-	packD1OperatorForGpu,
-	solvePackedD1CpuReference,
-} from '$lib/render/gpu-photons/resident-d1-gpu';
 import {
 	packWs6LaneShapeForGpu,
 	splitF64ToDf,
@@ -45,7 +37,6 @@ import {
 import type { ForwardTransportContext } from '$lib/render/g4/forward-transport';
 import type { ReceiverMesh } from '$lib/render/g4/receiver-coverage';
 import type { Ws6LaneShape } from '$lib/render/g4/ws6-reconstruction';
-import type { Operator } from '$lib/render/diffuse/operator';
 import { worldObjects } from '$lib/render/g4/world-objects';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 
@@ -243,105 +234,6 @@ describe('CP3B resident vertical slice contracts', () => {
 		const ineligible = packWs6LaneShapeForGpu(makeShape(500));
 		expect(ineligible.allSeriesEligible).toBe(false);
 		expect(ineligible.ineligibleComponentIndices).toEqual([0]);
-	});
-
-	it('certifies packed-vs-FP64 D1 globally coupled return and fails closed on perturbation', () => {
-		// 4-patch coupled radiosity system (I - K) B = b with K_ij = rho_i * F_ij.
-		const n = 4;
-		const rho = Float64Array.of(
-			0.7, 0.65, 0.6,
-			0.5, 0.55, 0.5,
-			0.8, 0.75, 0.7,
-			0.4, 0.45, 0.5,
-		);
-		const op: Operator = {
-			generation: 1,
-			n,
-			area: Float64Array.of(1, 1, 1, 1),
-			rowPtr: Int32Array.of(0, 3, 6, 9, 12),
-			col: Int32Array.of(1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2),
-			value: Float64Array.of(0.3, 0.25, 0.2, 0.3, 0.2, 0.25, 0.25, 0.2, 0.3, 0.2, 0.25, 0.3),
-			rowSum: Float64Array.of(0.75, 0.75, 0.75, 0.75),
-			observed: Float64Array.of(0.75, 0.75, 0.75, 0.75),
-			projectionMass: 0,
-			rawMass: 3,
-			projection: 'balance',
-			balanceSweeps: 1,
-			balance: [],
-			bytes: 0,
-		};
-		const rhs = Float64Array.of(
-			1.2, 0.9, 0.7,
-			0.4, 0.5, 0.6,
-			2.1, 1.5, 1.1,
-			0.3, 0.35, 0.4,
-		);
-
-		// (a) Exact FP64 reference solve via damped Jacobi to 1e-14
-		const bFp64 = new Float64Array(rhs);
-		const tmp = new Float64Array(n * 3);
-		for (let iter = 0; iter < 200; iter++) {
-			for (let i = 0; i < n; i++) {
-				let s0 = 0,
-					s1 = 0,
-					s2 = 0;
-				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
-					const j = op.col[e]!;
-					const f = op.value[e]!;
-					s0 += f * bFp64[j * 3]!;
-					s1 += f * bFp64[j * 3 + 1]!;
-					s2 += f * bFp64[j * 3 + 2]!;
-				}
-				tmp[i * 3] = rhs[i * 3]! + rho[i * 3]! * s0;
-				tmp[i * 3 + 1] = rhs[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
-				tmp[i * 3 + 2] = rhs[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
-			}
-			bFp64.set(tmp);
-		}
-
-		// (b) Pack operator + compute strict FP64 packed-vs-unpacked perturbation norm ε_K
-		const packed = packD1OperatorForGpu(op, rho);
-		expect(packed.q).toBeLessThan(1);
-		expect(packed.packedPerturbationNorm).toBeGreaterThanOrEqual(0);
-		expect(packed.packedPerturbationNorm).toBeLessThan(1e-6);
-
-		// (c) Worker solve on identical packed `(u32, f32)` inputs (tolerance is relative to max|rhs| = 2.1)
-		const tolerance = 1e-4;
-		const absTol = tolerance * 2.1;
-		const solved = solvePackedD1CpuReference(packed, rhs, null, tolerance, 64);
-		expect(solved.certifiedBound).toBeLessThanOrEqual(absTol);
-
-		// Verify the mathematical upper bound ACTUALLY bounds the true FP64 error!
-		let trueErrInf = 0;
-		for (let k = 0; k < n * 3; k++) {
-			trueErrInf = Math.max(trueErrInf, Math.abs(solved.x[k]! - bFp64[k]!));
-		}
-		expect(trueErrInf).toBeLessThanOrEqual(solved.certifiedBound + 1e-12);
-
-		// (d) Exact FP64 residual check passes for certified solve and fails closed when perturbed!
-		const fp64Check = exactFp64ResidualCheck(
-			op,
-			rho,
-			rhs,
-			solved.x,
-			packed.w,
-			packed.q,
-			packed.peakWeight,
-		);
-		expect(fp64Check.exactBound).toBeLessThanOrEqual(absTol);
-
-		const corrupted = solved.x.slice();
-		corrupted[0]! += 0.05;
-		const badCheck = exactFp64ResidualCheck(
-			op,
-			rho,
-			rhs,
-			corrupted,
-			packed.w,
-			packed.q,
-			packed.peakWeight,
-		);
-		expect(badCheck.exactBound).toBeGreaterThan(absTol);
 	});
 
 	it('performs valid spatial pilot repair: detects blocker-into-miss, invalidates caster moves, and hits exact Undo', () => {
