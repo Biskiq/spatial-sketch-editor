@@ -39,6 +39,30 @@ untouched reverse run. It must be `DIFFERS` where named, and the untouched arm m
 | `direct-twice`: direct light is also booked as sheet light | lamps, every sensor in their direct light |
 | `hide-sliver`: the strip behind the mirror is left out of the receivers | `dark-sliver`, while the room's flux moves less than 0.01% |
 
+## Holdout, set before it ran
+
+The reverse reference and the judge were corrected after scoring began, on the sensors that showed the
+faults. So they are tested once more on ten new places a room, `sensors/<room>-holdout.txt`, picked from the plan of
+the rooms without looking at either reference there. Both sides use the canonical fixture (the Gallery block touches
+its plinth, tints by wavelength). The rules above hold unchanged: the same judge, tolerance, verdicts and Holm
+correction. `holdout.sh` holds every seed and count. There is no extension and no second run.
+
+It passes if all of these hold:
+1. no pair `DIFFERS` in either room;
+2. the 95% interval holds zero in at least 90% of the pairs of each room;
+3. returned light alone, pooled over the sensors (`pool.py`), agrees within 1%;
+4. the first reverse program (`fd4650f6b`), which gave gloss to a print that has none, `DIFFERS` at
+   `h-eye-print.gloss` under the sky;
+5. `direct-twice` in forward `DIFFERS` at every Gallery sensor that gets over half its light from a lamp directly;
+6. `planted.py`: of two forward runs, an error of 4% or 10% planted in one is never `agrees`, and with none planted
+   nothing `DIFFERS`.
+
+Whatever comes out is reported, also where it fails.
+
+A short run to see that each new place gets light found one eye whose view was blocked. It was moved before this plan
+was committed: reverse counts only what the eye sees, forward does not test it. `eyes.py` finds no blocked view at the
+scored eyes, so no scored number is touched.
+
 ## Results
 
 Units are lumens. `results/` holds the full tables: `<room>-1` the first scored runs, `<room>-2` after the

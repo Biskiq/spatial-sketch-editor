@@ -6,7 +6,10 @@
 //   patches.json every D1 patch: where it lies, its direct light, its exitance and its caustic share
 //   flux.json    the per-source flux the report states
 //
-//   ED=<checkout>/apps/editor OUT=<folder> [VARIANT=hall] [SALT=<text>] [TILES=0] [BUDGET='{"rootsPerReplicate":65536}'] node capture.mjs <tag>
+//   ED=<checkout>/apps/editor OUT=<folder> [VARIANT=hall] [SALT=<text>] [TILES=0] [BUDGET='{"rootsPerReplicate":65536}']
+//   [D1='{"seed":2}'] [ONLY=patches] node capture.mjs <tag>
+//
+// D1 puts other numbers in place of the diffuse exchange's defaults, for a diagnosis. ONLY=patches stops at patches.json.
 //
 // The hooks live in the served modules only; no source file is changed. SALT renews the estimation
 // streams (photons, gather, planar) as in ../live-timeline/live-timeline.mjs, never the pilots.
@@ -14,7 +17,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
-const { ED: ed, OUT, VARIANT, SALT, BUDGET, TILES = '1', LIMIT = '400' } = process.env;
+const { ED: ed, OUT, VARIANT, SALT, BUDGET, D1, ONLY, TILES = '1', LIMIT = '400' } = process.env;
 const [tag] = process.argv.slice(2);
 if (!ed || !OUT || !tag) throw new Error('ED, OUT and a tag are needed.');
 const dir = `${OUT}/${tag}`;
@@ -129,6 +132,7 @@ const hooks = {
 				rho, send, h0, exitance: solution.x, caustic: causticRhsVec, ordinary: ordinaryCacheNext?.x ?? null, status: solution.status,
 			});
 			const solveLiveFailure =`);
+			if (D1) put('{ ...DEFAULT_OPTIONS, ...options }', `{ ...DEFAULT_OPTIONS, ...options, ...${JSON.stringify(JSON.parse(D1))} }`);
 			return `${send}\n${code}`;
 		}
 	},
@@ -168,12 +172,13 @@ try {
 			const c = window.__biskiqWorldQualification?.stage?.snapshot()?.caustic;
 			return c && { status: c.lastStatus, reason: c.lastReason, running: c.running, flux: c.lastReport?.variability?.perSource, variability: c.lastReport?.variability && { ...c.lastReport.variability, perSource: undefined }, groups: c.lastReport?.terminal?.groups, cells: c.lastReport?.cellSizeM, gathered: c.lastReport?.gathered, planar: c.lastReport?.planar, labels: c.lastReport?.labels };
 		});
+		if (ONLY === 'patches' && taken.patches) break;
 		if (taken.tiles && taken.input && taken.patches && taken.field && report?.groups && !report.running) break;
 		await page.waitForTimeout(300);
 	}
-	writeFileSync(`${dir}/flux.json`, JSON.stringify({ tag, variant: VARIANT ?? 'gallery', salt: SALT ?? null, budget: JSON.parse(BUDGET ?? 'null'), head: git('rev-parse', 'HEAD'), changed: git('status', '--short', '--', 'src'), taken, report }, null, 1));
+	writeFileSync(`${dir}/flux.json`, JSON.stringify({ tag, variant: VARIANT ?? 'gallery', salt: SALT ?? null, budget: JSON.parse(BUDGET ?? 'null'), d1: JSON.parse(D1 ?? 'null'), head: git('rev-parse', 'HEAD'), changed: git('status', '--short', '--', 'src'), taken, report }, null, 1));
 	console.log(JSON.stringify({ tag, taken, status: report?.status, reason: report?.reason, flux: report?.flux }));
-	if (!taken.tiles || !taken.input || !taken.patches || !taken.field) process.exitCode = 1;
+	if (ONLY === 'patches' ? !taken.patches : !taken.tiles || !taken.input || !taken.patches || !taken.field) process.exitCode = 1;
 } finally {
 	await browser.close();
 	await server.close();

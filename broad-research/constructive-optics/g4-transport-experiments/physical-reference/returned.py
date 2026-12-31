@@ -18,7 +18,7 @@ rho, send, exitance, caustic, h0 = (np.array(d[k], float).reshape(n, 3) for k in
 name = lambda path, normal, at: (json.loads(path)[1] if isinstance(path, str) else path[1], int(np.abs(normal).argmax()), int(np.sign(normal[int(np.abs(normal).argmax())])), round(at[int(np.abs(normal).argmax())], 2))
 mine = defaultdict(lambda: np.zeros((4, 3))); theirs = defaultdict(lambda: np.zeros((4, 3))); area = defaultdict(lambda: np.zeros(2))
 tint = defaultdict(set); laws = {}
-for i, p in enumerate(d['patches']): tint[name(p['path'], p['normal'], p['mid'])].add((*np.round(rho[i], 4), *np.round(send[i], 4))); 
+for i, p in enumerate(d['patches']): tint[name(p['path'], p['normal'], p['mid'])].add((*np.round(rho[i], 4), *np.round(send[i], 4)))
 for i, r in enumerate(F):
     k = name(head['paths'][int(r[10])], r[:3], r[4:7]); area[k][0] += r[3]
     for v in R.values():

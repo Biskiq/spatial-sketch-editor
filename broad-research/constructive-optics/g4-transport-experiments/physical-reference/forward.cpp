@@ -5,6 +5,7 @@
 //   clang++ -O3 -std=c++20 -mcpu=native forward.cpp -o forward
 //   ./forward <room> <source|all> <photons per batch> <batches> <seed> <out prefix>
 //             [sensors=<file>] [cells=<file>] [defect=<name>] [contact=glued] [colour=waves] [threads=N]
+//             [d1=<letters>] [gloss=<file>] [patches=<file>] [flights=all]
 //
 // Classes of light, by what happened between the light and the place where it lands:
 //   0 direct  1 sheet: panes only  2 solid: glass bodies, no opaque lobe  3 broad: an opaque
@@ -116,6 +117,8 @@ struct Matter {
 	V rho{}, f0{};
 	double rough = 1, metal = 0, alpha = 1, eta = 0;
 	bool black = false, receives = true;
+	double spread = 0; // mean of the gloss
+	V later{}; // what of it `d1=g` hands on
 	V under{}; // albedo of the matte part below the gloss
 	vector<double> albedo; // of the gloss, by cosine
 	double at(double c) const {
@@ -176,6 +179,7 @@ void prepare(Matter &m) {
 	}
 	double mean = 0;
 	for (int i = 0; i < 4000; i++) { const double c = (i + .5) / 4000; mean += 2 * c * m.at(c) / 4000; }
+	m.spread = mean;
 	for (int i = 0; i < 3; i++) m.under[i] = m.metal > 0 ? m.rho[i] / (1 - mean) : std::min(1., m.rho[i] / (1 - mean));
 	for (double &e : m.albedo) e = (1 - e) / std::sqrt(1 - mean); // the way in or out, half of the mean each
 }
@@ -231,6 +235,7 @@ vector<Box> boxes;
 vector<Pane> panes;
 vector<Body> bodies;
 V houseLo, houseHi;
+std::map<string, V> glosses;
 int matter(const string &id) {
 	static std::map<string, int> known;
 	if (auto k = known.find(id); k != known.end()) return k->second;
@@ -238,6 +243,8 @@ int matter(const string &id) {
 	if (id == "black") { m.black = true; m.receives = false; }
 	else if (!matters.count(id)) { std::cerr << "no material " << id << "\n"; exit(1); }
 	else prepare(m = matters[id]);
+	if (!glosses.empty()) m.later = glosses[id];
+	else if (m.metal < 1 && m.rough >= std::sqrt(.1)) m.later = {m.spread, m.spread, m.spread};
 	palette.push_back(m);
 	return known[id] = palette.size() - 1;
 }
@@ -504,6 +511,79 @@ struct Tally {
 	Tally() : sensor(sensors.size() * CLASSES), cell(cells.size() * 3) {}
 };
 string defect;
+// Not physics: what production's diffuse exchange makes of light, letter by letter, to find what sets the two apart.
+//   b  the first matte bounce sends out rho whatever the angle
+//   g  later gloss leaves as if matte, as much as `gloss=<file>` says (production's own numbers), or else where
+//      the surface is dull; it is dropped where it is smooth or of metal
+//   p  later light ends at a pane: neither thrown back nor let through
+//   s  later light goes straight through glass bodies, and what they throw back is dropped
+//   a  matte light leaves from anywhere on production's own patch (`patches=`), not from where it landed; from
+//      the part of a patch that lies under another solid it is lost
+string d1;
+// Production's patches: a corner, two sides, the normal, what it sends out and the number of the patch for each
+// triangle. The source `patches` sends that out as if matte, for one flight or with `flights=all` to its end.
+struct Patch { V at, u, v, n, sends; double area; int whole; };
+vector<Patch> patches;
+vector<double> patchPick;
+double patchTotal = 0;
+bool onward = false;
+std::map<std::array<int, 5>, vector<int>> patchNear; // the flat upright ones, by plane and half metre
+vector<std::pair<int, int>> patchSpan; // the triangles of each whole patch
+V onPatch(const Patch &p, Random &r) {
+	double x = r(), y = r();
+	if (x + y > 1) x = 1 - x, y = 1 - y;
+	return p.at + p.u * x + p.v * y;
+}
+void readPatches(const string &file) {
+	std::ifstream in(file, std::ios::binary);
+	double e[16];
+	while (in.read((char *)e, sizeof e)) {
+		Patch p{{e[0], e[1], e[2]}, {e[3], e[4], e[5]}, {e[6], e[7], e[8]}, unit({e[9], e[10], e[11]}), {e[12], e[13], e[14]}, 0, int(e[15])};
+		const V c = cross(p.u, p.v);
+		p.area = std::sqrt(dot(c, c)) / 2;
+		if (!(p.area > 0)) continue;
+		p.sends = p.sends * p.area;
+		const int k = patches.size();
+		if ((int)patchSpan.size() <= p.whole) patchSpan.resize(p.whole + 1, {k, k});
+		if (patchSpan[p.whole].first == patchSpan[p.whole].second) patchSpan[p.whole].first = k;
+		patchSpan[p.whole].second = k + 1;
+		patches.push_back(p); patchPick.push_back(patchTotal += luma(p.sends));
+		for (int axis = 0; axis < 3; axis++) if (std::fabs(p.n[axis]) > .9999) {
+			const int a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;
+			const V q = p.at + p.u, s = p.at + p.v;
+			for (int i = std::floor(2 * std::min({p.at[a], q[a], s[a]})); i <= std::floor(2 * std::max({p.at[a], q[a], s[a]})); i++)
+				for (int j = std::floor(2 * std::min({p.at[b], q[b], s[b]})); j <= std::floor(2 * std::max({p.at[b], q[b], s[b]})); j++)
+					patchNear[{axis, p.n[axis] > 0, int(std::lround(p.at[axis] * 1e3)), i, j}].push_back(k);
+		}
+	}
+}
+// Another point of the patch that holds `p`, or `p` where there is none.
+V elsewhere(V p, V n, Random &r) {
+	for (int axis = 0; axis < 3; axis++) if (std::fabs(n[axis]) > .9999) {
+		const int a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;
+		const auto near = patchNear.find({axis, n[axis] > 0, int(std::lround(p[axis] * 1e3)), int(std::floor(2 * p[a])), int(std::floor(2 * p[b]))});
+		if (near == patchNear.end()) return p;
+		for (int k : near->second) {
+			const Patch &t = patches[k];
+			const V d = p - t.at;
+			const double det = t.u[a] * t.v[b] - t.u[b] * t.v[a], x = (d[a] * t.v[b] - d[b] * t.v[a]) / det, y = (t.u[a] * d[b] - t.u[b] * d[a]) / det;
+			if (x < -1e-9 || y < -1e-9 || x + y > 1 + 1e-9) continue;
+			const auto [from, to] = patchSpan[t.whole];
+			double all = 0;
+			for (int i = from; i < to; i++) all += patches[i].area;
+			double u = r() * all;
+			int i = from;
+			while (i + 1 < to && (u -= patches[i].area) > 0) i++;
+			return onPatch(patches[i], r);
+		}
+	}
+	return p;
+}
+bool covered(V p) {
+	for (const Box &c : boxes) if (p.x > c.lo.x && p.x < c.hi.x && p.y > c.lo.y && p.y < c.hi.y && p.z > c.lo.z && p.z < c.hi.z) return true;
+	return false;
+}
+bool asD1(char what) { return d1.find(what) != string::npos; }
 
 // ---- the walk ----
 struct Beam { double density; V o, d; };
@@ -571,7 +651,17 @@ struct Aim { // straight lines along `d`, spread over the house with more of the
 void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 	V o, d, w;
 	bool first = true;
-	if (l.kind == 1) {
+	if (l.kind == 3) {
+		const size_t k = std::upper_bound(patchPick.begin(), patchPick.end(), r() * patchTotal) - patchPick.begin();
+		const Patch &p = patches[std::min(k, patches.size() - 1)];
+		V a, b;
+		frame(p.n, a, b);
+		const double s = std::sqrt(r()), f = 2 * PI * r();
+		o = onPatch(p, r) + p.n * 1e-9;
+		d = a * (s * std::cos(f)) + b * (s * std::sin(f)) + p.n * std::sqrt(1 - s * s);
+		w = p.sends * (patchTotal / luma(p.sends));
+		if (covered(o + p.n * 1e-6)) { t.sent += luma(w); t.lost += luma(w); return; } // as production loses it
+	} else if (l.kind == 1) {
 		o = l.at;
 		const double z = 1 - 2 * r(), s = std::sqrt(std::max(0., 1 - z * z)), f = 2 * PI * r();
 		d = {s * std::cos(f), s * std::sin(f), z};
@@ -596,7 +686,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		o = beam.o; d = beam.d;
 		w = w * (1 / beam.density);
 	}
-	bool sheet = false, solid = false, broad = false, returned = false, early = false;
+	bool sheet = false, solid = false, broad = false, returned = l.kind == 3, early = false;
 	int lanes = 0, step[LANES]; // 0 while the light is of three channels
 	double amount[LANES];
 	auto intoWaves = [&](int n) {
@@ -666,6 +756,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		const double c = std::min(1., -dot(d, hit.n));
 		const bool open = !l.shadow && !returned; // a lamp without shadows does not pass through glass
 		if (hit.kind == PANE) {
+			if (returned && asD1('p')) { t.absorbed += size(); return; }
 			sheet = true;
 			const double f = interfaceR(c, 1.5), back = 2 * f / (1 + f);
 			if (r() < back) { d = d + hit.n * (2 * c); o = p + hit.n * 1e-9; }
@@ -681,6 +772,18 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		if (hit.kind == BODY && bodies[hit.index].kind >= 2) {
 			const Body &b = bodies[hit.index];
 			if (open) { t.absorbed += size(); return; }
+			if (returned && asD1('s')) {
+				double a, e; V na, ne;
+				if (!span(b, o, d, a, e, na, ne)) { t.lost += size(); return; }
+				const double was = size(), n = index(b);
+				const V s = b.sigma * (a - e);
+				tint({std::exp(s.x), std::exp(s.y), std::exp(s.z)});
+				scale(b.glued && ne.y < -.5 ? 0 : (1 - interfaceR(c, n)) * (1 - interfaceR(dot(d, ne), 1 / n)));
+				t.absorbed += was - size();
+				if (!(size() > start * 1e-12)) return;
+				o = o + d * e + ne * 1e-9;
+				continue;
+			}
 			solid = true;
 			if (!broad && !returned) early = true;
 			if (b.cauchy > 0 && !lanes) intoWaves(1);
@@ -731,7 +834,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 				}
 			}
 		}
-		if (m.black) { t.absorbed += size(); return; }
+		if (m.black || (l.kind == 3 && !onward)) { t.absorbed += size(); return; }
 		// One of the two lobes, then the light that it keeps.
 		const double gloss = m.eta > 0 ? luma(m.f0) + (1 - luma(m.f0)) * std::pow(1 - c, 5) : 0, matte = luma(m.under);
 		const double pick = m.eta <= 0 ? 0 : matte <= 0 ? 1 : std::clamp(gloss / (gloss + matte), .1, .9);
@@ -739,8 +842,14 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		frame(hit.n, a, b);
 		const V i{-dot(d, a), -dot(d, b), c};
 		V e, keep;
+		bool away = false;
 		const double before = size();
-		if (r() < pick) {
+		if (returned && asD1('g')) {
+			const double s = std::sqrt(r()), f = 2 * PI * r();
+			e = {s * std::cos(f), s * std::sin(f), std::sqrt(1 - s * s)};
+			keep = m.rho + m.later;
+			away = asD1('a');
+		} else if (r() < pick) {
 			const V h = visibleNormal(i, m.alpha, r(), r());
 			const double k = dot(i, h);
 			e = h * (2 * k) - i;
@@ -754,13 +863,19 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 		} else {
 			const double s = std::sqrt(r()), f = 2 * PI * r();
 			e = {s * std::cos(f), s * std::sin(f), std::sqrt(1 - s * s)};
-			keep = m.under * ((m.eta > 0 ? m.at(c) * m.at(e.z) : 1) / (1 - pick));
+			keep = asD1('b') && !returned ? m.rho * (1 / (1 - pick)) : m.under * ((m.eta > 0 ? m.at(c) * m.at(e.z) : 1) / (1 - pick));
 			returned = true;
+			away = asD1('a');
 		}
 		tint(keep);
 		t.lost += before - size();
 		d = unit(a * e.x + b * e.y + hit.n * e.z);
 		o = p + hit.n * (within >= 0 ? GAP + 1e-9 : 1e-9);
+		if (away) {
+			const V to = elsewhere(p, hit.n, r);
+			if (covered(to + hit.n * 1e-6)) { t.lost += size(); return; }
+			o = to + hit.n * 1e-9;
+		}
 		// Weak light goes on now and then, with the strength of all that stopped.
 		const double left = size() / start;
 		if (left < .1) {
@@ -785,6 +900,14 @@ int main(int argc, char **argv) {
 		if (key == "threads") threads = std::stoi(value);
 		if (key == "defect") defect = value;
 		if (key == "colour") waves = value == "waves";
+		if (key == "d1") d1 = value;
+		if (key == "flights") onward = value == "all";
+		if (key == "gloss") {
+			std::ifstream in(value);
+			string id; V g;
+			while (in >> id >> g.x >> g.y >> g.z) glosses[id] = g;
+		}
+		if (key == "patches") readPatches(value);
 		if (key == "contact") glued = value == "glued";
 		if (key == "clear") clear = true; // glass that keeps all light and walls that take all of it
 		if (key == "sensors") {
@@ -806,6 +929,7 @@ int main(int argc, char **argv) {
 		}
 	}
 	readInputs(room);
+	if (which == "patches") { lights.clear(); Light l; l.id = "patches"; l.kind = 3; lights.push_back(l); }
 	if (room == "gallery") gallery(); else if (room == "hall") hall(); else east();
 	if (clear) {
 		sheetColour = {1, 1, 1};
