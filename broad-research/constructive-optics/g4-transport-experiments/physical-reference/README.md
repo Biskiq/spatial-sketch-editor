@@ -114,8 +114,9 @@ times the light the two agree there. So a `DIFFERS` at a pair whose thin charge 
 
 **The canonical tables replace the 135 and 193 of the first scoring, which used the air film and RGB tints. They leave
 244 of 328 pairs open**, more than before, since reverse ran shorter and the judge charges more. All but one of the open
-pairs lack precision; that one fails only on what is charged. Open is not agreement and supports no adoption. The owner's acceptance was
-of the 193; whether it covers these is the owner's to say. A small offset may remain: returned light is 0.2% higher in
+pairs lack precision; that one fails only on what is charged. Open is not agreement and supports no adoption. **Owner decision:** all 244 are kept
+as unresolved evidence, not as agreement or authority to adopt. Precision is raised only where a later decision needs it. This waives
+neither the transport histories without support nor any other requirement of checkpoint 05. A small offset may remain: returned light is 0.2% higher in
 reverse in three of the four sets, with zero outside the 95% interval in two. It is far inside the 3% claim, and its cause is not known.
 
 **Controls** (`controls-2`). Every defect is found wherever it had to be: `no-side-exit` at 2 of 2, `hide-sliver` at 1 of 1,
@@ -254,8 +255,8 @@ that place's skylight. The oracle follows three specular bounces, so it says not
 ```
 
 `raw/batches.tar.xz` holds every batch and history of the scored runs, the surface sums, and the runs of the first scoring and the probes.
-`raw/manifest.txt` has the sha256 of each, and of the mounted captures and cells (1.4 GB). Those are too large for Git and lie in
-`apps/editor/.perf-results/g4-cp05` of the primary worktree, which Git ignores; `archive.py check <folder>` tests a copy. **They exist only on that machine.**
+The mounted captures and cells are too large for Git. They are the release `g4-cp05-v1` of a private evidence repository.
+[raw/README.md](./raw/README.md) says how to fetch and check them, and which commits made them; `raw/manifest.txt` has the sha256 of every file.
 
 ```
 B=<folder>
@@ -264,7 +265,8 @@ for r in gallery hall; do for k in holdout-2 frozen; do ./score.sh $B $r $k; don
 ./report.sh $B/scored results
 ```
 
-The returned light: `cells.py`, `mechanisms.sh`, then `surfaces.py table`, from the captures. The first holdout: `holdout.sh`, with the
+The returned light: `cells.py`, `mechanisms.sh`, then `surfaces.py table`, from the captures;
+`surfaces.sh` makes the table again from the evidence. The first holdout: `holdout.sh`, with the
 programs of `f3ebd0589`, and `fd4650f6b` for `reverse-first`. The same seed gives the same batches whatever the number of threads.
 `pair.py`, `split.py`, `classes.py` and `returned.py` made the first tables and are kept for those only.
 
