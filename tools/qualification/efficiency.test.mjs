@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import * as mounted from '../../apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs';
-import { acquireLease, coordStatus, preflightResources } from './coord.mjs';
+import { acquireLease, coordStatus, machineCoordDir, preflightResources } from './coord.mjs';
 import {
 	checkReuseCompatibility,
 	loadNumericalEvidence,
@@ -38,6 +38,7 @@ import {
 const WORKSPACE = resolve(import.meta.dirname, '../..');
 let repo;
 const previousStore = process.env.QEI_STORE;
+const previousCoordDir = process.env.BISKIQ_COORD_DIR;
 const git = (...args) =>
 	execFileSync('git', [
 		'-C',
@@ -52,6 +53,7 @@ const git = (...args) =>
 before(() => {
 	repo = mkdtempSync(join(tmpdir(), 'qei-eff-'));
 	process.env.QEI_STORE = join(repo, '.git', 'qei-eff-test');
+	process.env.BISKIQ_COORD_DIR = join(repo, '.git', 'coord-eff-test');
 	git('init', '-q');
 	mkdirSync(join(repo, 'src'), { recursive: true });
 	writeFileSync(join(repo, 'src/a.ts'), 'export const a = 1;\n');
@@ -63,6 +65,8 @@ before(() => {
 after(() => {
 	if (previousStore === undefined) delete process.env.QEI_STORE;
 	else process.env.QEI_STORE = previousStore;
+	if (previousCoordDir === undefined) delete process.env.BISKIQ_COORD_DIR;
+	else process.env.BISKIQ_COORD_DIR = previousCoordDir;
 	rmSync(repo, { recursive: true, force: true });
 });
 
@@ -571,6 +575,60 @@ test('real runner CLI rejects empty selections and silently omitted requested pa
 		mountedExit = err.status;
 	}
 	assert.equal(mountedExit, 2);
+
+	// 4. Coverage-reducing selectors and unverified KEEP artifacts MUST downgrade gpu-photons to diagnostic
+	const photonsScript = join(
+		WORKSPACE,
+		'apps/editor/tests/e2e/g4-stage-6b/gpu-photons/photons.mjs',
+	);
+	const runPhotonsPlan = (extraEnv) =>
+		execFileSync(process.execPath, [photonsScript], {
+			cwd: WORKSPACE,
+			env: { ...process.env, PLAN: '1', ...extraEnv },
+			encoding: 'utf8',
+			stdio: 'pipe',
+		});
+
+	const worldsPlan = runPhotonsPlan({ WORLDS: 'gallery' });
+	assert.match(worldsPlan, /tier: diagnostic/);
+	assert.match(worldsPlan, /restricted WORLDS=gallery/);
+	assert.match(worldsPlan, /omitted parts\s*:/);
+
+	const keepPlan = runPhotonsPlan({ KEEP: join(repo, 'unverified-keep') });
+	assert.match(keepPlan, /tier: diagnostic/);
+	assert.match(keepPlan, /unverified KEEP artifact directory/);
+
+	const kindsPlan = runPhotonsPlan({ KINDS: 'sun' });
+	assert.match(kindsPlan, /tier: diagnostic/);
+	assert.match(kindsPlan, /restricted KINDS=sun/);
+
+	const rootsPlan = runPhotonsPlan({ ROOTS: '64' });
+	assert.match(rootsPlan, /tier: diagnostic/);
+	assert.match(rootsPlan, /override ROOTS=64/);
+
+	const groupsPhotonsPlan = runPhotonsPlan({ GROUPS: '8' });
+	assert.match(groupsPhotonsPlan, /tier: diagnostic/);
+	assert.match(groupsPhotonsPlan, /override GROUPS=8/);
+
+	// 5. Coverage/limit overrides and lock bypasses MUST downgrade gpu-parity to diagnostic
+	const parityScript = join(WORKSPACE, 'apps/editor/tests/e2e/g4-stage-6b/gpu-parity/parity.mjs');
+	const groupsParityPlan = execFileSync(process.execPath, [parityScript, '--plan'], {
+		cwd: WORKSPACE,
+		env: { ...process.env, GROUPS: '8' },
+		encoding: 'utf8',
+		stdio: 'pipe',
+	});
+	assert.match(groupsParityPlan, /tier: diagnostic/);
+	assert.match(groupsParityPlan, /override GROUPS=8/);
+
+	const noLockParityPlan = execFileSync(process.execPath, [parityScript, '--plan', '--no-lock'], {
+		cwd: WORKSPACE,
+		env: { ...process.env },
+		encoding: 'utf8',
+		stdio: 'pipe',
+	});
+	assert.match(noLockParityPlan, /tier: diagnostic/);
+	assert.match(noLockParityPlan, /gpu-timing lock bypassed/);
 });
 
 // ---------------------------------------------------------------- hardened evidence-store.mjs (Correction 2)
@@ -701,14 +759,14 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 					...strata,
 					'pane-only': {
 						dependencies: ['op:pane'],
-						replicates: strata['pane-only'].replicates.map((r) => ({ ...r, sumSq: 0.01 })),
+						replicates: strata['pane-only'].replicates.map((r) => ({ ...r, sumSq: 0.5 })),
 					},
 				},
 			}),
 		/Cauchy-Schwarz/,
 	);
 
-	// 7. Subtle provenance mutations (including rngAlgorithm and seeds) MUST all be refused
+	// 7. Subtle provenance mutations (including unexpected top-level fields) MUST all be refused
 	for (const mutated of [
 		{ ...provenance, sampling: { ...provenance.sampling, rngAlgorithm: 'mt19937' } },
 		{
@@ -720,11 +778,144 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 		{ ...provenance, sampling: { ...provenance.sampling, ownership: 'permissive' } },
 		{ ...provenance, measurementDef: 'eye-luma-w1' },
 		{ ...provenance, platform: 'linux-x64' },
+		{ ...provenance, wavelengthGrid: '12-band' },
+		{ ...provenance, extraSemanticFlag: true },
 	]) {
 		assert.equal(checkReuseCompatibility(provenance, mutated).reusable, false);
 	}
+	// Unexpected top-level field present in stored provenance but changed/removed in current MUST also refuse
+	const provWithExtra = { ...provenance, problem: 'with-extra-top', spectralGrid: '8-band' };
+	const savedExtra = saveNumericalEvidence(root, { provenance: provWithExtra, strata });
+	const replayedChangedExtra = replayNumericalEvidence(
+		root,
+		savedExtra.key,
+		{ ...provWithExtra, spectralGrid: '12-band' },
+		() => true,
+	);
+	assert.equal(replayedChangedExtra.allReusable, false);
+	assert.ok(replayedChangedExtra.rejectedStrata['pane-only'].includes('changed: spectralGrid'));
+	const provWithoutExtra = { ...provWithExtra };
+	delete provWithoutExtra.spectralGrid;
+	assert.equal(checkReuseCompatibility(provWithExtra, provWithoutExtra).reusable, false);
 
-	// 8. Corrupted manifest tampering MUST be refused on load
+	// 8. Impossible signed statistics and inconsistent second moments MUST be rejected
+	const makeSingleStratumProv = (problem) => ({
+		...provenance,
+		problem,
+		expectedStrata: ['s0'],
+		components: { 'op:pane': 'pane-hash-1' },
+	});
+	const rep8 = (rep) => Array.from({ length: 8 }, () => ({ ...rep }));
+	const badStatCases = [
+		// Positive absMass with maxAbsRoot === 0 (signed-only loophole)
+		[
+			'zero-max-abs',
+			{ sum: -10, absMass: 10, positiveRoots: 0, maxAbsRoot: 0 },
+			/positive absMass.*maxAbsRoot=0/,
+		],
+		// maxAbsRoot larger than both positiveMass (5) and negativeMass (5)
+		[
+			'max-gt-sides',
+			{ sum: 0, absMass: 10, positiveRoots: 5, negativeRoots: 5, maxAbsRoot: 8 },
+			/max\(positiveMass, negativeMass\) >= maxAbsRoot/,
+		],
+		// Negative mass present while positiveRoots already exhausts launchedRoots
+		[
+			'neg-no-capacity',
+			{ sum: 0, absMass: 10, positiveRoots: 5, launchedRoots: 5, maxAbsRoot: 5 },
+			/zero remaining launchedRoots capacity/,
+		],
+		// sumSq < maxAbsRoot^2 (signed)
+		[
+			'sumsq-below-max2',
+			{ sum: 0, absMass: 10, positiveRoots: 2, negativeRoots: 2, maxAbsRoot: 5, sumSq: 20 },
+			/sumSq >= maxAbsRoot\^2/,
+		],
+		// sumSq > Schur-convex greedy-packing upper bound (A=1.5, M=1 => max sumSq = 1.25 < 1.4 < A*M=1.5)
+		[
+			'sumsq-above-greedy',
+			{ sum: 1.5, absMass: 1.5, positiveRoots: 2, negativeRoots: 0, maxAbsRoot: 1.0, sumSq: 1.4 },
+			/violates upper bound sumSq/,
+		],
+		// Signed Cauchy-Schwarz violation: A+=6 (P=2 -> min 18), A-=4 (N=2 -> min 8) => min 26, got 25
+		[
+			'sumsq-signed-cs',
+			{ sum: 2, absMass: 10, positiveRoots: 2, negativeRoots: 2, maxAbsRoot: 4, sumSq: 25 },
+			/Cauchy-Schwarz second-moment/,
+		],
+	];
+	for (const [label, badRep, pattern] of badStatCases) {
+		assert.throws(
+			() =>
+				saveNumericalEvidence(root, {
+					provenance: makeSingleStratumProv(`bad-${label}`),
+					strata: { s0: { dependencies: ['op:pane'], replicates: rep8(badRep) } },
+				}),
+			pattern,
+			`expected rejection for ${label}`,
+		);
+	}
+
+	// 9. Equal legitimate stochastic observations MUST be accepted (no value-based false rejection),
+	//    while duplicate/mismatched explicit replicate identity MUST be rejected!
+	const equalObsProv = makeSingleStratumProv('equal-legit-stochastic');
+	const equalLegitReplicates = equalObsProv.sampling.seeds.map((seed, idx) => ({
+		replicateIndex: idx,
+		seed,
+		sum: 1.0,
+		absMass: 1.0,
+		positiveRoots: 1,
+		negativeRoots: 0,
+		maxAbsRoot: 1.0,
+		sumSq: 1.0,
+	}));
+	const savedEqual = saveNumericalEvidence(root, {
+		provenance: equalObsProv,
+		strata: { s0: { dependencies: ['op:pane'], replicates: equalLegitReplicates } },
+	});
+	assert.equal(savedEqual.alreadyExists, false);
+	const replayedEqual = replayNumericalEvidence(root, savedEqual.key, equalObsProv, (s) =>
+		s.s0.replicates.map((r) => r.sum),
+	);
+	assert.equal(replayedEqual.allReusable, true);
+	assert.deepEqual(replayedEqual.judgement, [1, 1, 1, 1, 1, 1, 1, 1]);
+
+	// Duplicate replicateIndex MUST be rejected
+	assert.throws(
+		() =>
+			saveNumericalEvidence(root, {
+				provenance: makeSingleStratumProv('dup-rep-idx'),
+				strata: {
+					s0: {
+						dependencies: ['op:pane'],
+						replicates: equalLegitReplicates.map((r, i) => ({
+							...r,
+							replicateIndex: i === 1 ? 0 : i,
+						})),
+					},
+				},
+			}),
+		/duplicate replicate index/,
+	);
+	// Mismatched replicate seed MUST be rejected
+	assert.throws(
+		() =>
+			saveNumericalEvidence(root, {
+				provenance: makeSingleStratumProv('bad-rep-seed'),
+				strata: {
+					s0: {
+						dependencies: ['op:pane'],
+						replicates: equalLegitReplicates.map((r, i) => ({
+							...r,
+							seed: i === 0 ? equalObsProv.sampling.seeds[1] : r.seed,
+						})),
+					},
+				},
+			}),
+		/duplicate replicate seed|does not match provenance/,
+	);
+
+	// 10. Corrupted manifest tampering MUST be refused on load
 	const manifestPath = join(saved.dir, 'manifest.json');
 	const origManifest = readFileSync(manifestPath, 'utf8');
 	const tampered = JSON.parse(origManifest);
@@ -736,135 +927,295 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 
 // ---------------------------------------------------------------- atomic concurrent coord.mjs (Correction 3)
 
-test('hardware coordinator is atomic across concurrent subprocesses, prevents oversubscription and recovers from SIGKILL', async () => {
+test('hardware coordinator is machine-scoped across QEI_STORE, protects surviving children, and fails closed on corrupt state', async () => {
 	const root = storeRoot(repo, 'coord-atomic');
 	const coordCli = join(WORKSPACE, 'tools/qualification/coord.mjs');
-	const env = { ...process.env, QEI_STORE: process.env.QEI_STORE, COORD_TOTAL_CORES: '8' };
+	const sharedCoordDir = mkdtempSync(join(tmpdir(), 'qei-coord-shared-'));
+	const storeA = mkdtempSync(join(tmpdir(), 'qei-store-a-'));
+	const storeB = mkdtempSync(join(tmpdir(), 'qei-store-b-'));
+	try {
+		// 0. Default machineCoordDir() is identical regardless of QEI_STORE
+		const savedEnvCoord = process.env.BISKIQ_COORD_DIR;
+		const savedEnvStore = process.env.QEI_STORE;
+		delete process.env.BISKIQ_COORD_DIR;
+		process.env.QEI_STORE = storeA;
+		const dirWithA = machineCoordDir();
+		process.env.QEI_STORE = storeB;
+		const dirWithB = machineCoordDir();
+		if (savedEnvCoord === undefined) delete process.env.BISKIQ_COORD_DIR;
+		else process.env.BISKIQ_COORD_DIR = savedEnvCoord;
+		if (savedEnvStore === undefined) delete process.env.QEI_STORE;
+		else process.env.QEI_STORE = savedEnvStore;
+		assert.equal(dirWithA, dirWithB);
+		assert.ok(!dirWithA.startsWith(storeA) && !dirWithA.startsWith(storeB));
 
-	// 1. In-process unit check: mutual exclusion & legacy lock interoperability
-	const gpu = acquireLease(root, { workloadClass: 'gpu-timing', owner: 'mounted', totalCores: 8 });
-	assert.equal(
-		preflightResources(root, { workloadClass: 'cpu-heavy', cores: 2, totalCores: 8 }).ok,
-		false,
-	);
-	assert.throws(
-		() =>
-			acquireLease(root, { workloadClass: 'cpu-heavy', cores: 1, owner: 'cp05', totalCores: 8 }),
-		{ code: 'COORD_CONFLICT' },
-	);
-	assert.throws(() => acquireHostLock(root, { owner: 'other' }), { code: 'QEI_LOCKED' });
-	gpu();
+		const envBase = {
+			...process.env,
+			BISKIQ_COORD_DIR: sharedCoordDir,
+			COORD_TOTAL_CORES: '8',
+		};
+		const envStoreA = { ...envBase, QEI_STORE: storeA };
+		const envStoreB = { ...envBase, QEI_STORE: storeB };
 
-	// 2. Simultaneous competing CPU subprocesses: 6 processes each requesting 3 cores on 8-core machine (max 7 cores)
-	//    At most 2 may acquire simultaneously (2 * 3 = 6 <= 7); 4 MUST fail with exit code 3 (COORD_CONFLICT)!
-	const spawnWorker = (args) =>
-		new Promise((resolveDone) => {
-			const child = spawn(process.execPath, [coordCli, ...args], {
-				cwd: repo,
-				env,
-				stdio: ['ignore', 'pipe', 'pipe'],
-			});
-			let stderr = '';
-			child.stderr.on('data', (d) => {
-				stderr += d.toString();
-			});
-			child.on('exit', (code) => resolveDone({ code, stderr }));
+		// 1. In-process unit check: mutual exclusion & legacy lock interoperability
+		const gpu = acquireLease(root, {
+			workloadClass: 'gpu-timing',
+			owner: 'mounted',
+			totalCores: 8,
+			coordDir: sharedCoordDir,
 		});
+		assert.equal(
+			preflightResources(root, {
+				workloadClass: 'cpu-heavy',
+				cores: 2,
+				totalCores: 8,
+				coordDir: sharedCoordDir,
+			}).ok,
+			false,
+		);
+		assert.throws(
+			() =>
+				acquireLease(root, {
+					workloadClass: 'cpu-heavy',
+					cores: 1,
+					owner: 'cp05',
+					totalCores: 8,
+					coordDir: sharedCoordDir,
+				}),
+			{ code: 'COORD_CONFLICT' },
+		);
+		const prevCoord = process.env.BISKIQ_COORD_DIR;
+		process.env.BISKIQ_COORD_DIR = sharedCoordDir;
+		try {
+			assert.throws(() => acquireHostLock(root, { owner: 'other' }), { code: 'QEI_LOCKED' });
+		} finally {
+			if (prevCoord === undefined) delete process.env.BISKIQ_COORD_DIR;
+			else process.env.BISKIQ_COORD_DIR = prevCoord;
+		}
+		gpu();
 
-	const results = await Promise.all(
-		Array.from({ length: 6 }, (_, i) =>
-			spawnWorker([
+		// 2. Cross-QEI_STORE machine-level mutual exclusion: two independently isolated stores on the same
+		//    machine MUST respect each other's reservations!
+		const spawnWorker = (args, customEnv = envStoreA) =>
+			new Promise((resolveDone) => {
+				const child = spawn(process.execPath, [coordCli, ...args], {
+					cwd: repo,
+					env: customEnv,
+					stdio: ['ignore', 'pipe', 'pipe'],
+				});
+				let stderr = '';
+				child.stderr.on('data', (d) => {
+					stderr += d.toString();
+				});
+				child.on('exit', (code) => resolveDone({ code, stderr }));
+			});
+
+		const crossStoreRace = await Promise.all([
+			spawnWorker(
+				[
+					'run',
+					'--class=gpu-timing',
+					'--owner=store-a-gpu',
+					'--',
+					process.execPath,
+					'-e',
+					'setTimeout(() => {}, 300)',
+				],
+				envStoreA,
+			),
+			spawnWorker(
+				[
+					'run',
+					'--class=gpu-timing',
+					'--owner=store-b-gpu',
+					'--',
+					process.execPath,
+					'-e',
+					'setTimeout(() => {}, 300)',
+				],
+				envStoreB,
+			),
+			spawnWorker(
+				[
+					'run',
+					'--class=cpu-heavy',
+					'--cores=2',
+					'--owner=store-b-cpu',
+					'--',
+					process.execPath,
+					'-e',
+					'setTimeout(() => {}, 300)',
+				],
+				envStoreB,
+			),
+		]);
+		assert.equal(
+			crossStoreRace.filter((r) => r.code === 0).length,
+			1,
+			`cross-QEI_STORE isolation failed: ${JSON.stringify(crossStoreRace)}`,
+		);
+		assert.equal(crossStoreRace.filter((r) => r.code === 3).length, 2);
+
+		// 3. Simultaneous competing CPU subprocesses across different QEI_STOREs: 6 processes x 3 cores on 8-core host (max 7)
+		const results = await Promise.all(
+			Array.from({ length: 6 }, (_, i) =>
+				spawnWorker(
+					[
+						'run',
+						'--class=cpu-heavy',
+						'--cores=3',
+						`--owner=worker-${i}`,
+						'--label=race',
+						'--',
+						process.execPath,
+						'-e',
+						'setTimeout(() => {}, 350)',
+					],
+					i % 2 === 0 ? envStoreA : envStoreB,
+				),
+			),
+		);
+		const succeeded = results.filter((r) => r.code === 0).length;
+		const conflicted = results.filter((r) => r.code === 3).length;
+		assert.ok(
+			succeeded >= 1 && succeeded <= 2,
+			`oversubscription detected: ${succeeded} succeeded`,
+		);
+		assert.equal(succeeded + conflicted, 6, `unexpected errors: ${JSON.stringify(results)}`);
+		assert.equal(coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).reservedCores, 0);
+
+		// 4. Coordinator SIGKILLed while child workload survives: MUST NOT prematurely reclaim lease!
+		const holder = spawn(
+			process.execPath,
+			[
+				coordCli,
 				'run',
-				'--class=cpu-heavy',
-				'--cores=3',
-				`--owner=worker-${i}`,
-				'--label=race',
+				'--class=gpu-timing',
+				'--owner=crasher',
 				'--',
 				process.execPath,
 				'-e',
-				'setTimeout(() => {}, 350)',
-			]),
-		),
-	);
-	const succeeded = results.filter((r) => r.code === 0).length;
-	const conflicted = results.filter((r) => r.code === 3).length;
-	assert.ok(succeeded >= 1 && succeeded <= 2, `oversubscription detected: ${succeeded} succeeded`);
-	assert.equal(succeeded + conflicted, 6, `unexpected errors: ${JSON.stringify(results)}`);
-	assert.equal(coordStatus(root, { totalCores: 8 }).reservedCores, 0);
+				'setTimeout(() => {}, 4000)',
+			],
+			{ cwd: repo, env: envStoreA, stdio: 'ignore' },
+		);
+		const deadline = Date.now() + 3000;
+		let statusDuring = coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir });
+		while (
+			(!statusDuring.gpuTiming.held || !statusDuring.gpuTiming.holder?.childPid) &&
+			Date.now() < deadline
+		) {
+			await new Promise((r) => setTimeout(r, 25));
+			statusDuring = coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir });
+		}
+		const survivingChildPid = statusDuring.gpuTiming.holder?.childPid;
+		assert.ok(Number.isInteger(survivingChildPid) && survivingChildPid > 0);
+		// SIGKILL the coordinator wrapper while its detached child workload continues running
+		holder.kill('SIGKILL');
+		await new Promise((r) => holder.on('exit', r));
+		// Child is still alive -> lease MUST remain held and refuse premature reclamation!
+		try {
+			assert.equal(
+				coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).gpuTiming.held,
+				true,
+			);
+			assert.throws(
+				() =>
+					acquireLease(root, {
+						workloadClass: 'gpu-timing',
+						owner: 'premature-reclaimer',
+						totalCores: 8,
+						coordDir: sharedCoordDir,
+					}),
+				{ code: 'COORD_CONFLICT' },
+			);
+		} finally {
+			// Now terminate the surviving child workload
+			try {
+				process.kill(survivingChildPid, 'SIGKILL');
+			} catch {
+				/* already exited */
+			}
+		}
+		// Wait briefly for kernel to reap killed child PID
+		const reapDeadline = Date.now() + 2000;
+		while (Date.now() < reapDeadline) {
+			try {
+				process.kill(survivingChildPid, 0);
+				await new Promise((r) => setTimeout(r, 20));
+			} catch {
+				break;
+			}
+		}
+		// Once BOTH coordinator AND child workload are dead, reclamation MUST succeed cleanly!
+		const recovered = acquireLease(root, {
+			workloadClass: 'gpu-timing',
+			owner: 'recovered',
+			totalCores: 8,
+			coordDir: sharedCoordDir,
+		});
+		recovered();
+		assert.equal(
+			coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).gpuTiming.held,
+			false,
+		);
 
-	// 3. Simultaneous competing gpu-timing vs cpu-heavy subprocesses: strictly mutually exclusive!
-	const mixedRace = await Promise.all([
-		spawnWorker([
-			'run',
-			'--class=gpu-timing',
-			'--owner=gpu-a',
-			'--',
-			process.execPath,
-			'-e',
-			'setTimeout(() => {}, 300)',
-		]),
-		spawnWorker([
-			'run',
-			'--class=cpu-heavy',
-			'--cores=2',
-			'--owner=cpu-a',
-			'--',
-			process.execPath,
-			'-e',
-			'setTimeout(() => {}, 300)',
-		]),
-		spawnWorker([
-			'run',
-			'--class=gpu-timing',
-			'--owner=gpu-b',
-			'--',
-			process.execPath,
-			'-e',
-			'setTimeout(() => {}, 300)',
-		]),
-	]);
-	assert.equal(
-		mixedRace.filter((r) => r.code === 0).length,
-		1,
-		`mutual exclusion broken: ${JSON.stringify(mixedRace)}`,
-	);
-	assert.equal(mixedRace.filter((r) => r.code === 3).length, 2);
+		// 5. Unreadable / corrupted coordinator state MUST fail closed conservatively without overwriting!
+		const statePath = join(sharedCoordDir, 'coord-state.json');
+		writeFileSync(statePath, '{corrupted-json');
+		const corruptStatus = coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir });
+		assert.ok(corruptStatus.unreadableState);
+		assert.equal(corruptStatus.gpuTiming.held, true);
+		assert.equal(corruptStatus.availableCores, 0);
+		assert.equal(
+			preflightResources(root, {
+				workloadClass: 'cpu-heavy',
+				cores: 1,
+				totalCores: 8,
+				coordDir: sharedCoordDir,
+			}).ok,
+			false,
+		);
+		assert.throws(
+			() =>
+				acquireLease(root, {
+					workloadClass: 'gpu-timing',
+					owner: 'a',
+					totalCores: 8,
+					coordDir: sharedCoordDir,
+				}),
+			{ code: 'COORD_STATE_UNREADABLE' },
+		);
+		assert.throws(
+			() =>
+				acquireLease(root, {
+					workloadClass: 'cpu-heavy',
+					cores: 1,
+					owner: 'b',
+					totalCores: 8,
+					coordDir: sharedCoordDir,
+				}),
+			{ code: 'COORD_STATE_UNREADABLE' },
+		);
+		// Corrupted file must NOT have been silently overwritten
+		assert.equal(readFileSync(statePath, 'utf8'), '{corrupted-json');
 
-	// 4. Hard crash (SIGKILL) recovery: kill a live lease holder and verify safe stale reclamation!
-	const holder = spawn(
-		process.execPath,
-		[
-			coordCli,
-			'run',
-			'--class=gpu-timing',
-			'--owner=crasher',
-			'--',
-			process.execPath,
-			'-e',
-			'setTimeout(() => {}, 5000)',
-		],
-		{ cwd: repo, env, stdio: 'ignore' },
-	);
-	// Wait until lease is actually recorded
-	const deadline = Date.now() + 3000;
-	while (!coordStatus(root, { totalCores: 8 }).gpuTiming.held && Date.now() < deadline) {
-		await new Promise((r) => setTimeout(r, 25));
+		// Malformed schema also fails closed
+		writeFileSync(statePath, JSON.stringify({ format: 'wrong/99', gpuTiming: null, cpuHeavy: [] }));
+		assert.throws(
+			() =>
+				acquireLease(root, {
+					workloadClass: 'cpu-heavy',
+					cores: 1,
+					owner: 'c',
+					totalCores: 8,
+					coordDir: sharedCoordDir,
+				}),
+			{ code: 'COORD_STATE_UNREADABLE' },
+		);
+	} finally {
+		rmSync(sharedCoordDir, { recursive: true, force: true });
+		rmSync(storeA, { recursive: true, force: true });
+		rmSync(storeB, { recursive: true, force: true });
 	}
-	assert.equal(coordStatus(root, { totalCores: 8 }).gpuTiming.held, true);
-	// While holder is alive, another acquisition MUST fail
-	assert.throws(
-		() => acquireLease(root, { workloadClass: 'gpu-timing', owner: 'challenger', totalCores: 8 }),
-		{ code: 'COORD_CONFLICT' },
-	);
-	// SIGKILL the holder process directly (leaves lock behind on disk)
-	holder.kill('SIGKILL');
-	await new Promise((r) => holder.on('exit', r));
-	// Next coordinator call MUST safely detect dead PID, reap stale lock, and succeed!
-	const recovered = acquireLease(root, {
-		workloadClass: 'gpu-timing',
-		owner: 'recovered',
-		totalCores: 8,
-	});
-	recovered();
-	assert.equal(coordStatus(root, { totalCores: 8 }).gpuTiming.held, false);
 });

@@ -210,12 +210,71 @@ export function assertValidSufficientStats(strata, provenance) {
 				`stratum "${stratumId}" expected ${expectedReplicates} replicates, got ${entry?.replicates?.length}`,
 			);
 		}
-		const nonZeroSignatures = [];
+		const seenIndices = new Set();
+		const seenSeeds = new Set();
+		let hasAnyIndex = false;
+		let hasAnySeed = false;
 		for (let r = 0; r < entry.replicates.length; r += 1) {
 			const rep = entry.replicates[r];
 			if (!isPlainObject(rep)) {
 				throw new Error(`stratum "${stratumId}" replicate ${r} must be an object`);
 			}
+			if (rep.replicateIndex !== undefined || rep.batch !== undefined) hasAnyIndex = true;
+			if (rep.seed !== undefined) hasAnySeed = true;
+		}
+		const provenanceSeeds = provenance.sampling.seeds;
+		const provenanceSeedKeys = new Set(provenanceSeeds.map((s) => stableJson(s)));
+
+		for (let r = 0; r < entry.replicates.length; r += 1) {
+			const rep = entry.replicates[r];
+			// Explicit replicate identity & completeness checks (replacing statistical-value deduplication)
+			let logicalIndex = r;
+			if (hasAnyIndex) {
+				if (
+					rep.replicateIndex !== undefined &&
+					rep.batch !== undefined &&
+					rep.replicateIndex !== rep.batch
+				) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has conflicting replicateIndex=${rep.replicateIndex} and batch=${rep.batch}`,
+					);
+				}
+				const idx = rep.replicateIndex ?? rep.batch;
+				if (!Number.isInteger(idx) || idx < 0 || idx >= expectedReplicates) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has invalid replicate index ${JSON.stringify(idx)} (expected integer in 0..${expectedReplicates - 1})`,
+					);
+				}
+				if (seenIndices.has(idx)) {
+					throw new Error(`stratum "${stratumId}" contains duplicate replicate index ${idx}`);
+				}
+				seenIndices.add(idx);
+				logicalIndex = idx;
+			}
+			if (hasAnySeed) {
+				const seedOk =
+					(typeof rep.seed === 'number' && Number.isSafeInteger(rep.seed)) ||
+					(typeof rep.seed === 'string' && rep.seed.trim().length > 0);
+				if (!seedOk) {
+					throw new Error(`stratum "${stratumId}" replicate ${r} lacks a valid seed`);
+				}
+				const seedKey = stableJson(rep.seed);
+				if (seenSeeds.has(seedKey)) {
+					throw new Error(`stratum "${stratumId}" contains duplicate replicate seed ${seedKey}`);
+				}
+				if (!provenanceSeedKeys.has(seedKey)) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} seed ${seedKey} is absent from provenance.sampling.seeds`,
+					);
+				}
+				if (seedKey !== stableJson(provenanceSeeds[logicalIndex])) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} seed ${seedKey} does not match provenance.sampling.seeds[${logicalIndex}]`,
+					);
+				}
+				seenSeeds.add(seedKey);
+			}
+
 			const { sum, positiveRoots, maxAbsRoot, absMass, negativeRoots, launchedRoots, sumSq } = rep;
 			if (
 				typeof sum !== 'number' ||
@@ -259,13 +318,24 @@ export function assertValidSufficientStats(strata, provenance) {
 				}
 				continue;
 			}
+			if (!(maxAbsRoot > 0)) {
+				throw new Error(
+					`stratum "${stratumId}" replicate ${r} has positive absMass=${absMass} with maxAbsRoot=${maxAbsRoot}`,
+				);
+			}
 			if (Math.max(maxAbsRoot, Math.abs(sum)) > absMass * (1 + 1e-9)) {
 				throw new Error(
 					`stratum "${stratumId}" replicate ${r} violates max(maxAbsRoot, |sum|) <= absMass`,
 				);
 			}
-			const positivePart = 0.5 * (absMass + sum);
-			const negativePart = 0.5 * (absMass - sum);
+			const positivePart = Math.max(0, 0.5 * (absMass + sum));
+			const negativePart = Math.max(0, 0.5 * (absMass - sum));
+			// At least one signed side must hold the maximum-magnitude root (|x_i*| = maxAbsRoot)
+			if (Math.max(positivePart, negativePart) < maxAbsRoot * (1 - 1e-9)) {
+				throw new Error(
+					`stratum "${stratumId}" replicate ${r} violates max(positiveMass, negativeMass) >= maxAbsRoot`,
+				);
+			}
 			if (positivePart > positiveRoots * maxAbsRoot + 1e-9 * absMass) {
 				throw new Error(
 					`stratum "${stratumId}" replicate ${r} violates positive mass <= positiveRoots * maxAbsRoot`,
@@ -275,6 +345,13 @@ export function assertValidSufficientStats(strata, provenance) {
 				throw new Error(
 					`stratum "${stratumId}" replicate ${r} reports positiveRoots=${positiveRoots} with non-positive mass`,
 				);
+			}
+			if (negativePart > 1e-9 * absMass) {
+				if (launchedRoots !== undefined && positiveRoots >= launchedRoots) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has negative mass=${negativePart} with zero remaining launchedRoots capacity`,
+					);
+				}
 			}
 			if (negativeRoots !== undefined) {
 				if (negativePart > negativeRoots * maxAbsRoot + 1e-9 * absMass) {
@@ -287,37 +364,72 @@ export function assertValidSufficientStats(strata, provenance) {
 						`stratum "${stratumId}" replicate ${r} reports negativeRoots=${negativeRoots} with zero negative mass`,
 					);
 				}
+				if (positiveRoots + negativeRoots === 0) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has positive absMass with zero total scored roots`,
+					);
+				}
+				if (positiveRoots === 1 && negativeRoots === 0) {
+					if (Math.abs(positivePart - maxAbsRoot) > 1e-9 * absMass) {
+						throw new Error(
+							`stratum "${stratumId}" replicate ${r} single positive root must satisfy sum === maxAbsRoot`,
+						);
+					}
+				}
+				if (negativeRoots === 1 && positiveRoots === 0) {
+					if (Math.abs(negativePart - maxAbsRoot) > 1e-9 * absMass) {
+						throw new Error(
+							`stratum "${stratumId}" replicate ${r} single negative root must satisfy |sum| === maxAbsRoot`,
+						);
+					}
+				}
 			}
 			if (sumSq !== undefined) {
 				if (typeof sumSq !== 'number' || !Number.isFinite(sumSq) || sumSq < 0) {
 					throw new Error(`stratum "${stratumId}" replicate ${r} has invalid sumSq`);
 				}
-				if (sumSq > absMass * maxAbsRoot * (1 + 1e-9)) {
+				// Universal single-max lower bound: sum(x_i^2) >= max(|x_i|)^2
+				if (sumSq < maxAbsRoot * maxAbsRoot * (1 - 1e-9)) {
+					throw new Error(`stratum "${stratumId}" replicate ${r} violates sumSq >= maxAbsRoot^2`);
+				}
+				// Exact Schur-convex greedy-packing upper bound for 0 <= |x_i| <= M, sum(|x_i|) = A:
+				// max sum(x_i^2) = floor(A/M)*M^2 + (A - floor(A/M)*M)^2 <= A * M
+				const kFull = Math.floor(absMass / maxAbsRoot);
+				const rem = Math.max(0, absMass - kFull * maxAbsRoot);
+				const maxPossibleSumSq = kFull * maxAbsRoot * maxAbsRoot + rem * rem;
+				if (sumSq > maxPossibleSumSq * (1 + 1e-9)) {
 					throw new Error(
-						`stratum "${stratumId}" replicate ${r} violates sumSq <= absMass * maxAbsRoot`,
+						`stratum "${stratumId}" replicate ${r} violates upper bound sumSq <= ${maxPossibleSumSq}`,
 					);
 				}
-				// Cauchy-Schwarz lower bound for non-negative contributions: sumSq >= sum^2 / positiveRoots
-				if (Math.abs(absMass - sum) <= 1e-9 * absMass && positiveRoots > 0) {
-					if (sumSq * positiveRoots < sum * sum * (1 - 1e-9)) {
+				// General signed + unsigned Cauchy-Schwarz lower bound:
+				// sum(x_i^2) = sum_{x>0} x_i^2 + sum_{x<0} x_i^2 >= A_+^2 / P + A_-^2 / N
+				const minPosSq = positiveRoots > 0 ? (positivePart * positivePart) / positiveRoots : 0;
+				const minNegSq =
+					negativeRoots !== undefined && negativeRoots > 0
+						? (negativePart * negativePart) / negativeRoots
+						: 0;
+				const minSplitSq = minPosSq + minNegSq;
+				if (minSplitSq > 0 && sumSq < minSplitSq * (1 - 1e-9)) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} violates Cauchy-Schwarz second-moment lower bound`,
+					);
+				}
+				if (launchedRoots !== undefined) {
+					const minLaunchedSq = (absMass * absMass) / launchedRoots;
+					if (sumSq < minLaunchedSq * (1 - 1e-9)) {
 						throw new Error(
-							`stratum "${stratumId}" replicate ${r} violates Cauchy-Schwarz sumSq * positiveRoots >= sum^2`,
+							`stratum "${stratumId}" replicate ${r} violates Cauchy-Schwarz sumSq * launchedRoots >= absMass^2`,
 						);
 					}
 				}
 			}
-			nonZeroSignatures.push(`${sum}|${absMass}|${positiveRoots}|${maxAbsRoot}`);
 		}
-		// Reject duplicate non-zero stochastic replicate payloads (e.g. accidental duplicate batch ids)
-		if (
-			entry.deterministic !== true &&
-			nonZeroSignatures.length === expectedReplicates &&
-			new Set(nonZeroSignatures).size < expectedReplicates &&
-			new Set(nonZeroSignatures).size > 1
-		) {
-			throw new Error(
-				`stratum "${stratumId}" contains duplicate non-zero stochastic replicate statistics (possible duplicated batch)`,
-			);
+		if (hasAnyIndex && seenIndices.size !== expectedReplicates) {
+			throw new Error(`stratum "${stratumId}" has incomplete replicate index coverage`);
+		}
+		if (hasAnySeed && seenSeeds.size !== expectedReplicates) {
+			throw new Error(`stratum "${stratumId}" has incomplete replicate seed coverage`);
 		}
 	}
 }
@@ -345,14 +457,9 @@ export function checkReuseCompatibility(
 	}
 
 	for (const key of [
-		'problem',
-		'role',
-		'simulatorDigest',
-		'fixtureDigest',
-		'measurementDef',
-		'platform',
-		'expectedStrata',
-	]) {
+		...new Set([...Object.keys(storedProvenance), ...Object.keys(currentProvenance)]),
+	].sort()) {
+		if (key === 'sampling' || key === 'components') continue;
 		if (stableJson(storedProvenance[key]) !== stableJson(currentProvenance[key])) {
 			reasons.push(`changed: ${key}`);
 		}

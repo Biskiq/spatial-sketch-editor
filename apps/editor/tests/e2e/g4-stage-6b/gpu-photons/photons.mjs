@@ -171,8 +171,10 @@ if (onlyList) {
 	}
 }
 /** What each part reported. A part that was asked for and reported nothing has failed. */
+const restrictedWorlds = asked.length < WORLDS.length;
 const reports = Object.fromEntries(parts.filter((part) => !PARTS[part] || worldsOf(part).length).map((part) => [part, 0]));
 if (!Object.keys(reports).length) throw new Error('Nothing was asked for.');
+const omittedParts = Object.keys(PARTS).filter((part) => !(part in reports));
 const report = (part) => {
 	if (part in reports) reports[part]++;
 };
@@ -187,8 +189,18 @@ if (names.length > 0) {
 const readiness = hostReadiness();
 const diagnosticReasons = [];
 if (onlyList) diagnosticReasons.push(`partial ONLY=${onlyList.join(',')}`);
+if (restrictedWorlds) diagnosticReasons.push(`restricted WORLDS=${asked.join(',')}`);
+if (keep) diagnosticReasons.push('unverified KEEP artifact directory');
+if (process.env.KINDS) diagnosticReasons.push(`restricted KINDS=${process.env.KINDS}`);
+if (GROUPS) diagnosticReasons.push(`override GROUPS=${GROUPS}`);
+for (const envName of ['RAYS', 'SITES', 'EDITS', 'CELLS', 'ROOTS', 'BLOCKS']) {
+	if (process.env[envName] !== undefined) {
+		diagnosticReasons.push(`override ${envName}=${process.env[envName]}`);
+	}
+}
 if (noLock) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock / NO_LOCK=1)');
 if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
+const partialRun = Boolean(onlyList || restrictedWorlds);
 const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
 const problemProvenance = (name) => ({
 	problem: `gpu-photons/${name}`,
@@ -200,7 +212,8 @@ const problemProvenance = (name) => ({
 
 if (planOnly) {
 	const check = preflightResources(store, { workloadClass: 'gpu-timing', requireQuietHost: false });
-	console.log(`gpu-photons dry-run plan · parts: ${parts.join(', ')} · worlds: ${names.join(', ') || 'none'} · tier: ${evidenceTier}`);
+	console.log(`gpu-photons dry-run plan · parts: ${Object.keys(reports).join(', ')} · worlds: ${names.join(', ') || 'none'} · tier: ${evidenceTier}`);
+	if (omittedParts.length > 0) console.log(`  omitted parts   : ${omittedParts.join(', ')}`);
 	if (diagnosticReasons.length > 0) console.log(`  diagnostic      : ${diagnosticReasons.join('; ')}`);
 	for (const name of names) {
 		if (!problemGen) {
@@ -212,7 +225,7 @@ if (planOnly) {
 			stableJson({ semantics: QEI_SEMANTICS, files: [...files].sort(), ...problemProvenance(name) }),
 		);
 		const hit = !keep && !noCache && existsSync(join(store, 'artifacts', key, 'provenance.json'));
-		console.log(`  world ${name.padEnd(10)} : ${keep ? `KEEP (${keep})` : hit ? 'CACHE HIT' : 'miss (will build)'} [${key.slice(0, 12)}]`);
+		console.log(`  world ${name.padEnd(10)} : ${keep ? `KEEP (${keep}, unverified)` : hit ? 'CACHE HIT' : 'miss (will build)'} [${key.slice(0, 12)}]`);
 	}
 	console.log(`  gpu-timing lock : ${check.ok ? 'free' : check.blockers.join('; ')}`);
 	console.log(`  host readiness  : ${readiness.ready ? 'ready' : readiness.reasons.join(', ')}`);
@@ -629,15 +642,21 @@ try {
 		await browser.close();
 		await server.close();
 	}
-	for (const [part, count] of Object.entries(reports))
-		if (!count) {
+	const requiredFullParts = !partialRun || evidenceTier === 'standard' ? Object.keys(PARTS) : Object.keys(reports);
+	for (const part of requiredFullParts) {
+		if (!(part in reports) || !reports[part]) {
 			failed = true;
-			console.log(`FAIL  ${part} compared nothing`);
+			console.log(`FAIL  ${part} ${!(part in reports) ? 'omitted from full run' : 'compared nothing'}`);
 		}
+	}
 	console.log(
 		JSON.stringify({
 			evidenceTier,
 			diagnosticReasons,
+			partial: partialRun,
+			selectedParts: Object.keys(reports),
+			selectedWorlds: asked,
+			omittedParts,
 			lockBypassed: noLock,
 			reports,
 			problemCache,

@@ -42,6 +42,9 @@ statistical experimentation study, concurrent-agent hardware protocol (`coord.mj
 playbook, see [experimental-efficiency.md](./experimental-efficiency.md).
 
 Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never committed.
+Machine-level hardware reservations (`coord.mjs` and `heavy-qualification.lock`) live in a
+machine-scoped directory (`machineCoordDir()`, decoupled from `QEI_STORE`) so isolated evidence
+stores on the same host still respect each other's reservations.
 
 ## Guarantees
 

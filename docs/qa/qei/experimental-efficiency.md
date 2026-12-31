@@ -20,11 +20,11 @@ overlapping diagnostic factors are reported separately and explicitly marked non
 
 | Disjoint category (mutually exclusive priority order) | Runs | Elapsed min | Share | Classification |
 | --- | ---: | ---: | ---: | --- |
-| 1. Unterminated (no `finish()` recorded) | 18 | 54.76 | 5.1% | Directly avoidable waste |
-| 2. Mid-run source edit invalidated | 6 | 76.98 | 7.1% | Directly avoidable waste |
-| 3. Aborted by phase exception (not mid-run edit) | 12 | 47.32 | 4.4% | Directly avoidable waste |
-| 4. Acceptance-requested downgraded (dirty HEAD or host contention) | 13 | 118.20 | 10.9% | Directly avoidable waste |
-| **Subtotal: directly avoidable mounted waste (1 + 2 + 3 + 4)** | **49** | **297.26** | **27.4%** | Avoidable by preflight / coordination |
+| 1. Unterminated (no `finish()` recorded) | 18 | 54.76 | 5.1% | Preventable-expenditure opportunity |
+| 2. Mid-run source edit invalidated | 6 | 76.98 | 7.1% | Preventable-expenditure opportunity |
+| 3. Aborted by phase exception (not mid-run edit) | 12 | 47.32 | 4.4% | Preventable-expenditure opportunity |
+| 4. Acceptance-requested downgraded (dirty HEAD or host contention) | 13 | 118.20 | 10.9% | Preventable-expenditure opportunity |
+| **Subtotal: historical preventable-expenditure opportunity estimate (1 + 2 + 3 + 4)** | **49** | **297.26** | **27.4%** | **Upper-bound opportunity estimate** (some aborts/cancellations reflect real defects or manual stops) |
 | 5. Explicitly requested diagnostic (`tierRequest === 'diagnostic'`) | 18 | 123.03 | 11.4% | Intentional dev / diagnostic runs |
 | 6. Acceptance-tier completed | 45 | 662.88 | 61.2% | Completed acceptance evidence |
 | **Total (disjoint partition)** | **112** | **1,083.17** | **100.0%** | **Exact sum** |
@@ -67,8 +67,8 @@ store or CP05), **(B) isolated microbenchmarks**, **(C) synthetic statistical re
 | **`gpu-parity` full 5-part warm vs `--no-cache` (cached CPU ref)** | `--no-cache` + warm ref: **103.36 s** wall (`problem`: 42,048 ms; cold parallel build was 54,902 ms / 386.94 s cold-ref total) | Warm problem + warm ref: **61.53 s** wall (`problem`: 78 ms, `reference`: 14 ms) | **−41.83 s (−40.5%)** end-to-end on cached-ref parity; **539×** on problem prep | **0 diffs across all 116/116 gates** (identical numerical values, shifts, SEs, verdicts, and gate digest `a523e8`) across cold, warm, and `--no-cache`. |
 | **`gpu-parity` focused subset** (`--only=still-life,window-life`, warm) | Full cached-ref `--no-cache`: **103.36 s** (warm full: **61.53 s**) | Focused warm: **16.75 s** wall (`problem`: 5 ms) | **−83.8%** vs pre-PR cached-ref; **−72.8%** vs warm full | **0 diffs across all 34/34 subset gates** vs full 116-gate run; explicitly tagged `partial: true`, `evidenceTier: "diagnostic"`; `--no-lock` (`7.90 s`) records `lockBypassed: true` in `diagnosticReasons`. |
 | **Focused mounted WebGPU** (`mounted.mjs --witness=ws0.identity`) | Full `integrated` median: **27.6 min** (`ws1` median: 2.8 min) | `--witness=ws0.identity`: **15.92 s** wall (phases: 14.2 s); `--witness=ws0.identity,ws1.preview-initial-publication`: **67.34–67.55 s** | Focused check in **15.9 s**; dry-run `--plan` in **0.318 s** | Passed 30/30 `ws0.identity` gates (and 10/10 `ws1.preview-initial-publication`); uncommitted tree caused `run.health` `clean-source` fail, and subsequent `--diagnostic --missing` **refused to skip** (`exit 1` in 0.374 s), preserving the unhealthy failure. `--plan` without `--diagnostic` refused diagnostic evidence for acceptance (`tier diagnostic < acceptance`). |
-| **Historical CP05 batch replay** (`evidence-store.mjs` v2, read-only from `g4/05-independent-references`) | 90–140 min C++ campaign re-simulation | 89 `.batches` files (**1,071 strata × 8 replicates = 8,568 records**, 1.22 MiB): save **25.82 ms**, full verified replay **302.65 ms** | **>99.99%** on reader/judge replay; mutating 1/89 source fixtures preserved **1,050/1,071 (98.0%)** strata | Verified exact `EVIDENCE_CONFLICT` refusal on conflicting write, SHA-256 tamper rejection on 1-byte `stats.json` edit, and full refusal when reader required unavailable `covariance`. |
-| **Atomic OS concurrency stress** (`coord.mjs`) | Prior non-atomic JSON leases could race on concurrent starts | 8 simultaneous OS processes (`cpu-heavy --cores=2` on 8-core host); 5 rounds of 4 `gpu-timing` vs 4 `cpu-heavy`; live `SIGKILL` victim | **0 oversubscriptions** (`3/8` won = 6/7 cores); **5/5 rounds** strict GPU/CPU mutual exclusion; immediate post-`SIGKILL` reclamation | Blocked challenger while victim PID alive (`COORD_CONFLICT`), reclaimed cleanly after `SIGKILL`, left 0 dangling leases. |
+| **Historical CP05 stored-statistics replay** (`evidence-store.mjs` v2, read-only from `g4/05-independent-references`) | 90–140 min C++ campaign re-simulation | 89 `.batches` files (**1,071 strata × 8 replicates = 8,568 records**, 1.22 MiB): save **25.82 ms**, stored-statistics replay **302.65 ms** | **>99.99%** on stored-statistics reader replay; mutating 1/89 source fixtures preserved **1,050/1,071 (98.0%)** strata | Verified mean/SE reader replay over stored statistics, `EVIDENCE_CONFLICT` refusal on conflicting write, SHA-256 tamper rejection on 1-byte `stats.json` edit, and full refusal when reader required unavailable `covariance`. *Note: stored-statistics replay only; complete equivalence with CP05's full `judge.py` pipeline has not been demonstrated.* |
+| **Atomic OS concurrency stress** (`coord.mjs`) | Prior non-atomic `QEI_STORE`-local leases could race across stores or drop surviving children | 8 simultaneous OS processes (`cpu-heavy --cores=2` on 8-core host); 5 rounds of 4 `gpu-timing` vs 4 `cpu-heavy`; cross-`QEI_STORE` race; coordinator `SIGKILL` with surviving child; corrupt `coord-state.json` | **0 oversubscriptions** (`3/8` won = 6/7 cores); **5/5 rounds** strict GPU/CPU mutual exclusion; cross-`QEI_STORE` exclusion held | Refused premature reclamation while detached child survived coordinator `SIGKILL`, reclaimed cleanly once child exited, and failed closed (`COORD_STATE_UNREADABLE`) without overwriting corrupted state. |
 
 ### 2.2 Isolated microbenchmarks & suite checks
 
@@ -92,14 +92,15 @@ store or CP05), **(B) isolated microbenchmarks**, **(C) synthetic statistical re
   working trees always mark `run.health=fail` and cannot satisfy `--missing` clean skips — ensuring
   dirty worktrees never masquerade as passing acceptance evidence.
 - **Revised projected CP06–CP17 cumulative impact (projection, not a guarantee):**
-  - Eliminating preflight-catchable wasted mounted launches (historical directly avoidable waste:
-    **27.4%** of mounted time) and preventing cross-agent CPU/GPU collisions via `coord.mjs` targets
-    roughly **15–25%** savings on mounted qualification overhead (assuming disciplined use of
-    `--preflight` and `coord.mjs`; unplanned product failures still cost runtime).
+  - Historical preventable expenditure on mounted qualification is an **opportunity estimate**
+    (**27.4%** upper bound across unterminated, mid-run-edited, phase-aborted, and downgraded runs;
+    real product defects and intentional cancellations remain part of that bucket). With disciplined
+    use of `--preflight` and `coord.mjs`, capturing roughly **15–25%** of mounted overhead is a
+    reasonable engineering target, not a guaranteed saving.
   - Measured **−40.5%** savings on cached-ref full `gpu-parity`, **−53.5%** on warm `gpu-photons`,
-    **−72.8% to −96.7%** on focused `--only` / `ONLY=` development loops, millisecond CP05-scale
-    reader replays (**303 ms** vs 90–140 min), and sub-second production-adapter FP64 witnesses
-    (**242 ms**) materially accelerate iterative development and review across CP06–CP17.
+    **−72.8% to −96.7%** on focused `--only` / `ONLY=` development loops, millisecond stored-statistics
+    replays (**303 ms** on 1,071 archived CP05 strata), and sub-second FP64 witnesses (**242 ms**)
+    materially accelerate iterative development and review across CP06–CP17.
   - Formal acceptance and integrated qualification campaigns remain full-strength and unshortened.
 
 ## 3. Evidence reuse and 8-class invalidation matrix (Workstream 4)
@@ -107,10 +108,13 @@ store or CP05), **(B) isolated microbenchmarks**, **(C) synthetic statistical re
 Implemented in [evidence-store.mjs](../../../tools/qualification/evidence-store.mjs)
 (`biskiq-numerical-evidence/2`, `CHANGE_CLASS_POLICY`). Storage is **write-once immutable**
 (conflicting writes under an existing key throw `EVIDENCE_CONFLICT`), verifies a manifest
-self-digest + payload SHA-256 + `expectedStrata` completeness + unique per-replicate `seeds` +
-`rngAlgorithm` + Cauchy–Schwarz `sumSq` consistency on every load, and enforces explicit
-`requiredStats` on `replayNumericalEvidence` so a reader needing unstored moments or `covariance`
-cannot replay insufficient data.
+self-digest + payload SHA-256 + `expectedStrata` completeness + explicit replicate index/seed
+identity (accepting equal legitimate stochastic observations without value-based deduplication) +
+complete top-level provenance matching (including unexpected top-level semantic fields) + signed
+consistency and general second-moment bounds (`maxAbsRoot^2 <= sumSq <= greedyPackingMax` and
+split positive/negative Cauchy–Schwarz), and enforces explicit `requiredStats` on
+`replayNumericalEvidence` so a reader needing unstored moments or `covariance` cannot replay
+insufficient data.
 
 | Change class | Numerical sufficient-statistic reuse | Mounted QEI reuse | Fail-closed rule |
 | --- | --- | --- | --- |
@@ -127,21 +131,22 @@ cannot replay insufficient data.
 
 Run all 10 witnesses in **~0.25 s** via `node tools/qualification/witnesses/run.mjs` (or `--only=W04,W08`).
 Six witnesses exercise **real production TypeScript modules** directly (`production-adapter`), while
-four remain explicitly tagged **`illustrative-oracle`** where no standalone production helper yet
-exposes the corresponding mechanism:
+four remain explicitly tagged **`illustrative-oracle`**. The table below separates checks and
+defect-sensitivity controls that exercise real production code from illustrative oracle controls
+(particularly on `W08` and `W09`):
 
-| Witness | Mode | Production module / oracle exercised | Embedded defect controls | Target checkpoints |
+| Witness | Mode | Production-adapter verification & defect sensitivity | Illustrative oracle / negative controls (not calling production) | Target checkpoints |
 | --- | --- | --- | --- | --- |
-| `W01.direct-integration` | **`production-adapter`** | `apps/editor/src/lib/render/emitters/polygon.ts` (`quadHorizon`, `triangleSolidAngle`) vs exact Lambert contour integral | CP05 `direct-twice` (2×), omitted receiver cosine, horizon clipping error | CP05, CP12, CP13 |
-| `W02.aperture-visibility` | `illustrative-oracle` | Independent matched-line 2-opening throughput & behind-blocker sliver | Factored marginal visibility (>15% error), CP05 `hide-sliver` | CP05, CP12, CP13 |
-| `W03.fresnel-panes` | **`production-adapter`** | `apps/editor/src/lib/render/optical/sheet-optics.ts` (`fresnel`, `sheetOptics`) vs exact unpolarized Fresnel + infinite slab geometric series | Grazing 1-order truncation (>30% error), omitted Beer absorption | CP05, CP14, CP17 |
-| `W04.spectral-weighting` | **`production-adapter`** | `apps/editor/src/lib/render/transport/spectrum.ts` (`projectLinearRgb`, `heroWavelengths`) vs spectral-first integration | CP05 RGB-tint multiplication bug (92.7% error), clamped negative dual lobe | CP05, CP14, CP17 |
-| `W05.glass-block-exits` | `illustrative-oracle` | Deterministic 2D/3D dielectric rectangular block internal-reflection flux ledger | Confirms IOR 1.5 normal/TIR inertness (`no-next-side-exit`) vs oblique side-exit flux conservation failure | CP05, CP14 |
-| `W06.grazing-and-contact` | **`production-adapter`** | `apps/editor/src/lib/render/optical/sheet-optics.ts` (`fresnel`) glued $n_1 \to n_2$ vs air-film $n_1 \to 1 \to n_2$ | Reproduces CP05 air-film TIR contact common-mode error ($R=0 \to R=1$) | CP05, CP14, CP17 |
-| `W07.rare-histories` | `illustrative-oracle` | WS6 32-root & 1% max-root sparse screen, per-root grouping, empirical-Bernstein radius | v1 arrival-count heuristic blind to 88.7% single-path spike; ungrouped branching zero-variance trap | CP05, CP07, CP16 |
-| `W08.analytical-exchange` | **`production-adapter`** | `apps/editor/src/lib/render/diffuse/balance.ts` (`balanceSteps`) vs exact FP64 Gaussian elimination of $(I-K)B=b$ & adjoint | CP05 pane-termination return loss (>25% returned flux drop) | CP05, CP08, CP11, CP17 |
-| `W09.repair-closure` | **`production-adapter`** | `apps/editor/src/lib/render/g4/kept-cuts.ts` & `kept-overlaps.ts` (`keepPatches`, `patchesKept`, `keepOverlaps`) | Omitting miss spans or dirtying an overlapping cut fails stale-cache detection | CP10, CP11, CP17 |
-| `W10.statistical-populations` | `illustrative-oracle` | Fixed vs unadjusted 5-look peeking Type-I error; signed cancellation mass ratio | Unadjusted peeking inflates Type-I >11%; signed cancellation ratio >500× | CP05, CP07, CP15, CP16 |
+| `W01.direct-integration` | **`production-adapter`** | `emitters/polygon.ts` (`quadHorizon`, `triangleSolidAngle`) verified against exact Lambert contour integral & horizon-clipping symmetry | CP05 `direct-twice` (2×) and omitted receiver cosine demonstrated on the analytical oracle | CP05, CP12, CP13 |
+| `W02.aperture-visibility` | `illustrative-oracle` | *None yet* | Matched-line 2-opening throughput, factored marginal visibility (>15% error), CP05 `hide-sliver` | CP05, CP12, CP13 |
+| `W03.fresnel-panes` | **`production-adapter`** | `optical/sheet-optics.ts` (`dielectricFresnel`, `sheetOptics`) verified against exact unpolarized Fresnel + infinite slab geometric series and production absorption sensitivity | Grazing 1-order truncation (>30% error) demonstrated on the analytical slab model | CP05, CP14, CP17 |
+| `W04.spectral-weighting` | **`production-adapter`** | `transport/spectrum.ts` (`projectLinearRgb`, `heroWavelengths`): spectral-first integration vs production post-projection RGB multiplication defect (92.7% error) & negative dual-lobe clamping | None (all checks invoke `transport/spectrum.ts` directly) | CP05, CP14, CP17 |
+| `W05.glass-block-exits` | `illustrative-oracle` | *None yet* | 2D/3D dielectric block flux ledger confirming IOR 1.5 TIR inertness (`no-next-side-exit`) vs oblique side-exit loss | CP05, CP14 |
+| `W06.grazing-and-contact` | **`production-adapter`** | `optical/sheet-optics.ts` (`dielectricFresnel`): glued $n_1 \to n_2$ ($R=0$) vs air-film TIR ($R=1$) contact error and grazing monotonicity | None (all checks invoke `dielectricFresnel` directly) | CP05, CP14, CP17 |
+| `W07.rare-histories` | `illustrative-oracle` | *None yet* | WS6 32-root & 1% max-root sparse screen, ungrouped branching zero-variance trap, empirical-Bernstein radius | CP05, CP07, CP16 |
+| `W08.analytical-exchange` | **`production-adapter`** | `diffuse/balance.ts` (`balanceSteps`, `balanceComponents`, `exchanged`): symmetric scaling reciprocity (`<1e-13`), budget conservation (`<1e-10`), and **production infeasibility control** (star graph `[10,1,1]` detected as `outcome === 'infeasible'`) | Exact FP64 Gaussian elimination of $(I-K)B=b$, weighted residual bound, adjoint identity, and CP05 25% pane-termination return-loss negative control (independent solver, not production iterative solver) | CP05, CP08, CP11, CP17 |
+| `W09.repair-closure` | **`production-adapter`** | `g4/kept-cuts.ts` & `g4/kept-overlaps.ts` (`keepPatches`, `patchesKept`, `piecesKept`, `samePolygons`): cache hit and **production cache-invalidation controls** on changed `patchSize`, `mesh`, `materials`, `world`, touching solid, and polygon mutation | Miss-span (`empty-span-A`) occluder-insertion dependency closure model (illustrative; full GPU/scene repair closure is not yet exposed as a standalone CPU helper) | CP10, CP11, CP17 |
+| `W10.statistical-populations` | `illustrative-oracle` | *None yet* | Fixed vs unadjusted 5-look peeking Type-I inflation (>11%); signed cancellation mass ratio (>500×) | CP05, CP07, CP15, CP16 |
 
 ## 5. Statistical experimentation investigation (Workstream 6 — Synthetic Research)
 
@@ -185,15 +190,18 @@ any established WS6, Stage 6b, or CP05 statistical acceptance contract.
 ## 6. Concurrent-agent hardware coordination protocol (Workstream 7)
 
 All agents sharing a qualification workstation (especially the 16 GB Apple M2 floor tier) follow
-the atomic file-based lease protocol in [coord.mjs](../../../tools/qualification/coord.mjs)
-(`<git-common-dir>/qei/locks/`):
+the atomic file-based lease protocol in [coord.mjs](../../../tools/qualification/coord.mjs).
+Reservation state is strictly **machine-scoped** (`machineCoordDir()` in `os.tmpdir()`, separate
+from `QEI_STORE` and git worktrees; `BISKIQ_COORD_DIR` is reserved for isolated tests), so
+independently isolated evidence stores on the same machine always respect each other's reservations:
 
-1. **Atomicity & crash safety:** Acquisitions and releases serialize through a POSIX-atomic
-   directory mutex (`.coord.mutex`) around an atomically renamed state file (`coord-state.json`)
-   synchronized with QEI's `heavy-qualification.lock`. Each lease carries a 128-bit `leaseId` and
-   OS `pidStartTime` (preventing premature release by other processes or unsafe reclamation on PID
-   reuse). `coord.mjs run` forwards `SIGINT`/`SIGTERM` to the child and releases only after child
-   exit.
+1. **Atomicity, surviving-child protection & fail-closed state handling:** Acquisitions and releases
+   serialize through a POSIX-atomic directory mutex (`.coord.mutex`) around an atomically renamed
+   `coord-state.json` synchronized with `heavy-qualification.lock`. Each lease records a 128-bit
+   `leaseId`, coordinator `pid`/`pidStartTime`, and—for `coord.mjs run`—the detached workload's
+   `childPid`/`childPidStartTime`/`childPgid`, preventing premature reclamation if the coordinator is
+   killed while its child workload survives. Unreadable or schema-corrupted coordinator state fails
+   closed (`COORD_STATE_UNREADABLE`) without overwriting the state file.
 2. **Two mutually exclusive workload classes:**
    - `gpu-timing`: exclusive WebGPU timing, mounted Stage/Preview (`mounted.mjs`), `gpu-parity`,
      `gpu-photons`, `live-timeline`, `probe.mjs`. **Refuses to start** (`COORD_CONFLICT`) if another
@@ -223,10 +231,12 @@ the atomic file-based lease protocol in [coord.mjs](../../../tools/qualification
   artifacts and 0/116 gate diffs.
 - **Lazy Playwright/Vite loading in `mounted.mjs`:** Dry-run `--plan`, `--preflight`, and `--list`
   complete in **0.32–0.48 s** without importing Playwright or Vite.
-- **Validated focused selectors (`parity --only=a,b`, `photons ONLY=a,b`):** Consolidates targeted
-  checks into one browser session while fail-closed rejecting empty selections or silently omitted
-  parts and tagging every partial or `--no-lock` run as `evidenceTier: "diagnostic"` with explicit
-  `diagnosticReasons`.
+- **Validated focused selectors & diagnostic tagging (`parity --only=a,b`, `photons ONLY=a,b`):**
+  Consolidates targeted checks into one browser session while fail-closed rejecting empty selections
+  or silently omitted parts, verifying full-evidence part completeness, and tagging partial `ONLY`,
+  restricted `WORLDS`, `KINDS`, budget overrides (`GROUPS`, `RAYS`, `SITES`, `EDITS`, `CELLS`,
+  `ROOTS`, `BLOCKS`), unverified `KEEP` directories, and `--no-lock` runs as `evidenceTier: "diagnostic"`
+  with explicit `diagnosticReasons`.
 
 ### Read-only structural profile of CP05 (`forward.cpp` / `reverse.cpp`, non-blocking)
 
@@ -250,7 +260,7 @@ Inspected read-only from PR #648 without touching the active CP05 checkout or fr
 
 | Checkpoints | Primary cost drivers | Recommended efficiency workflow |
 | --- | --- | --- |
-| **CP05** (active, non-blocking) | 90–140 min C++ campaigns; open pairs; control sensitivity | Do not disturb active qualification. For post-CP05 extensions: run `W01–W08` (<0.3 s) before C++ edits; use `preflight.mjs --manifest` / `assessControlDiscriminability()` before control runs; store sufficient stats in `evidence-store.mjs` for ~300 ms judge replays; apply disjoint-pilot allocation only on independently allocable per-sensor reverse budgets. |
+| **CP05** (active, non-blocking) | 90–140 min C++ campaigns; open pairs; control sensitivity | Do not disturb active qualification. For post-CP05 extensions: run `W01–W08` (<0.3 s) before C++ edits; use `preflight.mjs --manifest` / `assessControlDiscriminability()` before control runs; store sufficient stats in `evidence-store.mjs` for ~300 ms stored-statistics replays (after demonstrating full `judge.py` parity if replacing judge reads); apply disjoint-pilot allocation only on independently allocable per-sensor reverse budgets. |
 | **CP06, CP08, CP09** (A3: interactive resident delivery) | Mounted Stage/Preview & `gpu-photons` resident/D1/display cycles | Run `W08` (`balance.ts` adapter) + `ONLY=certify,balance,retain,resident,display` in one `photons.mjs` session (warm problem cache); use `mounted.mjs --mechanism=preview,epoch,interaction --plan` before mounting; wrap heavy CPU tests with `coord.mjs`. |
 | **CP10–CP11** (A4: repair & semantic demand) | Multi-step edit/Undo mounted timelines; 4/100-gallery scaling runs | Run `W09` (`kept-cuts.ts`/`kept-overlaps.ts` adapter) + `ONLY=repair,resident-repair,gather-repair`; use CRN paired fresh-vs-repaired arms; apply 3-pair exploratory futility screens before 8-pair mounted confirmation. |
 | **CP12–CP14** (A5: constructive optical transport) | Certified domains, aperture integrals, pane & glass-solid sweeps | Run `W01,W03,W04,W06` (production adapters, <10 ms) before every operator change; use `evidence-store.mjs` component-level invalidation so pane edits preserve unaffected strata; verify `gpu-parity --only=window-life,still-life` (~17 s warm). |

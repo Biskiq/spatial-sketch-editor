@@ -225,6 +225,12 @@ const lockBypassed = Boolean(flags['no-lock']);
 const needsMainProblem = selectedParts.includes('display') || selectedParts.includes('gpu');
 
 const readiness = hostReadiness();
+const diagnosticReasons = [];
+if (partialRun) diagnosticReasons.push(`partial --only=${selectedParts.join(',')}`);
+if (GROUPS) diagnosticReasons.push(`override GROUPS=${GROUPS}`);
+if (lockBypassed) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock)');
+if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
+const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
 const store = storeRoot(repo, 'g4-stage-6b-gpu-parity');
 const sampling = /export const SAMPLING = (\{[\s\S]*?\n\}) as const;/.exec(
 	readFileSync(join(here, 'trace.ts'), 'utf8'),
@@ -268,7 +274,10 @@ const problemProvenance = (spec) => ({
 
 if (flags.plan) {
 	const check = preflightResources(store, { workloadClass: 'gpu-timing', requireQuietHost: false });
-	console.log(`gpu-parity dry-run plan · parts: ${selectedParts.join(', ')}${partialRun ? ' (partial)' : ''}`);
+	const omitted = ALL_PARTS.filter((part) => !selectedParts.includes(part));
+	console.log(`gpu-parity dry-run plan · parts: ${selectedParts.join(', ')}${partialRun ? ' (partial)' : ''} · tier: ${evidenceTier}`);
+	if (omitted.length > 0) console.log(`  omitted parts   : ${omitted.join(', ')}`);
+	if (diagnosticReasons.length > 0) console.log(`  diagnostic      : ${diagnosticReasons.join('; ')}`);
 	for (const spec of problemSpecs) {
 		if (!spec.generator) {
 			console.log(`  problem ${spec.id.padEnd(12)} : preflight blocked (dependencies missing — run npm ci)`);
@@ -453,15 +462,25 @@ try {
 	if (windowLife) executedParts.push('window-life');
 	if (display) executedParts.push('display');
 	if (traced) executedParts.push('gpu');
-	const missingParts = selectedParts.filter((part) => !executedParts.includes(part));
+	const requiredParts = evidenceTier === 'standard' || !partialRun ? ALL_PARTS : selectedParts;
+	const missingParts = requiredParts.filter((part) => !executedParts.includes(part));
 	for (const part of missingParts) {
 		gates.push({ id: `part.${part}.executed`, pass: false, value: 'omitted', limit: 'executed' });
 	}
-	const diagnosticReasons = [];
-	if (partialRun) diagnosticReasons.push(`partial --only=${selectedParts.join(',')}`);
-	if (lockBypassed) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock)');
-	if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
-	const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
+	const partGateCheck = {
+		'still-life': (id) => id.startsWith('still-life.'),
+		'misty-life': (id) => id.startsWith('misty-life.'),
+		'window-life': (id) => id.startsWith('window-life.'),
+		display: (id) => id.startsWith('display.'),
+		gpu: (id) => id.startsWith('solve.') || id.endsWith('.ordinary-unchanged'),
+	};
+	for (const part of executedParts) {
+		const check = partGateCheck[part];
+		if (check && !gates.some((g) => check(g.id))) {
+			gates.push({ id: `part.${part}.gates`, pass: false, value: 0, limit: '>= 1' });
+		}
+	}
+	const omittedParts = ALL_PARTS.filter((part) => !executedParts.includes(part));
 	failed = gates.length === 0 || gates.some(({ pass }) => !pass);
 	const record = {
 		git: gitIdentity(repo),
@@ -473,6 +492,7 @@ try {
 		partial: partialRun,
 		selectedParts,
 		executedParts,
+		omittedParts,
 		problemCache,
 		reference: reference
 			? { key: reference.key, reused: reference.reused, generationMs: reference.meta.generationMs }

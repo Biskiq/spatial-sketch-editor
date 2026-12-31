@@ -38,7 +38,7 @@ import {
 	writeFileSync,
 	writeSync,
 } from 'node:fs';
-import { cpus, freemem, hostname, loadavg, release, totalmem } from 'node:os';
+import { cpus, freemem, hostname, loadavg, release, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const QEI_FORMAT = 'biskiq-qei/1';
@@ -709,14 +709,32 @@ export function hostReadiness({ ownPid = process.pid } = {}) {
 }
 
 /**
- * Exclusive lock for heavy qualification on this host (the physical M2).
- * Returns a release function, or throws with the holder when held by a live
- * process. A lock whose process is gone is stale and taken over, with the
- * previous holder recorded.
+ * Machine-level coordination directory, strictly separated from `QEI_STORE` and
+ * git worktrees so independently isolated evidence stores on the same machine
+ * always respect each other's hardware reservations.
+ *
+ * Set `BISKIQ_COORD_DIR` only for isolated unit/subprocess tests.
  */
-export function acquireHostLock(root, holder) {
-	const dir = join(root, '..', 'locks');
+export function machineCoordDir() {
+	const override = process.env.BISKIQ_COORD_DIR?.trim();
+	const dir = override
+		? resolve(override)
+		: join(
+				tmpdir(),
+				`biskiq-coord-${typeof process.getuid === 'function' ? process.getuid() : 'host'}`,
+			);
 	mkdirSync(dir, { recursive: true });
+	return dir;
+}
+
+/**
+ * Exclusive lock for heavy qualification on this host (the physical M2).
+ * Uses machine-level reservation identity (`machineCoordDir()`), independent of
+ * `QEI_STORE`. Returns a release function, or throws with the holder when held
+ * by a live process or unreadable lock file (fail-closed).
+ */
+export function acquireHostLock(_root, holder) {
+	const dir = machineCoordDir();
 	const path = join(dir, 'heavy-qualification.lock');
 	const body = { ...holder, pid: process.pid, host: hostname(), at: new Date().toISOString() };
 	for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -740,11 +758,22 @@ export function acquireHostLock(root, holder) {
 			try {
 				current = JSON.parse(readFileSync(path, 'utf8'));
 			} catch {
-				current = null;
-			}
-			if (current && current.host === hostname() && isAlive(current.pid)) {
 				const err = new Error(
-					`heavy-qualification lock held by pid ${current.pid} (${current.owner ?? 'unknown'}: ${current.label ?? ''}) since ${current.at}`,
+					`heavy-qualification lock at ${path} is unreadable; refusing fail-closed`,
+				);
+				err.code = 'QEI_LOCKED';
+				err.holder = null;
+				err.unreadable = true;
+				throw err;
+			}
+			if (
+				!current ||
+				typeof current !== 'object' ||
+				current.host !== hostname() ||
+				isAlive(current.pid)
+			) {
+				const err = new Error(
+					`heavy-qualification lock held by pid ${current?.pid ?? 'unknown'} (${current?.owner ?? 'unknown'}: ${current?.label ?? ''}) since ${current?.at ?? 'unknown'}`,
 				);
 				err.code = 'QEI_LOCKED';
 				err.holder = current;
@@ -757,11 +786,14 @@ export function acquireHostLock(root, holder) {
 	throw new Error('could not acquire the heavy-qualification lock');
 }
 
-export function lockStatus(root) {
-	const path = join(root, '..', 'locks', 'heavy-qualification.lock');
+export function lockStatus(_root) {
+	const path = join(machineCoordDir(), 'heavy-qualification.lock');
 	if (!existsSync(path)) return { held: false };
 	try {
 		const holder = JSON.parse(readFileSync(path, 'utf8'));
+		if (!holder || typeof holder !== 'object') {
+			return { held: true, holder: null, reason: 'malformed lock' };
+		}
 		return { held: holder.host !== hostname() || isAlive(holder.pid), holder };
 	} catch {
 		return { held: true, holder: null, reason: 'unreadable lock' };
