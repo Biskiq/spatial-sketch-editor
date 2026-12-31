@@ -31,10 +31,11 @@ or lifecycle mechanism (`dielectric`, `spectral`, `explicit-u`, `relight`, `epoc
 `--list` prints the phase plan and runs nothing; `--plan` prints a full dry-run with historical
 phase cost projections, exact changed files since the latest run, preserved failures and preflight
 blockers without launching Chromium; `--preflight` validates readiness and exits non-zero if blocked;
-`--missing` skips witnesses with compatible **passing** acceptance evidence (and exits non-zero if
-any selected witness has a preserved compatible failure — a failed gate never silently resumes past
-a recorded failure). The runner refuses a busy host and a second concurrent qualification.
-`--allow-contended` runs anyway and records diagnostic evidence.
+`--missing` skips witnesses with compatible, stable, healthy **passing** acceptance evidence (and
+exits non-zero if any selected witness has a preserved compatible failure, unhealthy `run.health`, or
+unstable outcome — even in mixed selections where newly run witnesses pass, a failed gate never
+silently resumes past a recorded failure). The runner refuses a busy host and a second concurrent
+qualification. `--allow-contended` runs anyway and records diagnostic evidence.
 
 For the full G4 experimental cost audit, 8-class numerical reuse policy, reusable FP64 witnesses,
 statistical experimentation study, concurrent-agent hardware protocol (`coord.mjs`), and CP05–17

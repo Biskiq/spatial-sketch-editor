@@ -17,31 +17,23 @@
  * Programme acceptance additionally needs every declared external obligation
  * satisfied. `--check` exits 1 unless the requested acceptance holds.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { evaluateWitnessRetention, formatPlanReport, planExperiment } from './preflight.mjs';
 import {
-	attemptsFor,
 	changedFiles,
 	computeBase,
-	evaluateWitness,
-	expectedContext,
-	gunzipJson,
 	hostIdentity,
 	hostReadiness,
 	lockStatus,
-	pendingOf,
 	readRunFiles,
 	readRuns,
-	retentionFor,
-	stableJson,
 	storeRoot,
 	unrunRecord,
 	voidRun,
-	witnessClosure,
 	witnessFingerprint,
 } from './qei.mjs';
-import { formatPlanReport, planExperiment } from './preflight.mjs';
 
 const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const flags = Object.fromEntries(
@@ -61,8 +53,7 @@ if (!positional[0]) {
 }
 const repo = process.cwd();
 const programme = await import(pathToFileURL(resolve(positional[0])).href);
-const { PROGRAMME, PHASES, WITNESSES, CAPABILITIES, LANES, FINGERPRINT_GROUPS, runConfig } =
-	programme;
+const { PROGRAMME, WITNESSES, LANES, FINGERPRINT_GROUPS, runConfig } = programme;
 const OBLIGATIONS = programme.OBLIGATIONS ?? [];
 const root = storeRoot(repo, PROGRAMME);
 
@@ -107,61 +98,19 @@ const base = computeBase(repo, {
 });
 const current = witnessFingerprint(base);
 const { runs, unreadable } = readRuns(root);
-const runById = new Map(runs.map((run) => [run.runId, run]));
-
-const checkpointCache = new Map();
-const loadCheckpoint = (runId, checkpoint) => {
-	const key = `${runId}/${checkpoint}`;
-	if (!checkpointCache.has(key)) {
-		const path = join(root, 'runs', runId, checkpoint);
-		checkpointCache.set(key, existsSync(path) ? gunzipJson(readFileSync(path)) : null);
-	}
-	return checkpointCache.get(key);
-};
-
-/** Re-evaluate a stored record with the current gate code and capability state. */
-const replay = (witness, runId, record) => {
-	const obs = loadCheckpoint(runId, record.checkpoint);
-	if (!obs)
-		return {
-			verdict: 'not-observed',
-			gates: [],
-			counts: {},
-			error: `checkpoint ${record.checkpoint} missing`,
-		};
-	const run = runById.get(runId);
-	const blocked = witnessClosure(PHASES, witness).find(
-		(id) => run.phases.find((phase) => phase.id === id)?.status !== 'completed',
-	);
-	const blockedStatus = blocked
-		? (run.phases.find((phase) => phase.id === blocked)?.status ?? 'not run')
-		: null;
-	return evaluateWitness(witness, obs, {
-		blockedBy: blocked ? `${blocked} (${blockedStatus})` : null,
-		pendingCapabilities: pendingOf(witness, CAPABILITIES),
-	});
-};
-
-const healthWitnesses = WITNESSES.filter((w) => w.lane === 'always');
-const runHealth = (runId) => {
-	const run = runById.get(runId);
-	return healthWitnesses.map((w) => {
-		const record = run.witnesses.find((item) => item.id === w.id);
-		return { id: w.id, verdict: record ? replay(w, runId, record).verdict : 'not-observed' };
-	});
-};
-
 const rows = [];
 for (const id of LANES[laneName]) {
 	const witness = WITNESSES.find((w) => w.id === id);
-	const context = expectedContext(PHASES, witness);
-	const pending = pendingOf(witness, CAPABILITIES);
-	// Acceptance evidence first: a later diagnostic run neither replaces nor hides it.
-	const acceptance = retentionFor(runs, witness, current, { minTier: 'acceptance', context });
-	const { retained, explain } = acceptance.retained
-		? acceptance
-		: retentionFor(runs, witness, current, { minTier: 'diagnostic', context });
-	if (!retained) {
+	const evalRes = evaluateWitnessRetention({
+		runs,
+		root,
+		programme,
+		witness,
+		current,
+		minTier: 'diagnostic',
+	});
+	if (!evalRes.retained) {
+		const pending = evalRes.pendingCapabilities;
 		const reason =
 			pending.length > 0
 				? `outstanding on ${pending.join(', ')}; no compatible evidence`
@@ -177,41 +126,25 @@ for (const id of LANES[laneName]) {
 			status: record.verdict,
 			accepted: false,
 			replay: record,
-			explain,
+			explain: evalRes.explain,
 			attempts: [],
 		});
 		continue;
 	}
-	const result = replay(witness, retained.runId, retained.record);
-	const attempts = attemptsFor(runs, id, current)
-		.filter(({ runId }) => {
-			const record = runById.get(runId).witnesses.find((item) => item.id === id);
-			return stableJson(record.context) === stableJson(context);
-		})
-		.map(({ runId }) => {
-			const record = runById.get(runId).witnesses.find((item) => item.id === id);
-			return { runId, tier: record.evidenceTier, verdict: replay(witness, runId, record).verdict };
-		});
-	const acceptanceAttempts = attempts.filter((attempt) => attempt.tier === 'acceptance');
-	const unstable = new Set(acceptanceAttempts.map((attempt) => attempt.verdict)).size > 1;
-	const health = runHealth(retained.runId);
-	const healthy = health.every((item) => item.verdict === 'pass');
-	const tier = retained.record.evidenceTier;
-	let status = result.verdict;
-	if (unstable) status = 'unstable';
-	const accepted = !unstable && result.verdict === 'pass' && tier === 'acceptance' && healthy;
+	const accepted =
+		evalRes.state === 'retained-pass' && evalRes.tier === 'acceptance' && evalRes.healthy;
 	rows.push({
 		id,
 		owner: witness.owner,
-		status,
+		status: evalRes.verdict,
 		accepted,
-		tier,
-		runId: retained.runId,
-		health,
-		replay: result,
-		storedVerdict: retained.record.verdict,
-		attempts,
-		explain,
+		tier: evalRes.tier,
+		runId: evalRes.retained.runId,
+		health: evalRes.health,
+		replay: evalRes.replay,
+		storedVerdict: evalRes.storedVerdict,
+		attempts: evalRes.attempts,
+		explain: evalRes.explain,
 	});
 }
 

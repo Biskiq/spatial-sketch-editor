@@ -2,21 +2,34 @@
  * Pure analytical statistical utilities for experimental preflight, power analysis,
  * bounded-score uncertainty, and optimal allocation (zero external dependencies).
  *
- * Used by `preflight.mjs` and numerical qualification tools to:
- * - compute exact Student-t, normal, chi-square quantiles and Holm-Bonferroni adjustments;
- * - calculate analytical minimum sample budgets for target precision (H95 < tol/3);
- * - verify positive and negative control discriminability before expensive runs;
- * - detect mathematically infeasible precision targets (e.g. systematic floor >= tolerance);
- * - compute floor-protected Neyman allocations across strata.
+ * Safeguards:
+ * - Strict schema and domain validation on all inputs (rejects NaN, Infinity,
+ *   out-of-range probabilities, negative floors, and invalid replicate counts).
+ * - Distinguishes observed zero variance (unresolved collapse) from explicitly
+ *   proven deterministic outcomes (`provenDeterministic: true` + `deterministicProof`).
+ * - Treats missing or failed rare-event support information (`pilotPositiveRoots < 32`,
+ *   `pilotMaxRootShare > 0.01`, or `rareEventStatus === 'missing'`) as unresolved.
+ * - Explicitly tags `evidenceBasis` so caller-supplied assumptions are never
+ *   confused with independently verified control sensitivity.
  *
  * These utilities inform preflight design and planning; they never weaken or
  * alter any existing WS6 or CP05 statistical acceptance gate.
  */
 
+const VALID_EVIDENCE_BASES = new Set([
+	'caller-supplied-assumption',
+	'disjoint-pilot-observation',
+	'independent-verified-control',
+	'proven-deterministic',
+]);
+
+const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
 // ---------------------------------------------------------------- special functions
 
 /** Lanczos approximation to ln(Gamma(z)) for z > 0 (relative accuracy < 1e-13). */
 export function logGamma(z) {
+	if (!isFiniteNum(z) || z <= 0) throw new RangeError(`logGamma requires finite z > 0, got ${z}`);
 	const g = 7;
 	const p = [
 		0.9999999999998099, 676.5203681218851, -1259.1392167224028, 771.3234287776531,
@@ -76,7 +89,7 @@ function betacf(a, b, x) {
 	return h;
 }
 
-/** Error function erf(x) (Abramowitz & Stegun 7.1.26, max error < 1.5e-7; refined for tail accuracy). */
+/** Error function erf(x) (Abramowitz & Stegun 7.1.26, max error < 1.5e-7). */
 export function erf(x) {
 	const sign = x < 0 ? -1 : 1;
 	const a = Math.abs(x);
@@ -92,7 +105,8 @@ export const normalCdf = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
 
 /** Inverse standard normal CDF (Acklam's rational approximation, error < 1.15e-9). */
 export function normalQuantile(p) {
-	if (!(p > 0 && p < 1)) throw new RangeError(`normalQuantile requires p in (0, 1), got ${p}`);
+	if (!isFiniteNum(p) || !(p > 0 && p < 1))
+		throw new RangeError(`normalQuantile requires p in (0, 1), got ${p}`);
 	const a = [
 		-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.38357751867269e2,
 		-3.066479806614716e1, 2.506628277459239,
@@ -132,7 +146,7 @@ export function normalQuantile(p) {
 
 /** Exact Student-t CDF for df > 0. */
 export function studentTCdf(t, df) {
-	if (!(df > 0)) throw new RangeError(`studentTCdf requires df > 0, got ${df}`);
+	if (!isFiniteNum(df) || !(df > 0)) throw new RangeError(`studentTCdf requires df > 0, got ${df}`);
 	if (t === 0) return 0.5;
 	const x = df / (df + t * t);
 	const ib = regularizedBeta(x, 0.5 * df, 0.5);
@@ -141,15 +155,18 @@ export function studentTCdf(t, df) {
 
 /** Exact two-sided Student-t p-value for statistic t and degrees of freedom df. */
 export function studentTTwoSidedP(t, df) {
-	if (!(df > 0)) throw new RangeError(`studentTTwoSidedP requires df > 0, got ${df}`);
+	if (!isFiniteNum(df) || !(df > 0))
+		throw new RangeError(`studentTTwoSidedP requires df > 0, got ${df}`);
 	const x = df / (df + t * t);
 	return regularizedBeta(x, 0.5 * df, 0.5);
 }
 
-/** Exact Student-t quantile for df > 0 and p in (0, 1) via bracketed Newton/bisection. */
+/** Exact Student-t quantile for df > 0 and p in (0, 1) via bracketed bisection. */
 export function studentTQuantile(df, p) {
-	if (!(df > 0)) throw new RangeError(`studentTQuantile requires df > 0, got ${df}`);
-	if (!(p > 0 && p < 1)) throw new RangeError(`studentTQuantile requires p in (0, 1), got ${p}`);
+	if (!isFiniteNum(df) || !(df > 0))
+		throw new RangeError(`studentTQuantile requires df > 0, got ${df}`);
+	if (!isFiniteNum(p) || !(p > 0 && p < 1))
+		throw new RangeError(`studentTQuantile requires p in (0, 1), got ${p}`);
 	if (p === 0.5) return 0;
 	if (p < 0.5) return -studentTQuantile(df, 1 - p);
 	if (df === 1) return Math.tan(Math.PI * (p - 0.5));
@@ -206,8 +223,10 @@ export const chi2Cdf = (x, df) => regularizedGammaP(0.5 * df, 0.5 * x);
 
 /** Chi-square quantile for df > 0 and p in (0, 1). */
 export function chi2Quantile(df, p) {
-	if (!(df > 0)) throw new RangeError(`chi2Quantile requires df > 0, got ${df}`);
-	if (!(p > 0 && p < 1)) throw new RangeError(`chi2Quantile requires p in (0, 1), got ${p}`);
+	if (!isFiniteNum(df) || !(df > 0))
+		throw new RangeError(`chi2Quantile requires df > 0, got ${df}`);
+	if (!isFiniteNum(p) || !(p > 0 && p < 1))
+		throw new RangeError(`chi2Quantile requires p in (0, 1), got ${p}`);
 	let lo = 0;
 	let hi = Math.max(df + 10 * Math.sqrt(2 * df), 16);
 	while (chi2Cdf(hi, df) < p) hi *= 2;
@@ -249,6 +268,7 @@ export function welchTest(meanA, varA, nA, meanB, varB, nB, alpha = 0.05) {
 			t: diff === 0 ? 0 : Math.sign(diff) * Number.POSITIVE_INFINITY,
 			p: diff === 0 ? 1 : 0,
 			halfWidth: 0,
+			zeroVariance: true,
 		};
 	}
 	const se = Math.sqrt(varDiff);
@@ -258,7 +278,7 @@ export function welchTest(meanA, varA, nA, meanB, varB, nB, alpha = 0.05) {
 	const t = diff / se;
 	const p = studentTTwoSidedP(t, df);
 	const halfWidth = studentTQuantile(df, 1 - alpha / 2) * se;
-	return { diff, se, df, t, p, halfWidth };
+	return { diff, se, df, t, p, halfWidth, zeroVariance: false };
 }
 
 /**
@@ -266,25 +286,36 @@ export function welchTest(meanA, varA, nA, meanB, varB, nB, alpha = 0.05) {
  *   sqrt(2 * s^2 * ln(4/alpha) / N) + 7 * B * ln(4/alpha) / (3 * (N - 1))
  */
 export function empiricalBernsteinRadius(sampleVar, maxBound, n, alpha = 0.01) {
-	if (!(n >= 2)) throw new RangeError(`empiricalBernsteinRadius requires n >= 2, got ${n}`);
-	if (!(sampleVar >= 0 && maxBound >= 0))
-		throw new RangeError('sampleVar and maxBound must be non-negative');
+	if (!Number.isInteger(n) || n < 2)
+		throw new RangeError(`empiricalBernsteinRadius requires integer n >= 2, got ${n}`);
+	if (!isFiniteNum(sampleVar) || sampleVar < 0 || !isFiniteNum(maxBound) || maxBound < 0)
+		throw new RangeError('sampleVar and maxBound must be finite and non-negative');
+	if (!isFiniteNum(alpha) || !(alpha > 0 && alpha < 1))
+		throw new RangeError(`alpha must be in (0, 1), got ${alpha}`);
 	const logTerm = Math.log(4 / alpha);
 	return Math.sqrt((2 * sampleVar * logTerm) / n) + (7 * maxBound * logTerm) / (3 * (n - 1));
 }
 
 // ---------------------------------------------------------------- preflight design checks
 
+const hasDeterministicProof = (provenDeterministic, deterministicProof) =>
+	provenDeterministic === true &&
+	typeof deterministicProof === 'string' &&
+	deterministicProof.trim().length >= 8;
+
 /**
  * Analytical minimum sample budget to meet a precision requirement:
  *   H_{1-alpha} <= targetHalfWidth  and  systematicFloor < tolerance.
  *
- * Clearly distinguishes mathematically impossible designs (`infeasible`, where
- * systematicFloor >= tolerance so no sample count can ever pass) from
- * pilot-derived underpowered advisories (`advisory-underpowered`).
- *
- * Never rejects solely on noisy pilot predictions without naming the pilot
- * uncertainty factor.
+ * Safeguards:
+ * - Rejects invalid/non-finite parameters (`infeasible`).
+ * - Flags `systematicFloor >= tolerance` as mathematically impossible (`infeasible`).
+ * - Distinguishes observed `pilotSe === 0` (`unresolved-zero-variance`) from an
+ *   explicitly certified deterministic outcome (`provenDeterministic: true` + proof).
+ * - Flags missing or failing rare-event support (`pilotPositiveRoots < 32`,
+ *   `pilotMaxRootShare > 0.01`, or `rareEventStatus === 'missing'`) as `unresolved-rare-event`.
+ * - Records `evidenceBasis` explicitly so caller-supplied assumptions are never
+ *   confused with pilot-measured or independently verified bounds.
  */
 export function assessSampleBudget({
 	tolerance,
@@ -297,16 +328,73 @@ export function assessSampleBudget({
 	alpha = 0.05,
 	familySize = 1,
 	pilotConfidence = 0.9,
-}) {
-	if (!(tolerance > 0)) {
+	provenDeterministic = false,
+	deterministicProof = null,
+	pilotPositiveRoots = undefined,
+	pilotMaxRootShare = undefined,
+	rareEventStatus = undefined,
+	evidenceBasis = 'caller-supplied-assumption',
+} = {}) {
+	if (!VALID_EVIDENCE_BASES.has(evidenceBasis)) {
 		return {
 			status: 'infeasible',
-			reason: `tolerance must be positive (got ${tolerance})`,
+			evidenceBasis,
+			reason: `invalid evidenceBasis "${evidenceBasis}"`,
+		};
+	}
+	if (!isFiniteNum(tolerance) || !(tolerance > 0)) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `tolerance must be finite and positive (got ${tolerance})`,
+		};
+	}
+	if (!isFiniteNum(systematicFloor) || systematicFloor < 0) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `systematicFloor must be finite and >= 0 (got ${systematicFloor})`,
+		};
+	}
+	if (!isFiniteNum(precisionFraction) || !(precisionFraction > 0 && precisionFraction <= 1)) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `precisionFraction must be in (0, 1] (got ${precisionFraction})`,
+		};
+	}
+	if (!isFiniteNum(alpha) || !(alpha > 0 && alpha < 1)) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `alpha must be in (0, 1) (got ${alpha})`,
+		};
+	}
+	if (!Number.isInteger(replicates) || replicates < 2) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `replicates must be an integer >= 2 (got ${replicates})`,
+		};
+	}
+	if (!Number.isInteger(familySize) || familySize < 1) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `familySize must be an integer >= 1 (got ${familySize})`,
+		};
+	}
+	if (!isFiniteNum(pilotConfidence) || !(pilotConfidence > 0.5 && pilotConfidence < 1)) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `pilotConfidence must be in (0.5, 1) (got ${pilotConfidence})`,
 		};
 	}
 	if (systematicFloor >= tolerance) {
 		return {
 			status: 'infeasible',
+			evidenceBasis,
 			reason: `systematic floor (${systematicFloor}) >= tolerance (${tolerance}): no Monte Carlo sample count can clear |d| + H + delta_sys <= tolerance`,
 			headroom: tolerance - systematicFloor,
 		};
@@ -315,30 +403,104 @@ export function assessSampleBudget({
 	if (targetHalfWidth <= 0) {
 		return {
 			status: 'infeasible',
+			evidenceBasis,
 			reason: `remaining stochastic headroom (${targetHalfWidth}) <= 0`,
 		};
 	}
+
+	// Proven deterministic endpoint needs no stochastic pilot
+	if (hasDeterministicProof(provenDeterministic, deterministicProof)) {
+		return {
+			status: 'deterministic',
+			evidenceBasis: 'proven-deterministic',
+			targetHalfWidth,
+			deterministicProof,
+			reason: `proven deterministic endpoint (${deterministicProof}) clears systematic floor ${systematicFloor} < ${tolerance}`,
+		};
+	}
+
+	// Missing or failing rare-event support makes Gaussian/t sizing unresolved
+	if (rareEventStatus === 'missing' || rareEventStatus === 'unbounded') {
+		return {
+			status: 'unresolved-rare-event',
+			evidenceBasis,
+			targetHalfWidth,
+			reason: `rare-event support status is "${rareEventStatus}": Gaussian/t sample sizing cannot certify missing or unbounded tails`,
+		};
+	}
+	if (pilotPositiveRoots !== undefined) {
+		if (!Number.isInteger(pilotPositiveRoots) || pilotPositiveRoots < 0) {
+			return {
+				status: 'infeasible',
+				evidenceBasis,
+				reason: `pilotPositiveRoots must be a non-negative integer (got ${pilotPositiveRoots})`,
+			};
+		}
+		if (pilotPositiveRoots < 32) {
+			return {
+				status: 'unresolved-rare-event',
+				evidenceBasis,
+				targetHalfWidth,
+				reason: `pilot observed only ${pilotPositiveRoots} positive roots (< 32 WS6 sparse floor): variance estimate is unresolved`,
+			};
+		}
+	}
+	if (pilotMaxRootShare !== undefined) {
+		if (!isFiniteNum(pilotMaxRootShare) || pilotMaxRootShare < 0 || pilotMaxRootShare > 1) {
+			return {
+				status: 'infeasible',
+				evidenceBasis,
+				reason: `pilotMaxRootShare must be in [0, 1] (got ${pilotMaxRootShare})`,
+			};
+		}
+		if (pilotMaxRootShare > 0.01) {
+			return {
+				status: 'unresolved-rare-event',
+				evidenceBasis,
+				targetHalfWidth,
+				reason: `single pilot root carries ${(pilotMaxRootShare * 100).toFixed(2)}% of mass (> 1% WS6 heavy-tail screen): variance sizing is unresolved`,
+			};
+		}
+	}
+
 	if (pilotSe === null || pilotBudget === null) {
 		return {
 			status: 'unchecked',
+			evidenceBasis,
 			reason: 'no pilot variance supplied; only systematic-floor feasibility verified',
 			targetHalfWidth,
 		};
 	}
-	if (!(pilotSe >= 0 && pilotBudget > 0 && replicates >= 2)) {
+	if (!isFiniteNum(pilotSe) || pilotSe < 0 || !isFiniteNum(pilotBudget) || !(pilotBudget > 0)) {
 		return {
 			status: 'infeasible',
-			reason: 'invalid pilot parameters (require pilotSe >= 0, pilotBudget > 0, replicates >= 2)',
+			evidenceBasis,
+			reason: 'invalid pilot parameters (require finite pilotSe >= 0, pilotBudget > 0)',
 		};
 	}
+	if (pilotSe === 0) {
+		return {
+			status: 'unresolved-zero-variance',
+			evidenceBasis,
+			targetHalfWidth,
+			reason:
+				'observed pilotSe === 0 without provenDeterministic proof: collapsed/unhit variance cannot justify zero stochastic budget',
+		};
+	}
+	if (proposedBudget !== null && (!isFiniteNum(proposedBudget) || !(proposedBudget > 0))) {
+		return {
+			status: 'infeasible',
+			evidenceBasis,
+			reason: `proposedBudget must be finite and positive (got ${proposedBudget})`,
+		};
+	}
+
 	const df = replicates - 1;
 	const perComparisonAlpha = alpha / Math.max(1, familySize);
 	const tCrit = studentTQuantile(df, 1 - perComparisonAlpha / 2);
 	const currentHalfWidth = tCrit * pilotSe;
-	// Point estimate of required budget scaling (SE scales as 1/sqrt(N))
-	const pointScale = currentHalfWidth > 0 ? (currentHalfWidth / targetHalfWidth) ** 2 : 0;
+	const pointScale = (currentHalfWidth / targetHalfWidth) ** 2;
 	const pointRequiredBudget = Math.ceil(pilotBudget * pointScale);
-	// Conservative upper bound accounting for chi^2_{df} uncertainty in pilot variance
 	const chi2Low = chi2Quantile(df, 1 - pilotConfidence);
 	const varianceUpperFactor = df / chi2Low;
 	const conservativeRequiredBudget = Math.ceil(pointRequiredBudget * varianceUpperFactor);
@@ -346,6 +508,7 @@ export function assessSampleBudget({
 	if (proposedBudget === null) {
 		return {
 			status: 'sized',
+			evidenceBasis,
 			targetHalfWidth,
 			tCrit,
 			pointRequiredBudget,
@@ -362,19 +525,19 @@ export function assessSampleBudget({
 				? 'adequate'
 				: 'marginal'
 			: 'advisory-underpowered',
+		evidenceBasis,
 		targetHalfWidth,
 		tCrit,
 		projectedHalfWidth,
 		pointRequiredBudget,
 		conservativeRequiredBudget,
 		proposedBudget,
-		shortfallFactor:
-			proposedBudget > 0 ? pointRequiredBudget / proposedBudget : Number.POSITIVE_INFINITY,
+		shortfallFactor: pointRequiredBudget / proposedBudget,
 		reason: adequatePoint
 			? adequateConservative
-				? `proposed budget (${proposedBudget}) clears conservative requirement (${conservativeRequiredBudget})`
-				: `proposed budget (${proposedBudget}) meets point estimate (${pointRequiredBudget}) but is below ${Math.round(pilotConfidence * 100)}%-conservative sizing (${conservativeRequiredBudget})`
-			: `projected half-width (${projectedHalfWidth.toPrecision(4)}) exceeds target (${targetHalfWidth.toPrecision(4)}); point-estimate requirement is ${pointRequiredBudget} (${(pointRequiredBudget / proposedBudget).toFixed(2)}x proposed)`,
+				? `proposed budget (${proposedBudget}) clears conservative requirement (${conservativeRequiredBudget}) [${evidenceBasis}]`
+				: `proposed budget (${proposedBudget}) meets point estimate (${pointRequiredBudget}) but is below ${Math.round(pilotConfidence * 100)}%-conservative sizing (${conservativeRequiredBudget}) [${evidenceBasis}]`
+			: `projected half-width (${projectedHalfWidth.toPrecision(4)}) exceeds target (${targetHalfWidth.toPrecision(4)}); point-estimate requirement is ${pointRequiredBudget} (${(pointRequiredBudget / proposedBudget).toFixed(2)}x proposed) [${evidenceBasis}]`,
 	};
 }
 
@@ -383,10 +546,12 @@ export function assessSampleBudget({
  * discriminate the intended behavior under the declared multiplicity (e.g.
  * full-family Holm over all lit pairs, not a narrowed subset).
  *
- * Catches two real historical failure modes from CP05:
- * 1. Inert physical control (`effectSize === 0`, e.g. `no-next-side-exit` at IOR 1.5).
- * 2. Underpowered control under full-family Holm (e.g. `direct-twice` at `sill`:
- *    12% effect vs 4.17% SE under m=168 pairs).
+ * Safeguards:
+ * - Never treats observed `combinedSe === 0` as deterministic unless
+ *   `provenDeterministic: true` with an explicit `deterministicProof`.
+ * - Flags missing/failing rare-event support as `unresolved-rare-event`.
+ * - Explicitly tags `evidenceBasis` (`caller-supplied-assumption` by default)
+ *   to distinguish assumed effect/SE inputs from independently verified controls.
  */
 export function assessControlDiscriminability({
 	name,
@@ -397,13 +562,84 @@ export function assessControlDiscriminability({
 	familySize = 1,
 	minEffectFloor = 0,
 	targetPower = 0.9,
-}) {
+	provenDeterministic = false,
+	deterministicProof = null,
+	minPositiveRoots = undefined,
+	maxRootShare = undefined,
+	rareEventStatus = undefined,
+	evidenceBasis = 'caller-supplied-assumption',
+} = {}) {
+	if (typeof name !== 'string' || !name.trim()) {
+		return {
+			name: String(name ?? ''),
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: 'control requires a non-empty name',
+		};
+	}
+	if (!VALID_EVIDENCE_BASES.has(evidenceBasis)) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has invalid evidenceBasis "${evidenceBasis}"`,
+		};
+	}
+	if (!isFiniteNum(effectSize)) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has non-finite effectSize (${effectSize})`,
+		};
+	}
+	if (!isFiniteNum(minEffectFloor) || minEffectFloor < 0) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has invalid minEffectFloor (${minEffectFloor})`,
+		};
+	}
+	if (!isFiniteNum(df) || !(df >= 1) || !isFiniteNum(alpha) || !(alpha > 0 && alpha < 1)) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has invalid df (${df}) or alpha (${alpha})`,
+		};
+	}
+	if (!Number.isInteger(familySize) || familySize < 1) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has invalid familySize (${familySize})`,
+		};
+	}
+	if (!isFiniteNum(targetPower) || !(targetPower > 0.5 && targetPower < 1)) {
+		return {
+			name,
+			status: 'invalid',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has invalid targetPower (${targetPower})`,
+		};
+	}
+
 	const absEffect = Math.abs(effectSize);
 	if (!(absEffect > 0)) {
 		return {
 			name,
 			status: 'hard-inert-control',
 			detectable: false,
+			evidenceBasis,
 			reason: `control "${name}" produces zero physical effect (${effectSize}); it cannot falsify any implementation`,
 		};
 	}
@@ -412,33 +648,76 @@ export function assessControlDiscriminability({
 			name,
 			status: 'hard-below-floor',
 			detectable: false,
+			evidenceBasis,
 			reason: `control "${name}" effect (${absEffect}) does not exceed minimum detection floor (${minEffectFloor})`,
 		};
 	}
-	if (!(combinedSe >= 0)) {
+	if (!isFiniteNum(combinedSe) || combinedSe < 0) {
 		return {
 			name,
 			status: 'invalid',
 			detectable: false,
+			evidenceBasis,
 			reason: `control "${name}" has invalid SE (${combinedSe})`,
 		};
 	}
-	if (combinedSe === 0) {
+
+	if (rareEventStatus === 'missing' || rareEventStatus === 'unbounded') {
 		return {
 			name,
-			status: 'discriminating',
-			detectable: true,
-			snr: Number.POSITIVE_INFINITY,
-			tCrit: 0,
-			approxPower: 1,
-			reason: `deterministic separation (${absEffect} > 0 with zero noise)`,
+			status: 'unresolved-rare-event',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has unresolved rare-event status (${rareEventStatus})`,
 		};
 	}
-	// Worst-case Holm critical threshold (rank 1 of familySize)
+	if (
+		minPositiveRoots !== undefined &&
+		(!Number.isInteger(minPositiveRoots) || minPositiveRoots < 32)
+	) {
+		return {
+			name,
+			status: 'unresolved-rare-event',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has insufficient positive root support (${minPositiveRoots} < 32)`,
+		};
+	}
+	if (maxRootShare !== undefined && (!isFiniteNum(maxRootShare) || maxRootShare > 0.01)) {
+		return {
+			name,
+			status: 'unresolved-rare-event',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" has heavy-tail root concentration (${maxRootShare} > 0.01)`,
+		};
+	}
+
+	if (combinedSe === 0) {
+		if (hasDeterministicProof(provenDeterministic, deterministicProof)) {
+			return {
+				name,
+				status: 'discriminating',
+				detectable: true,
+				evidenceBasis: 'proven-deterministic',
+				snr: Number.POSITIVE_INFINITY,
+				tCrit: 0,
+				approxPower: 1,
+				reason: `proven deterministic separation (${absEffect} > 0; proof: ${deterministicProof})`,
+			};
+		}
+		return {
+			name,
+			status: 'unresolved-zero-variance',
+			detectable: false,
+			evidenceBasis,
+			reason: `control "${name}" reports combinedSe === 0 without provenDeterministic proof: observed zero variance is unresolved`,
+		};
+	}
+
 	const tCrit = studentTQuantile(df, 1 - alpha / (2 * Math.max(1, familySize)));
 	const zPower = normalQuantile(targetPower);
 	const snr = absEffect / combinedSe;
-	// Normal approximation to non-central t tail probability (accurate for power screening)
 	const approxPower = normalCdf(snr - tCrit);
 	const requiredSnr = tCrit + zPower;
 	const requiredSeReduction = requiredSnr / snr;
@@ -449,11 +728,12 @@ export function assessControlDiscriminability({
 			name,
 			status: 'underpowered-control',
 			detectable: false,
+			evidenceBasis,
 			snr,
 			tCrit,
 			approxPower,
 			requiredBudgetFactor,
-			reason: `control "${name}" expected |t|=${snr.toFixed(2)} < Holm critical t=${tCrit.toFixed(2)} (m=${familySize}, df=${df}); approx power=${(approxPower * 100).toFixed(1)}%, needs ~${requiredBudgetFactor.toFixed(1)}x samples`,
+			reason: `control "${name}" expected |t|=${snr.toFixed(2)} < Holm critical t=${tCrit.toFixed(2)} (m=${familySize}, df=${df}); approx power=${(approxPower * 100).toFixed(1)}%, needs ~${requiredBudgetFactor.toFixed(1)}x samples [${evidenceBasis}]`,
 		};
 	}
 	if (approxPower < targetPower) {
@@ -461,27 +741,31 @@ export function assessControlDiscriminability({
 			name,
 			status: 'marginal-control',
 			detectable: true,
+			evidenceBasis,
 			snr,
 			tCrit,
 			approxPower,
 			requiredBudgetFactor,
-			reason: `control "${name}" expected |t|=${snr.toFixed(2)} > t_crit=${tCrit.toFixed(2)}, but approx power ${(approxPower * 100).toFixed(1)}% < ${(targetPower * 100).toFixed(0)}% (needs ~${requiredBudgetFactor.toFixed(1)}x samples for full power)`,
+			reason: `control "${name}" expected |t|=${snr.toFixed(2)} > t_crit=${tCrit.toFixed(2)}, but approx power ${(approxPower * 100).toFixed(1)}% < ${(targetPower * 100).toFixed(0)}% (needs ~${requiredBudgetFactor.toFixed(1)}x samples for full power) [${evidenceBasis}]`,
 		};
 	}
 	return {
 		name,
 		status: 'discriminating',
 		detectable: true,
+		evidenceBasis,
 		snr,
 		tCrit,
 		approxPower,
 		requiredBudgetFactor: 1,
-		reason: `control "${name}" clears Holm critical t=${tCrit.toFixed(2)} with |t|=${snr.toFixed(2)} (approx power ${(approxPower * 100).toFixed(1)}%)`,
+		reason: `control "${name}" clears Holm critical t=${tCrit.toFixed(2)} with |t|=${snr.toFixed(2)} (approx power ${(approxPower * 100).toFixed(1)}%) [${evidenceBasis}]`,
 	};
 }
 
 /**
- * Floor-protected Neyman allocation across strata:
+ * Floor-protected Neyman allocation across independent per-stratum samplers
+ * (e.g. per-sensor reverse path tracing or receiver-driven gather — NOT
+ * room-wide shared forward photon launches):
  *   n_i = floor_i + remaining * (w_i / sum(w_j)),  w_i = weight_i * sd_i / sqrt(cost_i)
  *
  * Guarantees every stratum receives at least `minFloor` (protecting dark/rare
@@ -490,16 +774,36 @@ export function assessControlDiscriminability({
  */
 export function neymanAllocation(strata, totalBudget, minFloor = 1) {
 	if (!Array.isArray(strata) || strata.length === 0) throw new Error('strata must be non-empty');
-	const floors = strata.map((s) => Math.max(minFloor, Math.floor(s.minBudget ?? minFloor)));
+	if (!Number.isInteger(totalBudget) || totalBudget <= 0) {
+		throw new Error(`totalBudget must be a positive integer (got ${totalBudget})`);
+	}
+	if (!Number.isInteger(minFloor) || minFloor < 0) {
+		throw new Error(`minFloor must be a non-negative integer (got ${minFloor})`);
+	}
+	const floors = strata.map((s) => {
+		const f = Math.max(minFloor, Math.floor(s.minBudget ?? minFloor));
+		if (!Number.isFinite(f) || f < 0) throw new Error(`invalid minBudget on stratum ${s.id}`);
+		return f;
+	});
 	const floorSum = floors.reduce((a, b) => a + b, 0);
 	if (floorSum > totalBudget) {
 		throw new Error(`totalBudget (${totalBudget}) is below sum of stratum floors (${floorSum})`);
 	}
 	const remaining = totalBudget - floorSum;
 	const scores = strata.map((s) => {
-		const sd = Math.max(0, Number(s.sd ?? 0));
-		const cost = Math.max(1e-12, Number(s.cost ?? 1));
-		const weight = Math.max(0, Number(s.weight ?? 1));
+		const sd = Number(s.sd ?? 0);
+		const cost = Number(s.cost ?? 1);
+		const weight = Number(s.weight ?? 1);
+		if (
+			!isFiniteNum(sd) ||
+			sd < 0 ||
+			!isFiniteNum(cost) ||
+			!(cost > 0) ||
+			!isFiniteNum(weight) ||
+			weight < 0
+		) {
+			throw new Error(`invalid stratum parameters on ${s.id}`);
+		}
 		return (weight * sd) / Math.sqrt(cost);
 	});
 	const totalScore = scores.reduce((a, b) => a + b, 0);
@@ -508,7 +812,7 @@ export function neymanAllocation(strata, totalBudget, minFloor = 1) {
 			? Math.floor((remaining * scores[i]) / totalScore)
 			: Math.floor(remaining / strata.length),
 	);
-	let leftover = remaining - extra.reduce((a, b) => a + b, 0);
+	const leftover = remaining - extra.reduce((a, b) => a + b, 0);
 	const byRemainder = strata
 		.map((_, i) => ({
 			i,

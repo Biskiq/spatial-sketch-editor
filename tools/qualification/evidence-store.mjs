@@ -1,41 +1,44 @@
 /**
- * Fine-grained numerical evidence store with explicit compatibility boundaries
- * and sufficient-statistic replay (Workstream 4).
+ * Fine-grained numerical evidence store with immutable write-once storage,
+ * complete provenance identity (including RNG algorithm, seeds, and expected
+ * stratum completeness), strict statistical consistency checks, and explicit
+ * reader sufficient-statistic contracts (Workstream 4).
  *
- * Extends QEI's fail-closed provenance model to numerical campaigns (CP05-17):
- * - Preserves raw per-replicate sufficient statistics (sums, positive roots,
- *   largest absolute root, absolute mass, squared sums, optional covariance)
- *   under content-addressed immutable records.
- * - Allows reader and statistical-analysis changes to replay in milliseconds
- *   without repeating simulation.
- * - Supports component-level invalidation for isolated physical operators and
- *   fixtures when strata explicitly declare their component dependencies.
- * - Fails closed (refuses reuse) on ANY subtle change to sampling support,
- *   normalization, path ownership, random addresses/namespaces, proposal
- *   versions, measurement definitions, simulator core, or unverified platform
- *   changes.
+ * Guarantees:
+ * - Write-once immutability: conflicting writes under an existing provenance key
+ *   are rejected with `EVIDENCE_CONFLICT` and never overwrite stored evidence.
+ * - Full manifest & payload integrity: verifies manifest self-digest, provenance
+ *   key binding, stats SHA-256, expected stratum completeness, and dependency parity.
+ * - Complete provenance: requires RNG algorithm, unique replicate seeds, support,
+ *   normalization, ownership, RNG namespace, proposal version, budget, replicates,
+ *   expected strata, fixture, simulator, measurement definition, and platform.
+ * - Reader sufficient-statistic contract: `replayNumericalEvidence` explicitly
+ *   checks `requiredStats` and refuses replay if stored strata do not provide
+ *   every sufficient statistic the reader requires.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { sha256, stableJson, writeJsonAtomic } from './qei.mjs';
 
-export const EVIDENCE_FORMAT = 'biskiq-numerical-evidence/1';
+export const EVIDENCE_FORMAT = 'biskiq-numerical-evidence/2';
+
+export const CORE_SUFFICIENT_STATS = ['sum', 'positiveRoots', 'maxAbsRoot', 'absMass'];
 
 /**
  * Explicit compatibility boundary table across the eight experimental change classes.
- * Used both as machine-readable policy and as documentation/audit authority.
  */
 export const CHANGE_CLASS_POLICY = {
 	'reader-reporting': {
 		reuseSimulation: true,
-		scope: 'all',
-		note: 'Reader/formatting changes replay stored sufficient statistics without rerunning simulation.',
+		scope: 'all-when-stats-sufficient',
+		note: 'Reader/formatting changes replay stored sufficient statistics only when every required statistic is present.',
 	},
 	'statistical-analysis': {
 		reuseSimulation: true,
-		scope: 'all',
-		note: 'Judge/statistic updates replay verified sufficient statistics; records reader version separately.',
+		scope: 'all-when-stats-sufficient',
+		note: 'Judge/statistic updates replay verified sufficient statistics only when the new analysis needs no missing higher moments or raw paths.',
 	},
 	'simulator-core': {
 		reuseSimulation: false,
@@ -45,7 +48,7 @@ export const CHANGE_CLASS_POLICY = {
 	'physical-operator': {
 		reuseSimulation: false,
 		scope: 'dependent-strata',
-		note: 'Invalidates only strata/witnesses whose declared component dependencies include the changed operator; disjoint strata remain reusable.',
+		note: 'Invalidates only strata/witnesses whose declared component dependencies include the changed operator; undeclared dependencies fail closed.',
 	},
 	'fixture-material': {
 		reuseSimulation: false,
@@ -55,7 +58,7 @@ export const CHANGE_CLASS_POLICY = {
 	'sampling-allocation': {
 		reuseSimulation: false,
 		scope: 'all-affected',
-		note: 'Fail-closed invalidation: changes to support, normalization, ownership, RNG address, proposal, or allocation never silently reuse prior draws.',
+		note: 'Fail-closed invalidation: changes to support, normalization, ownership, RNG algorithm/namespace/seeds, proposal, or allocation never reuse prior draws.',
 	},
 	'production-impl': {
 		reuseSimulation: false,
@@ -71,11 +74,12 @@ export const CHANGE_CLASS_POLICY = {
 
 const REQUIRED_PROVENANCE_KEYS = [
 	'problem',
-	'role', // 'candidate' | 'independent-reference'
+	'role',
 	'simulatorDigest',
 	'fixtureDigest',
 	'measurementDef',
 	'platform',
+	'expectedStrata',
 	'sampling',
 ];
 
@@ -83,16 +87,20 @@ const REQUIRED_SAMPLING_KEYS = [
 	'support',
 	'normalization',
 	'ownership',
+	'rngAlgorithm',
 	'rngNamespace',
+	'seeds',
 	'proposalVersion',
 	'budget',
 	'replicates',
 ];
 
-/** Validate provenance completeness; throws fail-closed on any missing boundary field. */
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** Validate provenance completeness including RNG algorithm, unique seeds, and expected strata. */
 export function assertValidProvenance(provenance) {
-	if (!provenance || typeof provenance !== 'object') {
-		throw new Error('provenance must be an object');
+	if (!isPlainObject(provenance)) {
+		throw new Error('provenance must be a plain object');
 	}
 	for (const key of REQUIRED_PROVENANCE_KEYS) {
 		if (provenance[key] === undefined || provenance[key] === null || provenance[key] === '') {
@@ -102,9 +110,20 @@ export function assertValidProvenance(provenance) {
 	if (!['candidate', 'independent-reference'].includes(provenance.role)) {
 		throw new Error(`invalid provenance.role "${provenance.role}"`);
 	}
+	if (
+		!Array.isArray(provenance.expectedStrata) ||
+		provenance.expectedStrata.length === 0 ||
+		!provenance.expectedStrata.every((id) => typeof id === 'string' && id.trim().length > 0)
+	) {
+		throw new Error('provenance.expectedStrata must be a non-empty array of stratum ids');
+	}
+	if (new Set(provenance.expectedStrata).size !== provenance.expectedStrata.length) {
+		throw new Error('provenance.expectedStrata contains duplicate stratum ids');
+	}
+
 	const s = provenance.sampling;
-	if (!s || typeof s !== 'object') {
-		throw new Error('provenance.sampling must be an object');
+	if (!isPlainObject(s)) {
+		throw new Error('provenance.sampling must be a plain object');
 	}
 	for (const key of REQUIRED_SAMPLING_KEYS) {
 		if (s[key] === undefined || s[key] === null || s[key] === '') {
@@ -114,43 +133,99 @@ export function assertValidProvenance(provenance) {
 	if (!Number.isInteger(s.replicates) || s.replicates < 2) {
 		throw new Error(`provenance.sampling.replicates must be an integer >= 2 (got ${s.replicates})`);
 	}
-	if (!(Number(s.budget) > 0)) {
-		throw new Error(`provenance.sampling.budget must be positive (got ${s.budget})`);
+	if (typeof s.budget !== 'number' || !Number.isFinite(s.budget) || !(s.budget > 0)) {
+		throw new Error(`provenance.sampling.budget must be finite and positive (got ${s.budget})`);
 	}
-	if (
-		provenance.components !== undefined &&
-		(typeof provenance.components !== 'object' || Array.isArray(provenance.components))
-	) {
-		throw new Error('provenance.components must be a plain object mapping componentId -> digest');
+	if (!Array.isArray(s.seeds) || s.seeds.length !== s.replicates) {
+		throw new Error(
+			`provenance.sampling.seeds must be an array of length ${s.replicates} (one distinct seed per replicate)`,
+		);
+	}
+	const seedKeys = new Set();
+	for (const seed of s.seeds) {
+		const ok =
+			(typeof seed === 'number' && Number.isSafeInteger(seed)) ||
+			(typeof seed === 'string' && seed.trim().length > 0);
+		if (!ok) throw new Error(`invalid replicate seed ${JSON.stringify(seed)}`);
+		const k = stableJson(seed);
+		if (seedKeys.has(k))
+			throw new Error(`duplicate replicate seed ${k} in provenance.sampling.seeds`);
+		seedKeys.add(k);
+	}
+
+	if (provenance.components !== undefined) {
+		if (!isPlainObject(provenance.components)) {
+			throw new Error('provenance.components must be a plain object mapping componentId -> digest');
+		}
+		for (const [comp, digest] of Object.entries(provenance.components)) {
+			if (typeof digest !== 'string' || !digest.trim()) {
+				throw new Error(`provenance.components.${comp} must be a non-empty digest string`);
+			}
+		}
 	}
 }
 
 /**
- * Validate sufficient statistics for every stratum and replicate.
- * Enforces the CP05/WS6 invariants:
- * - exact replicate count, finite values, non-negative positiveRoots / maxAbsRoot / absMass;
- * - max(maxAbsRoot, |sum|) <= absMass * (1 + 1e-9);
- * - positive part <= positiveRoots * maxAbsRoot + 1e-9 * absMass.
+ * Validate sufficient statistics and completeness for every expected stratum and replicate.
  */
-export function assertValidSufficientStats(strata, expectedReplicates) {
-	if (!strata || typeof strata !== 'object' || Object.keys(strata).length === 0) {
-		throw new Error('strata must be a non-empty object');
+export function assertValidSufficientStats(strata, provenance) {
+	if (!isPlainObject(strata) || Object.keys(strata).length === 0) {
+		throw new Error('strata must be a non-empty plain object');
 	}
+	const expectedSet = new Set(provenance.expectedStrata);
+	const actualSet = new Set(Object.keys(strata));
+	const missing = provenance.expectedStrata.filter((id) => !actualSet.has(id));
+	if (missing.length > 0) {
+		throw new Error(
+			`missing expected strata (${missing.length}): ${missing.slice(0, 6).join(', ')}`,
+		);
+	}
+	const extra = Object.keys(strata).filter((id) => !expectedSet.has(id));
+	if (extra.length > 0) {
+		throw new Error(`undeclared extra strata (${extra.length}): ${extra.slice(0, 6).join(', ')}`);
+	}
+
+	const expectedReplicates = provenance.sampling.replicates;
+	const knownComponents = provenance.components ?? {};
+
 	for (const [stratumId, entry] of Object.entries(strata)) {
+		if (!isPlainObject(entry)) throw new Error(`stratum "${stratumId}" must be a plain object`);
+		if (entry.dependencies !== undefined) {
+			if (
+				!Array.isArray(entry.dependencies) ||
+				!entry.dependencies.every((d) => typeof d === 'string' && d.trim().length > 0)
+			) {
+				throw new Error(`stratum "${stratumId}".dependencies must be an array of component ids`);
+			}
+			for (const dep of entry.dependencies) {
+				if (!(dep in knownComponents)) {
+					throw new Error(
+						`stratum "${stratumId}" declares dependency "${dep}" absent from provenance.components`,
+					);
+				}
+			}
+		}
 		if (!Array.isArray(entry.replicates) || entry.replicates.length !== expectedReplicates) {
 			throw new Error(
 				`stratum "${stratumId}" expected ${expectedReplicates} replicates, got ${entry?.replicates?.length}`,
 			);
 		}
+		const nonZeroSignatures = [];
 		for (let r = 0; r < entry.replicates.length; r += 1) {
 			const rep = entry.replicates[r];
-			const { sum, positiveRoots, maxAbsRoot, absMass } = rep ?? {};
+			if (!isPlainObject(rep)) {
+				throw new Error(`stratum "${stratumId}" replicate ${r} must be an object`);
+			}
+			const { sum, positiveRoots, maxAbsRoot, absMass, negativeRoots, launchedRoots, sumSq } = rep;
 			if (
+				typeof sum !== 'number' ||
 				!Number.isFinite(sum) ||
 				!Number.isInteger(positiveRoots) ||
 				positiveRoots < 0 ||
+				typeof maxAbsRoot !== 'number' ||
 				!Number.isFinite(maxAbsRoot) ||
 				maxAbsRoot < 0 ||
+				typeof absMass !== 'number' ||
 				!Number.isFinite(absMass) ||
 				absMass < 0
 			) {
@@ -158,20 +233,39 @@ export function assertValidSufficientStats(strata, expectedReplicates) {
 					`stratum "${stratumId}" replicate ${r} has malformed or non-finite statistics`,
 				);
 			}
+			if (negativeRoots !== undefined && (!Number.isInteger(negativeRoots) || negativeRoots < 0)) {
+				throw new Error(`stratum "${stratumId}" replicate ${r} has invalid negativeRoots`);
+			}
+			if (launchedRoots !== undefined) {
+				if (!Number.isInteger(launchedRoots) || launchedRoots <= 0) {
+					throw new Error(`stratum "${stratumId}" replicate ${r} has invalid launchedRoots`);
+				}
+				if (positiveRoots + (negativeRoots ?? 0) > launchedRoots) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} scored roots exceed launchedRoots`,
+					);
+				}
+			}
 			if (absMass === 0) {
-				if (sum !== 0 || maxAbsRoot !== 0 || positiveRoots !== 0) {
+				if (sum !== 0 || maxAbsRoot !== 0 || positiveRoots !== 0 || (negativeRoots ?? 0) !== 0) {
 					throw new Error(
 						`stratum "${stratumId}" replicate ${r} has zero absMass with non-zero fields`,
+					);
+				}
+				if (sumSq !== undefined && sumSq !== 0) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} has zero absMass with non-zero sumSq`,
 					);
 				}
 				continue;
 			}
 			if (Math.max(maxAbsRoot, Math.abs(sum)) > absMass * (1 + 1e-9)) {
 				throw new Error(
-					`stratum "${stratumId}" replicate ${r} violates |sum|,maxAbsRoot <= absMass`,
+					`stratum "${stratumId}" replicate ${r} violates max(maxAbsRoot, |sum|) <= absMass`,
 				);
 			}
 			const positivePart = 0.5 * (absMass + sum);
+			const negativePart = 0.5 * (absMass - sum);
 			if (positivePart > positiveRoots * maxAbsRoot + 1e-9 * absMass) {
 				throw new Error(
 					`stratum "${stratumId}" replicate ${r} violates positive mass <= positiveRoots * maxAbsRoot`,
@@ -182,17 +276,55 @@ export function assertValidSufficientStats(strata, expectedReplicates) {
 					`stratum "${stratumId}" replicate ${r} reports positiveRoots=${positiveRoots} with non-positive mass`,
 				);
 			}
+			if (negativeRoots !== undefined) {
+				if (negativePart > negativeRoots * maxAbsRoot + 1e-9 * absMass) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} violates negative mass <= negativeRoots * maxAbsRoot`,
+					);
+				}
+				if (negativeRoots > 0 && negativePart <= 0) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} reports negativeRoots=${negativeRoots} with zero negative mass`,
+					);
+				}
+			}
+			if (sumSq !== undefined) {
+				if (typeof sumSq !== 'number' || !Number.isFinite(sumSq) || sumSq < 0) {
+					throw new Error(`stratum "${stratumId}" replicate ${r} has invalid sumSq`);
+				}
+				if (sumSq > absMass * maxAbsRoot * (1 + 1e-9)) {
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} violates sumSq <= absMass * maxAbsRoot`,
+					);
+				}
+				// Cauchy-Schwarz lower bound for non-negative contributions: sumSq >= sum^2 / positiveRoots
+				if (Math.abs(absMass - sum) <= 1e-9 * absMass && positiveRoots > 0) {
+					if (sumSq * positiveRoots < sum * sum * (1 - 1e-9)) {
+						throw new Error(
+							`stratum "${stratumId}" replicate ${r} violates Cauchy-Schwarz sumSq * positiveRoots >= sum^2`,
+						);
+					}
+				}
+			}
+			nonZeroSignatures.push(`${sum}|${absMass}|${positiveRoots}|${maxAbsRoot}`);
+		}
+		// Reject duplicate non-zero stochastic replicate payloads (e.g. accidental duplicate batch ids)
+		if (
+			entry.deterministic !== true &&
+			nonZeroSignatures.length === expectedReplicates &&
+			new Set(nonZeroSignatures).size < expectedReplicates &&
+			new Set(nonZeroSignatures).size > 1
+		) {
+			throw new Error(
+				`stratum "${stratumId}" contains duplicate non-zero stochastic replicate statistics (possible duplicated batch)`,
+			);
 		}
 	}
 }
 
 /**
  * Determine whether stored numerical evidence can safely be reused under
- * `currentProvenance` for a target `stratumId` (or whole campaign if null).
- *
- * Fails closed on any unknown or mismatched field. Reader/statistical version
- * is deliberately excluded from the simulation provenance so updated readers
- * can replay verified sufficient statistics safely.
+ * `currentProvenance` for a target set of required components.
  */
 export function checkReuseCompatibility(
 	storedProvenance,
@@ -212,7 +344,6 @@ export function checkReuseCompatibility(
 		};
 	}
 
-	// Core non-negotiable simulation boundary checks
 	for (const key of [
 		'problem',
 		'role',
@@ -220,26 +351,17 @@ export function checkReuseCompatibility(
 		'fixtureDigest',
 		'measurementDef',
 		'platform',
+		'expectedStrata',
 	]) {
 		if (stableJson(storedProvenance[key]) !== stableJson(currentProvenance[key])) {
 			reasons.push(`changed: ${key}`);
 		}
 	}
 
-	// Subtle sampling/measure/ownership/RNG boundary checks — NEVER allow silent reuse
-	for (const key of REQUIRED_SAMPLING_KEYS) {
-		if (
-			stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])
-		) {
-			reasons.push(`changed: sampling.${key}`);
-		}
-	}
-	// Fail closed on any extra keys added or removed in sampling
 	for (const key of new Set([
 		...Object.keys(storedProvenance.sampling),
 		...Object.keys(currentProvenance.sampling),
 	])) {
-		if (REQUIRED_SAMPLING_KEYS.includes(key)) continue;
 		if (
 			stableJson(storedProvenance.sampling[key]) !== stableJson(currentProvenance.sampling[key])
 		) {
@@ -247,7 +369,6 @@ export function checkReuseCompatibility(
 		}
 	}
 
-	// Component-level operator/material dependency checks
 	const storedComp = storedProvenance.components ?? {};
 	const currentComp = currentProvenance.components ?? {};
 	const checked =
@@ -280,43 +401,102 @@ export function evidenceKey(provenance) {
 	return sha256(stableJson({ format: EVIDENCE_FORMAT, provenance }));
 }
 
-/**
- * Save an immutable content-addressed numerical evidence bundle containing
- * verified sufficient statistics per stratum.
- */
-export function saveNumericalEvidence(root, { provenance, strata, metadata = {} }) {
-	assertValidProvenance(provenance);
-	assertValidSufficientStats(strata, provenance.sampling.replicates);
-	const key = evidenceKey(provenance);
-	const dir = join(root, 'numerical', key);
-	const statsPath = join(dir, 'stats.json');
-	const manifestPath = join(dir, 'manifest.json');
-	const payload = stableJson({ format: EVIDENCE_FORMAT, strata });
-	const digest = sha256(payload);
-	const manifest = {
+function buildCoreManifest(key, digest, provenance, strata, metadata) {
+	return {
 		format: EVIDENCE_FORMAT,
 		key,
 		digest,
 		provenance,
 		strataIds: Object.keys(strata).sort(),
 		strataDependencies: Object.fromEntries(
-			Object.entries(strata).map(([id, entry]) => [id, [...(entry.dependencies ?? [])].sort()]),
+			Object.keys(strata)
+				.sort()
+				.map((id) => [id, [...(strata[id].dependencies ?? [])].sort()]),
 		),
 		metadata,
-		savedAt: new Date().toISOString(),
-		host: hostname(),
 	};
-	mkdirSync(dir, { recursive: true });
-	const tmp = `${statsPath}.${process.pid}.tmp`;
-	writeFileSync(tmp, payload);
-	renameSync(tmp, statsPath);
-	writeJsonAtomic(manifestPath, manifest);
-	return { key, dir, manifest };
 }
 
 /**
- * Load a numerical evidence bundle by key, verifying content SHA-256 and
- * sufficient-statistic invariants before returning. Throws on corruption.
+ * Save an immutable, write-once content-addressed numerical evidence bundle.
+ *
+ * If the key already exists:
+ * - Returns `{ key, dir, manifest, alreadyExists: true }` ONLY if existing
+ *   stored files pass integrity checks AND match the exact payload digest.
+ * - Throws `err.code = 'EVIDENCE_CONFLICT'` if existing stored data differs
+ *   or is corrupted — immutable evidence is NEVER silently overwritten.
+ */
+export function saveNumericalEvidence(root, { provenance, strata, metadata = {} }) {
+	assertValidProvenance(provenance);
+	assertValidSufficientStats(strata, provenance);
+	const key = evidenceKey(provenance);
+	const baseDir = join(root, 'numerical');
+	const dir = join(baseDir, key);
+	const payload = stableJson({ format: EVIDENCE_FORMAT, strata });
+	const digest = sha256(payload);
+	const core = buildCoreManifest(key, digest, provenance, strata, metadata);
+	const manifestDigest = sha256(stableJson(core));
+	const manifest = {
+		...core,
+		manifestDigest,
+		savedAt: new Date().toISOString(),
+		host: hostname(),
+	};
+
+	const checkExisting = () => {
+		let existing;
+		try {
+			existing = loadNumericalEvidence(root, key);
+		} catch (error) {
+			const err = new Error(
+				`immutable numerical evidence ${key} already exists and failed integrity verification: ${error.message}`,
+			);
+			err.code = 'EVIDENCE_CONFLICT';
+			throw err;
+		}
+		if (
+			existing.manifest.digest !== digest ||
+			existing.manifest.manifestDigest !== manifestDigest
+		) {
+			const err = new Error(
+				`conflicting write refused for immutable numerical evidence ${key} (existing digest ${existing.manifest.digest.slice(0, 12)} != new ${digest.slice(0, 12)})`,
+			);
+			err.code = 'EVIDENCE_CONFLICT';
+			throw err;
+		}
+		return { key, dir, manifest: existing.manifest, alreadyExists: true };
+	};
+
+	if (existsSync(dir)) return checkExisting();
+
+	mkdirSync(baseDir, { recursive: true });
+	const stage = join(baseDir, `.stage-${key}-${process.pid}-${randomBytes(4).toString('hex')}`);
+	mkdirSync(stage, { recursive: true });
+	try {
+		writeFileSync(join(stage, 'stats.json'), payload);
+		writeJsonAtomic(join(stage, 'manifest.json'), manifest);
+		try {
+			renameSync(stage, dir);
+		} catch (error) {
+			rmSync(stage, { recursive: true, force: true });
+			if (existsSync(dir)) return checkExisting();
+			throw error;
+		}
+		return { key, dir, manifest, alreadyExists: false };
+	} catch (error) {
+		rmSync(stage, { recursive: true, force: true });
+		throw error;
+	}
+}
+
+/**
+ * Load a numerical evidence bundle by key, verifying:
+ * - format version
+ * - manifest self-digest (`manifestDigest`)
+ * - key binding (`manifest.key === key === evidenceKey(manifest.provenance)`)
+ * - payload SHA-256 (`sha256(stats.json) === manifest.digest`)
+ * - expected-stratum completeness and dependency parity
+ * - full statistical consistency invariants
  */
 export function loadNumericalEvidence(root, key) {
 	const dir = join(root, 'numerical', key);
@@ -325,35 +505,91 @@ export function loadNumericalEvidence(root, key) {
 	if (!existsSync(statsPath) || !existsSync(manifestPath)) {
 		throw new Error(`numerical evidence ${key} not found`);
 	}
-	const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-	if (manifest.format !== EVIDENCE_FORMAT) {
-		throw new Error(`unsupported numerical evidence format: ${manifest.format}`);
+	let manifest;
+	try {
+		manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+	} catch (error) {
+		throw new Error(`corrupted manifest JSON for ${key}: ${error.message}`);
 	}
+	if (!isPlainObject(manifest) || manifest.format !== EVIDENCE_FORMAT) {
+		throw new Error(`unsupported numerical evidence format: ${manifest?.format}`);
+	}
+	if (manifest.key !== key) {
+		throw new Error(`manifest key mismatch: expected ${key}, got ${manifest.key}`);
+	}
+	const core = {
+		format: manifest.format,
+		key: manifest.key,
+		digest: manifest.digest,
+		provenance: manifest.provenance,
+		strataIds: manifest.strataIds,
+		strataDependencies: manifest.strataDependencies,
+		metadata: manifest.metadata,
+	};
+	if (manifest.manifestDigest !== sha256(stableJson(core))) {
+		throw new Error(`numerical evidence ${key} failed manifest integrity check`);
+	}
+	assertValidProvenance(manifest.provenance);
+	if (evidenceKey(manifest.provenance) !== key) {
+		throw new Error(`manifest provenance does not hash to key ${key}`);
+	}
+
 	const raw = readFileSync(statsPath, 'utf8');
 	if (sha256(raw) !== manifest.digest) {
 		throw new Error(`numerical evidence ${key} failed SHA-256 integrity check`);
 	}
 	const parsed = JSON.parse(raw);
-	assertValidProvenance(manifest.provenance);
-	assertValidSufficientStats(parsed.strata, manifest.provenance.sampling.replicates);
+	if (!isPlainObject(parsed) || parsed.format !== EVIDENCE_FORMAT) {
+		throw new Error(`stats payload format mismatch for ${key}`);
+	}
+	assertValidSufficientStats(parsed.strata, manifest.provenance);
+
+	const actualIds = Object.keys(parsed.strata).sort();
+	if (stableJson(manifest.strataIds) !== stableJson(actualIds)) {
+		throw new Error(`manifest strataIds do not match stored strata for ${key}`);
+	}
+	const actualDeps = Object.fromEntries(
+		actualIds.map((id) => [id, [...(parsed.strata[id].dependencies ?? [])].sort()]),
+	);
+	if (stableJson(manifest.strataDependencies) !== stableJson(actualDeps)) {
+		throw new Error(`manifest strataDependencies do not match stored strata for ${key}`);
+	}
 	return { manifest, strata: parsed.strata };
+}
+
+/** Check whether a stratum record satisfies every sufficient statistic a reader requires. */
+function missingRequiredStats(entry, requiredStats) {
+	const missing = [];
+	for (const stat of requiredStats) {
+		if (stat === 'covariance') {
+			if (entry.covariance === undefined || entry.covariance === null) missing.push('covariance');
+			continue;
+		}
+		if (!entry.replicates.every((rep) => rep[stat] !== undefined && rep[stat] !== null)) {
+			missing.push(stat);
+		}
+	}
+	return missing;
 }
 
 /**
  * Replay a statistical reader/judge over stored sufficient statistics without
- * re-running simulation, verifying provenance compatibility first.
- *
- * Supports partial component-level reuse: each stratum is checked against its
- * declared `dependencies` so unrelated operator edits do not force reruns of
- * unaffected strata while affected strata are strictly refused.
+ * re-running simulation, verifying:
+ * 1. Full manifest + payload SHA-256 + completeness integrity (`loadNumericalEvidence`).
+ * 2. Provenance & component dependency compatibility (`checkReuseCompatibility`).
+ * 3. Reader sufficient-statistic requirements (`requiredStats` — fails closed if
+ *    the reader requires higher moments, covariance, or fields not stored!).
  */
 export function replayNumericalEvidence(
 	root,
 	key,
 	currentProvenance,
 	readerFn,
-	{ readerVersion = 'unspecified' } = {},
+	{ readerVersion = 'unspecified', requiredStats = CORE_SUFFICIENT_STATS } = {},
 ) {
+	if (!Array.isArray(requiredStats) || requiredStats.length === 0) {
+		throw new Error('replayNumericalEvidence requires a non-empty requiredStats declaration');
+	}
 	const { manifest, strata } = loadNumericalEvidence(root, key);
 	const reusedStrata = {};
 	const rejectedStrata = {};
@@ -363,10 +599,14 @@ export function replayNumericalEvidence(
 				? entry.dependencies
 				: null;
 		const compat = checkReuseCompatibility(manifest.provenance, currentProvenance, deps);
-		if (compat.reusable) {
+		const missingStats = missingRequiredStats(entry, requiredStats);
+		if (compat.reusable && missingStats.length === 0) {
 			reusedStrata[stratumId] = entry;
 		} else {
-			rejectedStrata[stratumId] = compat.reasons;
+			rejectedStrata[stratumId] = [
+				...compat.reasons,
+				...missingStats.map((s) => `insufficient-statistics: missing ${s}`),
+			];
 		}
 	}
 	const allReusable = Object.keys(rejectedStrata).length === 0;
@@ -375,6 +615,7 @@ export function replayNumericalEvidence(
 			? readerFn(reusedStrata, {
 					provenance: manifest.provenance,
 					readerVersion,
+					requiredStats,
 					partial: !allReusable,
 				})
 			: null;
@@ -385,6 +626,7 @@ export function replayNumericalEvidence(
 		rejectedCount: Object.keys(rejectedStrata).length,
 		rejectedStrata,
 		readerVersion,
+		requiredStats,
 		judgement,
 	};
 }

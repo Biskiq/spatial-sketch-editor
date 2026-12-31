@@ -1,40 +1,53 @@
+#!/usr/bin/env node
 /**
- * Concurrent-agent hardware coordination for G4 experimentation and qualification.
+ * Atomic concurrent-agent hardware coordination for G4 experimentation and
+ * qualification (Workstream 7).
  *
- * Separates two mutually exclusive hardware workload classes on a shared workstation
- * (such as the 16 GB Apple M2 floor tier):
- *   - `gpu-timing`: exclusive WebGPU timing / mounted Stage & Preview / live-timeline.
- *     Refuses acquisition if another `gpu-timing` lease OR any `cpu-heavy` lease is active.
- *     Interoperates with QEI's `heavy-qualification.lock` so `mounted.mjs` and newer
- *     tools see each other automatically.
- *   - `cpu-heavy`: core-budgeted numerical compute (e.g., CP05 C++ references, Vitest
- *     heavy, CPU parity reference generation). Multiple `cpu-heavy` jobs may share the
- *     machine up to `maxCores` (default `max(1, os.cpus().length - 1)`), but refuse to
- *     start while an exclusive `gpu-timing` lease is active.
+ * Uses a POSIX-atomic directory mutex (`mkdirSync`) around a single atomically
+ * renamed state file (`locks/coord-state.json`) and synchronized
+ * `heavy-qualification.lock` so concurrent processes NEVER experience:
+ *   - partial lease file reads;
+ *   - CPU core-budget oversubscription;
+ *   - GPU/CPU cross-class acquisition races;
+ *   - premature release by non-owning processes or while a wrapped child runs;
+ *   - unsafe stale reclamation of live processes or recycled PIDs (`pidStartTime`).
  *
- * Dead-PID leases are detected and reaped safely with audit metadata preserved.
+ * Workload classes:
+ *   - `gpu-timing`: exclusive WebGPU timing / mounted Stage & Preview / parity.
+ *     Mutually exclusive with other `gpu-timing` and ALL `cpu-heavy` leases.
+ *   - `cpu-heavy`: core-budgeted numerical compute up to `max(1, totalCores - 1)`.
+ *     Mutually exclusive with `gpu-timing`.
  *
  * CLI:
  *   node tools/qualification/coord.mjs status
  *   node tools/qualification/coord.mjs preflight [--class=gpu-timing|cpu-heavy] [--cores=N]
  *   node tools/qualification/coord.mjs run --class=cpu-heavy --cores=4 --owner=cp05 --label="job" -- <cmd...>
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
-	closeSync,
+	existsSync,
 	mkdirSync,
-	openSync,
-	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
-	writeSync,
+	statSync,
+	writeFileSync,
 } from 'node:fs';
 import { cpus, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireHostLock, hostReadiness, lockStatus, storeRoot } from './qei.mjs';
+import { hostReadiness, storeRoot } from './qei.mjs';
 
 export const WORKLOAD_CLASSES = ['gpu-timing', 'cpu-heavy'];
+
+const MUTEX_TIMEOUT_MS = 10_000;
+const MUTEX_STALE_MS = 30_000;
+
+function sleepSync(ms) {
+	const buf = new SharedArrayBuffer(4);
+	Atomics.wait(new Int32Array(buf), 0, 0, Math.max(1, ms));
+}
 
 function isAlive(pid) {
 	if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -44,6 +57,33 @@ function isAlive(pid) {
 	} catch (error) {
 		return error.code === 'EPERM';
 	}
+}
+
+/** Process start timestamp string for PID-reuse detection on macOS/Linux. */
+function pidStartTime(pid) {
+	if (!Number.isInteger(pid) || pid <= 0) return null;
+	try {
+		const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+			encoding: 'utf8',
+			timeout: 2000,
+			stdio: ['ignore', 'pipe', 'ignore'],
+		}).trim();
+		return out || null;
+	} catch {
+		return null;
+	}
+}
+
+/** Safe liveness check: foreign hosts are assumed alive; local host checks PID + start time. */
+function isLeaseAlive(lease) {
+	if (!lease || typeof lease !== 'object') return false;
+	if (lease.host !== hostname()) return true;
+	if (!isAlive(lease.pid)) return false;
+	if (lease.pidStartTime) {
+		const currentStart = pidStartTime(lease.pid);
+		if (currentStart && currentStart !== lease.pidStartTime) return false;
+	}
+	return true;
 }
 
 function defaultRoot(repo = process.cwd()) {
@@ -56,62 +96,200 @@ function locksDir(root) {
 	return dir;
 }
 
-function cpuSlotsDir(root) {
-	const dir = join(locksDir(root), 'cpu-slots');
-	mkdirSync(dir, { recursive: true });
-	return dir;
-}
-
-/** Read all live CPU-heavy leases, reaping dead-PID lease files on this host. */
-export function readCpuLeases(root) {
-	const dir = cpuSlotsDir(root);
-	const active = [];
-	const reaped = [];
-	for (const file of readdirSync(dir).sort()) {
-		if (!file.endsWith('.json')) continue;
-		const full = join(dir, file);
-		let body = null;
-		try {
-			body = JSON.parse(readFileSync(full, 'utf8'));
-		} catch {
-			rmSync(full, { force: true });
-			reaped.push({ file, reason: 'unreadable' });
-			continue;
-		}
-		if (body.host === hostname() && !isAlive(body.pid)) {
-			rmSync(full, { force: true });
-			reaped.push({ file, pid: body.pid, owner: body.owner, label: body.label });
-			continue;
-		}
-		active.push({ file, path: full, ...body });
+function resolvedTotalCores(override) {
+	if (override !== undefined) return Math.max(1, Math.floor(Number(override)));
+	if (process.env.COORD_TOTAL_CORES) {
+		const envVal = Math.floor(Number(process.env.COORD_TOTAL_CORES));
+		if (Number.isFinite(envVal) && envVal >= 1) return envVal;
 	}
-	return { active, reaped };
+	return cpus().length;
 }
 
-/** Combined cluster/workstation resource status across GPU-timing and CPU-heavy leases. */
-export function coordStatus(root, { totalCores = cpus().length } = {}) {
-	const gpu = lockStatus(root);
-	const { active: cpuLeases, reaped } = readCpuLeases(root);
-	const reservedCores = cpuLeases.reduce((sum, lease) => sum + (Number(lease.cores) || 1), 0);
-	const maxCpuCores = Math.max(1, totalCores - 1);
-	const availableCores = gpu.held ? 0 : Math.max(0, maxCpuCores - reservedCores);
+/** Execute `fn` inside a POSIX-atomic cross-process directory mutex. */
+function withCoordMutex(root, fn) {
+	const dir = locksDir(root);
+	const mutexDir = join(dir, '.coord.mutex');
+	const ownerFile = join(mutexDir, 'owner.json');
+	const token = `${process.pid}-${randomBytes(6).toString('hex')}`;
+	const deadline = Date.now() + MUTEX_TIMEOUT_MS;
+
+	let acquired = false;
+	while (!acquired) {
+		try {
+			mkdirSync(mutexDir);
+			writeFileSync(
+				ownerFile,
+				JSON.stringify({
+					token,
+					pid: process.pid,
+					host: hostname(),
+					pidStartTime: pidStartTime(process.pid),
+					at: Date.now(),
+				}),
+			);
+			acquired = true;
+		} catch (error) {
+			if (error.code !== 'EEXIST') throw error;
+			// Safe stale-mutex check: only reclaim if holder is confirmed dead OR mutex is older than MUTEX_STALE_MS
+			try {
+				const st = statSync(mutexDir);
+				let stale = false;
+				if (existsSync(ownerFile)) {
+					try {
+						const owner = JSON.parse(readFileSync(ownerFile, 'utf8'));
+						if (!isLeaseAlive(owner)) stale = true;
+					} catch {
+						if (Date.now() - st.mtimeMs > MUTEX_STALE_MS) stale = true;
+					}
+				} else if (Date.now() - st.mtimeMs > MUTEX_STALE_MS) {
+					stale = true;
+				}
+				if (stale) {
+					rmSync(mutexDir, { recursive: true, force: true });
+					continue;
+				}
+			} catch {
+				/* mutex disappeared concurrently — retry */
+				continue;
+			}
+			if (Date.now() > deadline) {
+				const err = new Error(`timed out acquiring coordinator mutex at ${mutexDir}`);
+				err.code = 'COORD_MUTEX_TIMEOUT';
+				throw err;
+			}
+			sleepSync(5 + Math.floor(Math.random() * 15));
+		}
+	}
+
+	try {
+		return fn(dir);
+	} finally {
+		try {
+			const owner = existsSync(ownerFile) ? JSON.parse(readFileSync(ownerFile, 'utf8')) : null;
+			if (!owner || owner.token === token) {
+				rmSync(mutexDir, { recursive: true, force: true });
+			}
+		} catch {
+			/* ignore */
+		}
+	}
+}
+
+function readStateLocked(dir) {
+	const statePath = join(dir, 'coord-state.json');
+	const heavyPath = join(dir, 'heavy-qualification.lock');
+	let state = { format: 'biskiq-coord/2', gpuTiming: null, cpuHeavy: [] };
+	if (existsSync(statePath)) {
+		try {
+			const parsed = JSON.parse(readFileSync(statePath, 'utf8'));
+			if (parsed && typeof parsed === 'object') {
+				state = {
+					format: 'biskiq-coord/2',
+					gpuTiming: parsed.gpuTiming ?? null,
+					cpuHeavy: Array.isArray(parsed.cpuHeavy) ? parsed.cpuHeavy : [],
+				};
+			}
+		} catch {
+			state = { format: 'biskiq-coord/2', gpuTiming: null, cpuHeavy: [] };
+		}
+	}
+
+	const reaped = [];
+	let dirty = false;
+
+	// Reap dead CPU leases safely
+	const liveCpu = [];
+	for (const lease of state.cpuHeavy) {
+		if (isLeaseAlive(lease)) {
+			liveCpu.push(lease);
+		} else {
+			reaped.push({
+				class: 'cpu-heavy',
+				pid: lease.pid,
+				owner: lease.owner,
+				leaseId: lease.leaseId,
+			});
+			dirty = true;
+		}
+	}
+	state.cpuHeavy = liveCpu;
+
+	// Reconcile state.gpuTiming with legacy heavy-qualification.lock
+	let heavyHolder = null;
+	if (existsSync(heavyPath)) {
+		try {
+			const parsed = JSON.parse(readFileSync(heavyPath, 'utf8'));
+			if (isLeaseAlive(parsed)) {
+				heavyHolder = parsed;
+			} else {
+				rmSync(heavyPath, { force: true });
+				reaped.push({
+					class: 'gpu-timing',
+					pid: parsed?.pid,
+					owner: parsed?.owner,
+					source: 'legacy-lock',
+				});
+				dirty = true;
+			}
+		} catch {
+			// Unreadable heavy lock: treat as held (fail-closed) unless empty/stale? Fail-closed!
+			heavyHolder = { pid: null, host: hostname(), owner: 'unreadable-lock', unreadable: true };
+		}
+	}
+
+	if (state.gpuTiming && !isLeaseAlive(state.gpuTiming)) {
+		reaped.push({
+			class: 'gpu-timing',
+			pid: state.gpuTiming.pid,
+			owner: state.gpuTiming.owner,
+			leaseId: state.gpuTiming.leaseId,
+		});
+		state.gpuTiming = null;
+		dirty = true;
+	}
+	if (!state.gpuTiming && heavyHolder) {
+		state.gpuTiming = heavyHolder;
+	}
+	if (state.gpuTiming && !heavyHolder && state.gpuTiming.leaseId) {
+		// External caller deleted heavy lock while state still had it -> keep state.gpuTiming authoritative
+	}
+
+	if (dirty) writeStateLocked(dir, state);
+	return { state, reaped, heavyHolder };
+}
+
+function writeStateLocked(dir, state) {
+	const statePath = join(dir, 'coord-state.json');
+	const tmp = `${statePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+	writeFileSync(tmp, `${JSON.stringify(state, null, 1)}\n`);
+	renameSync(tmp, statePath);
+}
+
+/** Combined workstation resource status across GPU-timing and CPU-heavy leases. */
+export function coordStatus(root, { totalCores } = {}) {
+	const cores = resolvedTotalCores(totalCores);
+	const { state, reaped } = withCoordMutex(root, (dir) => readStateLocked(dir));
+	const reservedCores = state.cpuHeavy.reduce((sum, lease) => sum + (Number(lease.cores) || 1), 0);
+	const maxCpuCores = Math.max(1, cores - 1);
+	const gpuHeld = Boolean(state.gpuTiming);
+	const availableCores = gpuHeld ? 0 : Math.max(0, maxCpuCores - reservedCores);
 	return {
 		host: hostname(),
-		totalCores,
+		totalCores: cores,
 		maxCpuCores,
 		reservedCores,
 		availableCores,
-		gpuTiming: gpu,
-		cpuHeavy: cpuLeases,
+		gpuTiming: gpuHeld ? { held: true, holder: state.gpuTiming } : { held: false },
+		cpuHeavy: state.cpuHeavy,
 		reapedStale: reaped,
 		readiness: hostReadiness(),
 	};
 }
 
 /**
- * Acquire a coordinated lease for `workloadClass` (`gpu-timing` or `cpu-heavy`).
- * Returns a release function. Throws with `err.code = 'COORD_CONFLICT'` if
- * incompatible work is active or insufficient CPU core budget remains.
+ * Atomically acquire a coordinated lease for `workloadClass` (`gpu-timing` or `cpu-heavy`).
+ * Returns an idempotent `release()` function that only releases this exact `leaseId`.
+ * Throws with `err.code = 'COORD_CONFLICT'` on any conflict or core oversubscription.
  */
 export function acquireLease(
 	root,
@@ -121,7 +299,7 @@ export function acquireLease(
 		owner = process.env.QEI_OWNER ?? 'unattributed',
 		label = '',
 		worktree = process.cwd(),
-		totalCores = cpus().length,
+		totalCores,
 	} = {},
 ) {
 	if (!WORKLOAD_CLASSES.includes(workloadClass)) {
@@ -129,89 +307,127 @@ export function acquireLease(
 			`unknown workloadClass ${workloadClass}; expected ${WORKLOAD_CLASSES.join(', ')}`,
 		);
 	}
-	if (workloadClass === 'gpu-timing') {
-		const { active } = readCpuLeases(root);
-		if (active.length > 0) {
-			const summary = active
-				.map((l) => `pid ${l.pid} (${l.owner}: ${l.cores} cores, ${l.label})`)
-				.join('; ');
-			const err = new Error(
-				`gpu-timing lease refused while cpu-heavy leases are active: ${summary}`,
-			);
-			err.code = 'COORD_CONFLICT';
-			err.blockers = active;
-			throw err;
-		}
-		// Reuse QEI's exclusive heavy-qualification.lock so mounted.mjs and coord interoperate.
-		const release = acquireHostLock(root, { owner, label, worktree, workloadClass: 'gpu-timing' });
-		// Re-check CPU leases after acquiring exclusive lock to close the race window.
-		const { active: after } = readCpuLeases(root);
-		if (after.length > 0) {
-			release();
-			const err = new Error(
-				`gpu-timing lease lost race against cpu-heavy lease pid ${after[0].pid}`,
-			);
-			err.code = 'COORD_CONFLICT';
-			err.blockers = after;
-			throw err;
-		}
-		return release;
-	}
+	const machineCores = resolvedTotalCores(totalCores);
+	const maxCpuCores = Math.max(1, machineCores - 1);
+	const leaseId = randomBytes(16).toString('hex');
+	const startStr = pidStartTime(process.pid);
 
-	// cpu-heavy: core-budgeted pool, mutually exclusive with gpu-timing
-	const requested = Math.max(1, Math.floor(Number(cores)));
-	const maxCpuCores = Math.max(1, totalCores - 1);
-	const gpu = lockStatus(root);
-	if (gpu.held) {
-		const err = new Error(
-			`cpu-heavy lease refused while exclusive gpu-timing lock is held by pid ${gpu.holder?.pid} (${gpu.holder?.owner ?? 'unknown'})`,
-		);
-		err.code = 'COORD_CONFLICT';
-		err.holder = gpu.holder;
-		throw err;
-	}
-	const { active } = readCpuLeases(root);
-	const used = active.reduce((sum, l) => sum + (Number(l.cores) || 1), 0);
-	if (used + requested > maxCpuCores) {
-		const err = new Error(
-			`cpu-heavy lease requests ${requested} cores, but ${used}/${maxCpuCores} cores are already reserved (${active.map((l) => `${l.owner}:${l.cores}`).join(', ')})`,
-		);
-		err.code = 'COORD_CONFLICT';
-		err.usedCores = used;
-		err.maxCpuCores = maxCpuCores;
-		throw err;
-	}
-	const dir = cpuSlotsDir(root);
-	const leaseFile = join(
-		dir,
-		`${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
-	);
-	const body = {
-		workloadClass: 'cpu-heavy',
-		cores: requested,
-		owner,
-		label,
-		worktree,
-		pid: process.pid,
-		host: hostname(),
-		at: new Date().toISOString(),
-	};
-	const fd = openSync(leaseFile, 'wx');
-	writeSync(fd, JSON.stringify(body));
-	closeSync(fd);
-	// Re-verify no gpu-timing lock raced in.
-	if (lockStatus(root).held) {
-		rmSync(leaseFile, { force: true });
-		const err = new Error('cpu-heavy lease lost race against gpu-timing lock');
-		err.code = 'COORD_CONFLICT';
-		throw err;
-	}
+	withCoordMutex(root, (dir) => {
+		const { state } = readStateLocked(dir);
+		const heavyPath = join(dir, 'heavy-qualification.lock');
+
+		if (workloadClass === 'gpu-timing') {
+			if (state.gpuTiming) {
+				const err = new Error(
+					`gpu-timing lease held by pid ${state.gpuTiming.pid} (${state.gpuTiming.owner ?? 'unknown'}: ${state.gpuTiming.label ?? ''})`,
+				);
+				err.code = 'COORD_CONFLICT';
+				err.holder = state.gpuTiming;
+				throw err;
+			}
+			if (state.cpuHeavy.length > 0) {
+				const summary = state.cpuHeavy
+					.map((l) => `pid ${l.pid} (${l.owner}: ${l.cores} cores, ${l.label})`)
+					.join('; ');
+				const err = new Error(
+					`gpu-timing lease refused while cpu-heavy leases are active: ${summary}`,
+				);
+				err.code = 'COORD_CONFLICT';
+				err.blockers = state.cpuHeavy;
+				throw err;
+			}
+			const lease = {
+				leaseId,
+				workloadClass: 'gpu-timing',
+				owner,
+				label,
+				worktree,
+				pid: process.pid,
+				pidStartTime: startStr,
+				host: hostname(),
+				at: new Date().toISOString(),
+			};
+			// Publish heavy-qualification.lock atomically via tmp + rename so QEI readers never see partial JSON
+			const tmpHeavy = `${heavyPath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+			writeFileSync(tmpHeavy, JSON.stringify(lease));
+			renameSync(tmpHeavy, heavyPath);
+			state.gpuTiming = lease;
+			writeStateLocked(dir, state);
+			return;
+		}
+
+		// cpu-heavy
+		const requested = Math.floor(Number(cores));
+		if (!Number.isInteger(requested) || requested < 1) {
+			throw new Error(`cpu-heavy requires positive integer cores, got ${cores}`);
+		}
+		if (state.gpuTiming) {
+			const err = new Error(
+				`cpu-heavy lease refused while exclusive gpu-timing lock is held by pid ${state.gpuTiming.pid} (${state.gpuTiming.owner ?? 'unknown'})`,
+			);
+			err.code = 'COORD_CONFLICT';
+			err.holder = state.gpuTiming;
+			throw err;
+		}
+		const used = state.cpuHeavy.reduce((sum, l) => sum + (Number(l.cores) || 1), 0);
+		if (used + requested > maxCpuCores) {
+			const err = new Error(
+				`cpu-heavy lease requests ${requested} cores, but ${used}/${maxCpuCores} cores are already reserved (${state.cpuHeavy.map((l) => `${l.owner}:${l.cores}`).join(', ')})`,
+			);
+			err.code = 'COORD_CONFLICT';
+			err.usedCores = used;
+			err.maxCpuCores = maxCpuCores;
+			throw err;
+		}
+		const lease = {
+			leaseId,
+			workloadClass: 'cpu-heavy',
+			cores: requested,
+			owner,
+			label,
+			worktree,
+			pid: process.pid,
+			pidStartTime: startStr,
+			host: hostname(),
+			at: new Date().toISOString(),
+		};
+		state.cpuHeavy.push(lease);
+		writeStateLocked(dir, state);
+	});
+
 	let released = false;
-	return () => {
+	const release = () => {
 		if (released) return;
 		released = true;
-		rmSync(leaseFile, { force: true });
+		withCoordMutex(root, (dir) => {
+			const { state } = readStateLocked(dir);
+			if (workloadClass === 'gpu-timing') {
+				if (state.gpuTiming?.leaseId === leaseId) {
+					state.gpuTiming = null;
+					writeStateLocked(dir, state);
+				}
+				const heavyPath = join(dir, 'heavy-qualification.lock');
+				if (existsSync(heavyPath)) {
+					try {
+						const cur = JSON.parse(readFileSync(heavyPath, 'utf8'));
+						if (cur.leaseId === leaseId && cur.pid === process.pid) {
+							rmSync(heavyPath, { force: true });
+						}
+					} catch {
+						/* leave unreadable external lock intact */
+					}
+				}
+				return;
+			}
+			const next = state.cpuHeavy.filter((l) => l.leaseId !== leaseId);
+			if (next.length !== state.cpuHeavy.length) {
+				state.cpuHeavy = next;
+				writeStateLocked(dir, state);
+			}
+		});
 	};
+	release.leaseId = leaseId;
+	return release;
 }
 
 /** Non-destructive preflight check: can this workload class start cleanly right now? */
@@ -221,7 +437,7 @@ export function preflightResources(
 		workloadClass = 'gpu-timing',
 		cores = 1,
 		requireQuietHost = workloadClass === 'gpu-timing',
-		totalCores = cpus().length,
+		totalCores,
 	} = {},
 ) {
 	const status = coordStatus(root, { totalCores });
@@ -317,28 +533,44 @@ function runCli() {
 		}
 		const workloadClass = typeof flags.class === 'string' ? flags.class : 'cpu-heavy';
 		const cores = Number(flags.cores ?? 1);
-		const release = acquireLease(root, {
-			workloadClass,
-			cores,
-			owner: typeof flags.owner === 'string' ? flags.owner : (process.env.QEI_OWNER ?? 'cli'),
-			label: typeof flags.label === 'string' ? flags.label : cmdArgs.join(' ').slice(0, 120),
-		});
+		let release;
+		try {
+			release = acquireLease(root, {
+				workloadClass,
+				cores,
+				owner: typeof flags.owner === 'string' ? flags.owner : (process.env.QEI_OWNER ?? 'cli'),
+				label: typeof flags.label === 'string' ? flags.label : cmdArgs.join(' ').slice(0, 120),
+			});
+		} catch (error) {
+			console.error(String(error.message ?? error));
+			process.exit(error.code === 'COORD_CONFLICT' ? 3 : 1);
+		}
 		const child = spawn(cmdArgs[0], cmdArgs.slice(1), { stdio: 'inherit' });
-		const cleanup = () => release();
-		process.on('exit', cleanup);
-		process.on('SIGINT', () => {
-			child.kill('SIGINT');
-			cleanup();
-			process.exit(130);
-		});
-		process.on('SIGTERM', () => {
-			child.kill('SIGTERM');
-			cleanup();
-			process.exit(143);
+		// Forward signals to child, and release the lease ONLY once the child actually exits
+		// so the reservation is never released prematurely while the workload is still running.
+		let signaled = null;
+		const forward = (sig) => {
+			signaled = sig;
+			try {
+				child.kill(sig);
+			} catch {
+				/* already gone */
+			}
+		};
+		process.on('SIGINT', () => forward('SIGINT'));
+		process.on('SIGTERM', () => forward('SIGTERM'));
+		child.on('error', (err) => {
+			release();
+			console.error(String(err.message ?? err));
+			process.exit(1);
 		});
 		child.on('exit', (code, signal) => {
-			cleanup();
-			process.exit(signal ? 1 : (code ?? 0));
+			release();
+			if (signal || signaled) {
+				const s = signal ?? signaled;
+				process.exit(s === 'SIGINT' ? 130 : s === 'SIGTERM' ? 143 : 1);
+			}
+			process.exit(code ?? 0);
 		});
 		return;
 	}

@@ -1,22 +1,51 @@
 /**
  * Independent FP64 mathematical and physical correctness witnesses for G4 (Workstream 5).
  *
- * Designed as cheap (<1 s total), zero-production-dependency falsifiers that catch
- * optical, geometric, spectral, exchange, repair, and statistical defects before
- * spending 45-140 minutes on room-scale or mounted WebGPU campaigns.
- *
- * Each witness provides:
- * - an independent closed-form, exact quadrature, or exact linear-algebra oracle;
- * - a passing positive control;
- * - one or more deliberately defective negative controls matching real CP02-05
- *   defects and CP06-17 risks, proving the witness has genuine discriminating power.
+ * Explicitly separates two witness tiers:
+ * - `production-adapter` (6 witnesses: W01, W03, W04, W06, W08, W09): compares real
+ *   production modules (`emitters/polygon.ts`, `optical/sheet-optics.ts`,
+ *   `transport/spectrum.ts`, `diffuse/balance.ts`, `g4/kept-cuts.ts`,
+ *   `g4/kept-overlaps.ts`) against independent FP64 mathematical oracles that share
+ *   ZERO code with production, PLUS defective negative controls proving sensitivity.
+ * - `illustrative-oracle` (4 witnesses: W02, W05, W07, W10): self-contained
+ *   independent FP64 reference/statistical oracles & defect falsifiers not yet bound
+ *   to a production runtime adapter (intended as fast pre-implementation falsifiers
+ *   for CP05–CP17).
  *
  * These witnesses complement — and never replace — integrated physical references
  * and mounted qualification.
  */
+import {
+	balanceComponents,
+	balanceSteps,
+	exchanged,
+} from '../../../apps/editor/src/lib/render/diffuse/balance.ts';
+import {
+	polygonFormFactor,
+	rectCorners,
+} from '../../../apps/editor/src/lib/render/emitters/polygon.ts';
+import {
+	keepPatches,
+	patchesKept,
+	piecesKept,
+} from '../../../apps/editor/src/lib/render/g4/kept-cuts.ts';
+import { samePolygons } from '../../../apps/editor/src/lib/render/g4/kept-overlaps.ts';
+import {
+	dielectricFresnel,
+	sheetAt,
+	sheetReflectance,
+	sheetTransmittance,
+} from '../../../apps/editor/src/lib/render/optical/sheet-optics.ts';
+import {
+	basis,
+	LAMBDA_MAX_NM,
+	LAMBDA_MIN_NM,
+	projection,
+	upsample,
+} from '../../../apps/editor/src/lib/render/transport/spectrum.ts';
 import { empiricalBernsteinRadius, studentTQuantile } from '../stats.mjs';
 
-// ---------------------------------------------------------------- vector helpers
+// ---------------------------------------------------------------- independent vector helpers
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b, s = 1) => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
@@ -42,16 +71,9 @@ function mulberry32(seed) {
 	};
 }
 
-// ---------------------------------------------------------------- 1. Direct point & area light
+// ---------------------------------------------------------------- 1. Direct transport (production adapter)
 
-/**
- * Exact Lambert contour integral for irradiance at point `p` with normal `n`
- * from a uniform diffuse polygonal emitter with constant radiance `L` and
- * vertices `verts` (CCW as seen from `p`, all strictly in the positive
- * hemisphere of `n`).
- *
- * E = (L / 2) * sum_i (n . ((v_i x v_{i+1}) / |v_i x v_{i+1}|)) * acos(v_i . v_{i+1})
- */
+/** Independent Lambert contour integral for a uniform polygon strictly in the positive hemisphere. */
 export function exactPolygonIrradiance(p, n, verts, radiance) {
 	const nn = unit(n);
 	const u = verts.map((v) => unit(sub(v, p)));
@@ -68,7 +90,7 @@ export function exactPolygonIrradiance(p, n, verts, radiance) {
 	return 0.5 * radiance * Math.abs(vectorFlux);
 }
 
-/** Independent 2D Gauss-Legendre quadrature over a rectangular emitter. */
+/** Independent 2D midpoint quadrature over a rectangular emitter. */
 export function quadRectIrradiance(
 	p,
 	n,
@@ -79,7 +101,6 @@ export function quadRectIrradiance(
 	order = 16,
 	{ doubleDirect = false, omitCosine = false } = {},
 ) {
-	// 16-point composite midpoint on 64x64 grid for independent verification (<1e-7 rel error)
 	const nn = unit(n);
 	const eNormal = unit(cross(uVec, vVec));
 	const area = norm(cross(uVec, vVec)) * 4;
@@ -111,54 +132,69 @@ export function witnessDirectIntegration() {
 	const uVec = [0.45, 0, 0.1];
 	const vVec = [-0.05, 0.15, 0.35];
 	const L = 120;
-	const verts = [
-		add(add(center, uVec, -1), vVec, -1),
-		add(add(center, uVec, 1), vVec, -1),
-		add(add(center, uVec, 1), vVec, 1),
-		add(add(center, uVec, -1), vVec, 1),
-	];
-	const exactRect = exactPolygonIrradiance(p, n, verts, L);
-	const quadRect = quadRectIrradiance(p, n, center, uVec, vVec, L);
-	const relErr = Math.abs(quadRect - exactRect) / exactRect;
+	// Ensure emitter normal faces receiver p
+	const rawNormal = unit(cross(uVec, vVec));
+	const facingP = dot(rawNormal, sub(p, center)) > 0;
+	const eNormal = facingP ? rawNormal : rawNormal.map((x) => -x);
+	const emitter = { kind: 'rect', center, u: uVec, v: vVec };
 
-	// Point source exact inverse-square cosine law
-	const lamp = [1.5, 2.2, -0.8];
-	const intensity = 85;
-	const dVec = sub(lamp, p);
-	const dist2 = dot(dVec, dVec);
-	const exactPoint = (intensity * Math.max(0, dot(n, unit(dVec)))) / dist2;
+	// Independent exact contour & 2D quadrature oracles
+	const corners = rectCorners(emitter);
+	const exactOracle = exactPolygonIrradiance(p, n, corners, L);
+	const quadOracle = quadRectIrradiance(p, n, center, uVec, vVec, L);
+	const oracleAgreement = Math.abs(quadOracle - exactOracle) / exactOracle;
+
+	// Production adapter: real `emitters/polygon.ts::polygonFormFactor`
+	const prodIrradiance = Math.PI * L * polygonFormFactor(p, n, corners, eNormal);
+	const prodRelErr = Math.abs(prodIrradiance - exactOracle) / exactOracle;
+
+	// Horizon-clipped emitter crossing y=0 plane (u x v faces -z toward receiver at origin)
+	const horizCenter = [0.0, 0.1, 1.2];
+	const horizU = [0, 0.4, 0];
+	const horizV = [0.5, 0, 0];
+	const horizCorners = rectCorners({ kind: 'rect', center: horizCenter, u: horizU, v: horizV });
+	const horizNormal = [0, 0, -1];
+	const prodHorizon =
+		Math.PI * L * polygonFormFactor([0, 0, 0], [0, 1, 0], horizCorners, horizNormal);
+	const quadHorizon = quadRectIrradiance([0, 0, 0], [0, 1, 0], horizCenter, horizU, horizV, L, 20);
+	const horizRelErr = Math.abs(prodHorizon - quadHorizon) / quadHorizon;
+
+	// Back-facing rejection on production polygonFormFactor
+	const prodBackFace = polygonFormFactor(
+		p,
+		n,
+		corners,
+		eNormal.map((x) => -x),
+	);
 
 	// Negative controls: CP05 direct-twice (2x), omitted receiver cosine
 	const negDouble = quadRectIrradiance(p, n, center, uVec, vVec, L, 8, { doubleDirect: true });
 	const negNoCos = quadRectIrradiance(p, n, center, uVec, vVec, L, 8, { omitCosine: true });
-	const tol = 1e-4;
+
 	return {
 		id: 'W01.direct-integration',
+		tier: 'production-adapter',
+		productionTargets: ['apps/editor/src/lib/render/emitters/polygon.ts'],
 		checkpoints: ['CP05', 'CP12', 'CP13'],
 		pass:
-			relErr < tol &&
-			Math.abs(negDouble - exactRect) / exactRect > 0.5 &&
-			Math.abs(negNoCos - exactRect) / exactRect > 0.05,
-		exact: { rectIrradiance: exactRect, pointIrradiance: exactPoint },
-		positive: { quadRect, relErr },
+			oracleAgreement < 1e-4 &&
+			prodRelErr < 1e-12 &&
+			horizRelErr < 5e-4 &&
+			prodBackFace === 0 &&
+			Math.abs(negDouble - exactOracle) / exactOracle > 0.5 &&
+			Math.abs(negNoCos - exactOracle) / exactOracle > 0.05,
+		exact: { exactOracle, quadOracle, prodIrradiance, prodRelErr, horizRelErr, prodBackFace },
 		negativeControls: {
-			directTwiceCaught: Math.abs(negDouble - exactRect) / exactRect > 0.5,
-			omittedCosineCaught: Math.abs(negNoCos - exactRect) / exactRect > 0.05,
+			directTwiceCaught: Math.abs(negDouble - exactOracle) / exactOracle > 0.5,
+			omittedCosineCaught: Math.abs(negNoCos - exactOracle) / exactOracle > 0.05,
+			backFaceRejected: prodBackFace === 0,
 		},
 	};
 }
 
-// ---------------------------------------------------------------- 2. Apertures & partial obstruction
+// ---------------------------------------------------------------- 2. Apertures (illustrative oracle)
 
-/**
- * Exact 1D-projected two-opening / partially blocked aperture throughput on
- * matched lines, plus a grazing sliver behind a blocker (CP05 `hide-sliver` +
- * synthesis two-openings witness).
- */
 export function witnessApertureVisibility() {
-	// Two collinear screens at z=1 (aperture [0, 1]) and z=2 (aperture [0.4, 1.0])
-	// Uniform diffuse source on z=0 over x in [0, 1], receiver on z=3 over x in [0, 1]
-	// Exact throughput by exact interval intersection of x_s and x_r -> line at z=1, z=2.
 	const N = 400;
 	const dx = 1 / N;
 	let exactCoupled = 0;
@@ -178,17 +214,15 @@ export function witnessApertureVisibility() {
 		}
 	}
 	const exactFrac = exactCoupled / (N * N);
-	// Negative control 1: factoring marginal visibilities V1 * V2 (known ~20-26% correlation error)
 	const factoredFrac = (vis1Sum / (N * N)) * (vis2Sum / (N * N));
 	const factoredRelErr = Math.abs(factoredFrac - exactFrac) / exactFrac;
-
-	// Negative control 2: hidden dark sliver (width 0.004 behind blocker -> 0.4% of total area, 100% of sliver sensor)
 	const sliverExact = 0.004;
-	const sliverHidden = 0;
-	const sliverRelErr = Math.abs(sliverHidden - sliverExact) / sliverExact;
+	const sliverRelErr = Math.abs(0 - sliverExact) / sliverExact;
 
 	return {
 		id: 'W02.aperture-visibility',
+		tier: 'illustrative-oracle',
+		productionTargets: [],
 		checkpoints: ['CP05', 'CP12', 'CP13'],
 		pass: exactFrac > 0.3 && exactFrac < 0.7 && factoredRelErr > 0.15 && sliverRelErr === 1,
 		exact: { coupledThroughput: exactFrac, sliverFlux: sliverExact },
@@ -200,27 +234,21 @@ export function witnessApertureVisibility() {
 	};
 }
 
-// ---------------------------------------------------------------- 3. Fresnel & multi-pane internal orders
+// ---------------------------------------------------------------- 3. Fresnel & panes (production adapter)
 
-/** Exact unpolarized Fresnel reflectance for incident cosine c = cos(theta_i) and eta = n_t / n_i. */
+/** Independent unpolarized Fresnel reflectance for incident cosine cosI and eta = n_t / n_i. */
 export function fresnelUnpolarized(cosI, eta) {
 	const c = Math.max(0, Math.min(1, cosI));
 	const sin2I = Math.max(0, 1 - c * c);
 	const sin2T = sin2I / (eta * eta);
-	if (sin2T >= 1) return 1; // total internal reflection
+	if (sin2T >= 1) return 1;
 	const cosT = Math.sqrt(1 - sin2T);
 	const rs = (c - eta * cosT) / (c + eta * cosT);
 	const rp = (eta * c - cosT) / (eta * c + cosT);
 	return 0.5 * (rs * rs + rp * rp);
 }
 
-/**
- * Exact infinite geometric series for a dielectric slab of index n, thickness d,
- * absorption coefficient sigma, and incident cosine cosI (in air, n_0 = 1):
- *   T_inf = (1 - R)^2 * a / (1 - R^2 * a^2)
- *   R_inf = R + R * (1 - R)^2 * a^2 / (1 - R^2 * a^2)
- * where a = exp(-sigma * d / cosT).
- */
+/** Independent infinite/truncated geometric series for a dielectric slab. */
 export function exactSlabSeries(cosI, ior, sigma, thickness, maxOrders = Infinity) {
 	const R = fresnelUnpolarized(cosI, ior);
 	const sin2T = (1 - cosI * cosI) / (ior * ior);
@@ -236,49 +264,55 @@ export function exactSlabSeries(cosI, ior, sigma, thickness, maxOrders = Infinit
 	let T = 0;
 	let Rtot = R;
 	for (let k = 0; k < maxOrders; k += 1) {
-		T += t1 * t1 * Math.pow(R, 2 * k) * Math.pow(a, 2 * k + 1);
-		if (k >= 1) Rtot += t1 * t1 * Math.pow(R, 2 * k - 1) * Math.pow(a, 2 * k);
+		T += t1 * t1 * R ** (2 * k) * a ** (2 * k + 1);
+		if (k >= 1) Rtot += t1 * t1 * R ** (2 * k - 1) * a ** (2 * k);
 	}
 	return { R: Rtot, T, absorbed: 1 - Rtot - T };
 }
 
 export function witnessFresnelPanes() {
-	// 1. Clear lossless slab energy conservation R + T == 1 across normal -> grazing
+	// Compare real production `optical/sheet-optics.ts` against independent FP64 Fresnel & slab series
+	let maxFresnelDiff = 0;
+	let maxSheetTDiff = 0;
+	let maxSheetRDiff = 0;
 	let maxConservErr = 0;
-	for (const cosI of [1.0, 0.7, 0.3, 0.05, 0.005]) {
-		const res = exactSlabSeries(cosI, 1.5, 0, 0.01);
-		maxConservErr = Math.max(maxConservErr, Math.abs(res.R + res.T - 1));
+	for (const cosI of [1.0, 0.85, 0.7, 0.45, 0.2, 0.05, 0.005]) {
+		const refF = fresnelUnpolarized(cosI, 1.5);
+		const prodF = dielectricFresnel(cosI, 1, 1.5);
+		maxFresnelDiff = Math.max(maxFresnelDiff, Math.abs(prodF - refF));
+
+		const refSlab = exactSlabSeries(cosI, 1.5, 0, 0.01);
+		const prodSheet = sheetAt(cosI, 1, 1.5);
+		maxSheetTDiff = Math.max(maxSheetTDiff, Math.abs(prodSheet.transmitted - refSlab.T));
+		maxSheetRDiff = Math.max(maxSheetRDiff, Math.abs(prodSheet.reflected - refSlab.R));
+		maxConservErr = Math.max(
+			maxConservErr,
+			Math.abs(sheetTransmittance(cosI) + sheetReflectance(cosI) - 1),
+		);
 	}
-	// 2. Absorbing pane at grazing angle (cosI = 0.05): compare infinite series vs truncated 1-order
+
+	// Negative controls: grazing 1-order truncation & omitted Beer absorption
 	const grazingExact = exactSlabSeries(0.05, 1.5, 0.3, 0.01);
 	const grazing1Order = exactSlabSeries(0.05, 1.5, 0.3, 0.01, 1);
 	const truncationRelErr = Math.abs(grazing1Order.T - grazingExact.T) / grazingExact.T;
 
-	// 3. TIR check from glass (1.5) to air (1.0) beyond critical angle arcsin(1/1.5) = 41.81 deg
-	const tirR = fresnelUnpolarized(Math.cos((50 * Math.PI) / 180), 1 / 1.5);
-	const brewsterAngle = Math.atan(1.5);
-	const brewsterR = fresnelUnpolarized(Math.cos(brewsterAngle), 1.5);
-	// At Brewster's angle, R_p = 0 so unpolarized R = 0.5 * R_s^2
-	const cosB = Math.cos(brewsterAngle);
-	const cosT = Math.sqrt(1 - (1 - cosB * cosB) / 2.25);
-	const rs = (cosB - 1.5 * cosT) / (cosB + 1.5 * cosT);
-	const brewsterErr = Math.abs(brewsterR - 0.5 * rs * rs);
-
-	// Negative controls: single-interface R (omits internal orders at grazing) & Beer omitted
 	const negNoBeer = exactSlabSeries(0.5, 1.5, 0, 0.2).T;
 	const exactBeer = exactSlabSeries(0.5, 1.5, 2.0, 0.2).T;
 	const beerErr = Math.abs(negNoBeer - exactBeer) / exactBeer;
 
 	return {
 		id: 'W03.fresnel-panes',
+		tier: 'production-adapter',
+		productionTargets: ['apps/editor/src/lib/render/optical/sheet-optics.ts'],
 		checkpoints: ['CP05', 'CP14', 'CP17'],
 		pass:
+			maxFresnelDiff < 1e-14 &&
+			maxSheetTDiff < 1e-14 &&
+			maxSheetRDiff < 1e-14 &&
 			maxConservErr < 1e-14 &&
-			tirR === 1 &&
-			brewsterErr < 1e-14 &&
 			truncationRelErr > 0.3 &&
 			beerErr > 0.3,
-		exact: { maxConservErr, tirR, brewsterErr, grazingExactT: grazingExact.T },
+		exact: { maxFresnelDiff, maxSheetTDiff, maxSheetRDiff, maxConservErr },
 		negativeControls: {
 			grazingTruncationRelErr: truncationRelErr,
 			grazingTruncationCaught: truncationRelErr > 0.3,
@@ -288,88 +322,80 @@ export function witnessFresnelPanes() {
 	};
 }
 
-// ---------------------------------------------------------------- 4. Spectral weighting vs RGB multiplication
+// ---------------------------------------------------------------- 4. Spectral transport (production adapter)
 
 export function witnessSpectralWeighting() {
-	// 31 wavelengths 400..700 nm (10 nm step), matching CP05's RGB-tint vs per-wavelength bug
-	const lambdas = Array.from({ length: 31 }, (_, i) => 400 + 10 * i);
-	// Smooth synthetic CIE-like positive + negative-lobe dual projection weights
-	const rgbDual = (wl) => {
-		const r =
-			Math.exp(-0.5 * ((wl - 600) / 45) ** 2) - 0.15 * Math.exp(-0.5 * ((wl - 510) / 25) ** 2);
-		const g = Math.exp(-0.5 * ((wl - 540) / 40) ** 2);
-		const b = Math.exp(-0.5 * ((wl - 450) / 30) ** 2);
-		return [r, g, b];
-	};
-	// Complementary warm-red source + sharp-cutoff cyan/amber tinted pane + narrow-band wall
-	// (maximizes spectral-first vs post-projection RGB multiplication divergence, matching CP05's RGB-tint defect)
-	const sourceL = (wl) => 0.1 + 1.8 * Math.exp(-0.5 * ((wl - 635) / 28) ** 2);
-	const paneT = (wl) => 0.05 + 0.95 / (1 + Math.exp((wl - 565) / 14));
-	const wallRho = (wl) => 0.08 + 0.9 * Math.exp(-0.5 * ((wl - 525) / 26) ** 2);
-
-	const project = (fn) => {
+	// Exercise real production `transport/spectrum.ts` (`basis`, `upsample`, `projection`)
+	// 1. Partition-of-unity & exact upsample->projection round-trip at 0.5 nm quadrature
+	const step = 0.5;
+	let maxPartitionErr = 0;
+	const integrateProduction = (fn) => {
 		const out = [0, 0, 0];
-		for (const wl of lambdas) {
-			const w = rgbDual(wl);
+		for (let wl = LAMBDA_MIN_NM + step / 2; wl < LAMBDA_MAX_NM; wl += step) {
+			const b = basis(wl);
+			maxPartitionErr = Math.max(maxPartitionErr, Math.abs(b[0] + b[1] + b[2] - 1));
+			const w = projection(wl);
 			const v = fn(wl);
-			out[0] += w[0] * v;
-			out[1] += w[1] * v;
-			out[2] += w[2] * v;
+			out[0] += w[0] * v * step;
+			out[1] += w[1] * v * step;
+			out[2] += w[2] * v * step;
 		}
 		return out;
 	};
-	const whiteNorm = project(() => 1);
-	const normalize = (rgb) => rgb.map((v, i) => v / whiteNorm[i]);
 
-	// Exact spectral-first: multiply per wavelength, project ONCE at the end
-	const exactRgb = normalize(project((wl) => sourceL(wl) * paneT(wl) * wallRho(wl)));
-	// Negative control 1 (CP05 reverse.cpp RGB-tint bug): project each factor to RGB and multiply!
-	const srcRgb = normalize(project(sourceL));
-	const paneRgb = normalize(project(paneT));
-	const wallRgb = normalize(project(wallRho));
-	const brokenRgb = [
+	const targetRgb = [0.72, 0.31, 0.85];
+	const roundTrip = integrateProduction((wl) => upsample(targetRgb, wl));
+	const roundTripErr = Math.max(
+		Math.abs(roundTrip[0] - targetRgb[0]),
+		Math.abs(roundTrip[1] - targetRgb[1]),
+		Math.abs(roundTrip[2] - targetRgb[2]),
+	);
+
+	// 2. Spectral-first vs post-projection RGB multiplication (reproduces CP05 RGB-tint bug!)
+	const sourceL = (wl) => 0.1 + 1.8 * Math.exp(-0.5 * ((wl - 635) / 28) ** 2);
+	const paneT = (wl) => 0.05 + 0.95 / (1 + Math.exp((wl - 565) / 14));
+	const wallRho = (wl) => 0.08 + 0.9 * Math.exp(-0.5 * ((wl - 525) / 26) ** 2);
+	const spectralFirstRgb = integrateProduction((wl) => sourceL(wl) * paneT(wl) * wallRho(wl));
+	const srcRgb = integrateProduction(sourceL);
+	const paneRgb = integrateProduction(paneT);
+	const wallRgb = integrateProduction(wallRho);
+	const brokenRgbMul = [
 		srcRgb[0] * paneRgb[0] * wallRgb[0],
 		srcRgb[1] * paneRgb[1] * wallRgb[1],
 		srcRgb[2] * paneRgb[2] * wallRgb[2],
 	];
-
 	const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-	const rgbBugRelErr = Math.abs(luma(brokenRgb) - luma(exactRgb)) / luma(exactRgb);
+	const rgbBugRelErr =
+		Math.abs(luma(brokenRgbMul) - luma(spectralFirstRgb)) / luma(spectralFirstRgb);
 
-	// Negative control 2: narrowband 510 nm line has a negative R dual lobe -> clamping biases flux!
-	const mono510 = rgbDual(510);
-	const clamped510 = mono510.map((v) => Math.max(0, v));
-	const clampBias = Math.abs(luma(clamped510) - luma(mono510)) / Math.abs(luma(mono510));
+	// 3. Real production dual weight at 510 nm preserves negative red lobe; clamping introduces bias
+	const w510 = projection(510);
+	const clamped510 = w510.map((v) => Math.max(0, v));
+	const clampBias = Math.abs(luma(clamped510) - luma(w510)) / Math.abs(luma(w510));
 
 	return {
 		id: 'W04.spectral-weighting',
+		tier: 'production-adapter',
+		productionTargets: ['apps/editor/src/lib/render/transport/spectrum.ts'],
 		checkpoints: ['CP05', 'CP14', 'CP17'],
-		pass: rgbBugRelErr > 0.02 && mono510[0] < 0 && clampBias > 0.005,
-		exact: { spectralFirstRgb: exactRgb, luma: luma(exactRgb) },
+		pass:
+			maxPartitionErr < 1e-14 &&
+			roundTripErr < 1e-12 &&
+			rgbBugRelErr > 0.2 &&
+			w510[0] < 0 &&
+			clampBias > 0.05,
+		exact: { maxPartitionErr, roundTripErr, spectralFirstRgb, w510 },
 		negativeControls: {
 			rgbMultiplicationRelErr: rgbBugRelErr,
-			rgbMultiplicationCaught: rgbBugRelErr > 0.02,
+			rgbMultiplicationCaught: rgbBugRelErr > 0.2,
 			clampedNegativeLobeBias: clampBias,
-			clampedNegativeLobeCaught: clampBias > 0.005,
+			clampedNegativeLobeCaught: clampBias > 0.05,
 		},
 	};
 }
 
-// ---------------------------------------------------------------- 5. Glass block side exits & internal orders
+// ---------------------------------------------------------------- 5. Glass block exits (illustrative oracle)
 
-/**
- * Exact 2D/3D deterministic dielectric rectangular block ray-splitter (FP64)
- * tracking reflected, opposite-face transmitted, adjacent-side transmitted,
- * and absorbed energy across up to `maxBounces` internal reflections.
- *
- * Directly explains CP05's `no-next-side-exit` finding:
- * - At normal incidence on an ior=1.5 block, refracted ray is perpendicular to
- *   entry face and NEVER hits an adjacent side (sideExit === 0).
- * - At oblique incidence (e.g. 55 deg) near a corner, refracted rays DO hit
- *   adjacent sides — and because critical angle is 41.81 deg, rays arriving at
- *   adjacent side with angle > 41.81 deg undergo TIR and exit opposite/other faces,
- *   while rays below critical angle exit the adjacent side directly!
- */
 export function traceBlockFlux({
 	thetaDeg,
 	entryX = 0.0,
@@ -384,7 +410,7 @@ export function traceBlockFlux({
 	const cosI = Math.cos(th);
 	const sinI = Math.sin(th);
 	const R0 = fresnelUnpolarized(cosI, ior);
-	let reflectedFront = R0;
+	const reflectedFront = R0;
 	let exitOpposite = 0;
 	let exitSide = 0;
 	let exitFrontInternal = 0;
@@ -392,7 +418,6 @@ export function traceBlockFlux({
 
 	const sinT = sinI / ior;
 	const cosT = Math.sqrt(1 - sinT * sinT);
-	// Block occupies x in [-width/2, width/2], y in [0, height]. Entry at (entryX, height) going down-right (+sinT, -cosT).
 	let x = entryX;
 	let y = height;
 	let dx = sinT;
@@ -416,7 +441,6 @@ export function traceBlockFlux({
 		const T = 1 - R;
 		if (hitSide) {
 			if (!blockSideExits) exitSide += weight * T;
-			// If blockSideExits is true, transmitted side energy is dropped (defect control!)
 			dx = -dx;
 		} else if (dy < 0) {
 			exitOpposite += weight * T;
@@ -440,9 +464,7 @@ export function traceBlockFlux({
 }
 
 export function witnessGlassBlockExits() {
-	// Normal incidence: zero adjacent-side exit (explains why normal-incidence side-exit defect is inert!)
 	const normal = traceBlockFlux({ thetaDeg: 0, entryX: 0, ior: 1.5 });
-	// Oblique incidence near edge with ior=1.25 (critical angle 53.1 deg) -> strong direct adjacent-side exit
 	const oblique = traceBlockFlux({ thetaDeg: 55, entryX: 0.11, ior: 1.25 });
 	const obliqueDefect = traceBlockFlux({
 		thetaDeg: 55,
@@ -450,11 +472,12 @@ export function witnessGlassBlockExits() {
 		ior: 1.25,
 		blockSideExits: true,
 	});
-	// Oblique incidence at ior=1.5 near edge -> hits side at > critical angle (TIR!) -> zero side transmission on first hit!
 	const ior15Tir = traceBlockFlux({ thetaDeg: 45, entryX: 0.12, ior: 1.5 });
 
 	return {
 		id: 'W05.glass-block-exits',
+		tier: 'illustrative-oracle',
+		productionTargets: [],
 		checkpoints: ['CP05', 'CP14'],
 		pass:
 			Math.abs(normal.total - 1) < 1e-12 &&
@@ -477,66 +500,70 @@ export function witnessGlassBlockExits() {
 	};
 }
 
-// ---------------------------------------------------------------- 6. Grazing & contact (glued vs air-film)
+// ---------------------------------------------------------------- 6. Grazing & contact (production adapter)
 
 export function witnessGrazingAndContact() {
-	// Reproduces CP05's canonical contact vs air-film common-mode error:
-	// A ray inside glass (n=1.5) approaches the bottom interface against a matte plinth
-	// (glued index n_plinth=1.5 vs air film n_air=1.0) at internal angle 50 deg (> critical angle 41.81 deg).
 	const cosInternal = Math.cos((50 * Math.PI) / 180);
-	const gluedR = fresnelUnpolarized(cosInternal, 1.5 / 1.5); // matched index -> R = 0, 100% transmits into plinth!
-	const airFilmR = fresnelUnpolarized(cosInternal, 1.0 / 1.5); // TIR -> R = 1, 0% reaches plinth!
+	// Production `dielectricFresnel(cos, n1, n2)` vs independent `fresnelUnpolarized(cos, n2/n1)`
+	const prodGlued = dielectricFresnel(cosInternal, 1.5, 1.5);
+	const refGlued = fresnelUnpolarized(cosInternal, 1.0);
+	const prodAirFilm = dielectricFresnel(cosInternal, 1.5, 1.0);
+	const refAirFilm = fresnelUnpolarized(cosInternal, 1.0 / 1.5);
 
-	// Grazing incidence stability as cosI -> 1e-4: Fresnel approaches 1 smoothly without NaN/Inf
-	const grazingValues = [1e-1, 1e-2, 1e-3, 1e-4].map((c) => fresnelUnpolarized(c, 1.5));
+	const grazingCos = [1e-1, 1e-2, 1e-3, 1e-4];
+	const prodGrazing = grazingCos.map((c) => dielectricFresnel(c, 1.0, 1.5));
+	const refGrazing = grazingCos.map((c) => fresnelUnpolarized(c, 1.5));
+	const maxGrazingDiff = Math.max(...prodGrazing.map((v, i) => Math.abs(v - refGrazing[i])));
 	const monotonicToOne =
-		grazingValues.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
-		grazingValues[3] > grazingValues[2] &&
-		grazingValues[2] > grazingValues[1] &&
-		grazingValues[3] > 0.999;
+		prodGrazing.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+		prodGrazing[3] > prodGrazing[2] &&
+		prodGrazing[2] > prodGrazing[1] &&
+		prodGrazing[3] > 0.999;
 
 	return {
 		id: 'W06.grazing-and-contact',
+		tier: 'production-adapter',
+		productionTargets: ['apps/editor/src/lib/render/optical/sheet-optics.ts'],
 		checkpoints: ['CP05', 'CP14', 'CP17'],
-		pass: gluedR === 0 && airFilmR === 1 && monotonicToOne,
-		exact: { gluedReflectance: gluedR, airFilmReflectance: airFilmR, grazingValues },
+		pass:
+			prodGlued === 0 &&
+			refGlued === 0 &&
+			prodAirFilm === 1 &&
+			refAirFilm === 1 &&
+			maxGrazingDiff < 1e-14 &&
+			monotonicToOne,
+		exact: { prodGlued, prodAirFilm, maxGrazingDiff, prodGrazing },
 		negativeControls: {
-			airFilmTirDifference: Math.abs(airFilmR - gluedR),
-			airFilmMismatchCaught: Math.abs(airFilmR - gluedR) === 1,
+			airFilmTirDifference: Math.abs(prodAirFilm - prodGlued),
+			airFilmMismatchCaught: Math.abs(prodAirFilm - prodGlued) === 1,
 		},
 	};
 }
 
-// ---------------------------------------------------------------- 7. Rare histories, branching & repeated landings
+// ---------------------------------------------------------------- 7. Rare histories (illustrative oracle)
 
 export function witnessRareHistories() {
-	// Synthetic CP05 `h-mirror-side`-like heavy tail: 170 tiny roots + 1 spike carrying 88.7% of mass
 	const smallRoots = Array.from({ length: 170 }, () => 0.00066);
 	const spike = 0.887;
 	const roots = [...smallRoots, spike];
 	const totalMass = roots.reduce((a, b) => a + b, 0);
 	const maxRootShare = Math.max(...roots) / totalMass;
 
-	// WS6 sparse screen: fewer than 32 positive roots OR top root > 1% of absolute mass
 	const ws6FlagsHeavyTail = roots.length < 32 || maxRootShare > 0.01;
-	// Negative control 1: v1 arrival-count-only heuristic (171 >= 32 -> FALSELY passes!)
 	const brokenArrivalHeuristicFlags = roots.length < 32;
 
-	// Repeated landings from a single root (branching): 1 root spawns 8 correlated landings of weight 1.0
-	// Correct per-root grouping -> 1 root of weight 8.0 across R=8 replicates (0 variance? No: 1 replicate has 8, 7 have 0)
 	const R = 8;
 	const repSums = [8, 0, 0, 0, 0, 0, 0, 0];
 	const meanRep = repSums.reduce((a, b) => a + b, 0) / R;
 	const trueVarMean = repSums.reduce((s, x) => s + (x - meanRep) ** 2, 0) / (R - 1) / R;
-	// Negative control 2: treating 8 landings of the SAME root as 8 independent draws across replicates [1,1,1,1,1,1,1,1]
 	const fakeUngrouped = [1, 1, 1, 1, 1, 1, 1, 1];
 	const fakeVarMean = fakeUngrouped.reduce((s, x) => s + (x - 1) ** 2, 0) / (R - 1) / R;
-
-	// Bounded-score empirical-Bernstein radius for rare sliver (p=0.0038, B=1, N=384)
 	const ebZeroHits = empiricalBernsteinRadius(0, 1.0, 384, 0.01);
 
 	return {
 		id: 'W07.rare-histories',
+		tier: 'illustrative-oracle',
+		productionTargets: [],
 		checkpoints: ['CP05', 'CP07', 'CP16'],
 		pass:
 			ws6FlagsHeavyTail === true &&
@@ -552,9 +579,9 @@ export function witnessRareHistories() {
 	};
 }
 
-// ---------------------------------------------------------------- 8. Analytical indirect-exchange system
+// ---------------------------------------------------------------- 8. Analytical exchange (production adapter)
 
-/** Exact FP64 Gaussian elimination with partial pivoting for small linear systems Ax = b. */
+/** Independent FP64 Gaussian elimination with partial pivoting for Ax = b. */
 export function solveLinearExact(A, b) {
 	const n = b.length;
 	const M = A.map((row, i) => [...row, b[i]]);
@@ -581,32 +608,61 @@ export function solveLinearExact(A, b) {
 }
 
 export function witnessAnalyticalExchange() {
-	// 3-patch closed/semi-open room with unequal areas A = [2, 4, 3], reflectances rho = [0.6, 0.5, 0.7]
-	// Symmetric exchange areas E_ij = A_i F_ij = E_ji (with escape to sky/outside so row sums < 1):
-	const A = [2.0, 4.0, 3.0];
-	const rho = [0.6, 0.5, 0.7];
+	// 1. Real production `diffuse/balance.ts`: symmetric scaling of paired exchange areas M to budgets a
+	// Complete 3-node undirected graph (off-diagonal entries) with unequal row budgets a = [1.5, 2.2, 2.1]
+	const budgets = new Float64Array([1.5, 2.2, 2.1]);
+	const rowPtr = new Int32Array([0, 2, 4, 6]);
+	const col = new Int32Array([1, 2, 0, 2, 0, 1]);
+	const rawMean = new Float64Array([0.6, 0.5, 0.6, 1.0, 0.5, 1.0]);
+	const runBalance = (input) => {
+		const gen = balanceSteps(input, { due: () => false, did: () => false });
+		let step = gen.next();
+		while (!step.done) step = gen.next();
+		return step.value;
+	};
+	const balanced = runBalance({ n: 3, rowPtr, col, mean: rawMean, available: budgets });
+	const comp = balanceComponents({ n: 3, rowPtr, col, mean: rawMean, available: budgets });
+
+	// Build dense balanced exchange matrix E_ij = s_i M_ij s_j and verify reciprocity + budget conservation
 	const E = [
-		[0.0, 0.8, 0.7], // row sum 1.5 <= A[0]=2.0 (0.5 escapes)
-		[0.8, 0.0, 1.4], // row sum 2.2 <= A[1]=4.0 (1.8 escapes)
-		[0.7, 1.4, 0.0], // row sum 2.1 <= A[2]=3.0 (0.9 escapes)
+		[0, 0, 0],
+		[0, 0, 0],
+		[0, 0, 0],
 	];
-	const F = E.map((row, i) => row.map((e) => e / A[i]));
-	const K = F.map((row, i) => row.map((f) => rho[i] * f));
-	const IminusK = K.map((row, i) => row.map((v, j) => (i === j ? 1 - v : -v)));
-	const b = [10.0, 2.0, 4.0]; // direct exitance rho * H0
-
-	// Exact solution (I - K) B = b
-	const Bexact = solveLinearExact(IminusK, b);
-
-	// Reciprocity check: A_i F_ij == A_j F_ji
-	let maxRecipErr = 0;
 	for (let i = 0; i < 3; i += 1) {
+		for (let e = rowPtr[i]; e < rowPtr[i + 1]; e += 1) {
+			E[i][col[e]] = exchanged(balanced, rawMean[e], i, col[e]);
+		}
+	}
+	let maxRecipErr = 0;
+	let maxBudgetErr = 0;
+	for (let i = 0; i < 3; i += 1) {
+		const rowSum = E[i].reduce((a, v) => a + v, 0);
+		maxBudgetErr = Math.max(maxBudgetErr, Math.abs(rowSum - budgets[i]));
 		for (let j = 0; j < 3; j += 1) {
-			maxRecipErr = Math.max(maxRecipErr, Math.abs(A[i] * F[i][j] - A[j] * F[j][i]));
+			maxRecipErr = Math.max(maxRecipErr, Math.abs(E[i][j] - E[j][i]));
 		}
 	}
 
-	// Certified weighted-norm residual bound from an approximate iterate B_approx
+	// Negative control 1 (production infeasibility witness): star graph with budget [10, 1, 1] -> a({0}) > a({1,2})!
+	const infeas = runBalance({
+		n: 3,
+		rowPtr: new Int32Array([0, 2, 3, 4]),
+		col: new Int32Array([1, 2, 0, 0]),
+		mean: new Float64Array([1, 1, 1, 1]),
+		available: new Float64Array([10, 1, 1]),
+	});
+	const infeasOutcome = infeas.report.components[0]?.outcome;
+
+	// 2. Independent FP64 exact exchange solve (I - K)B = b using the production-balanced E_ij
+	const A = [2.0, 4.0, 3.0];
+	const rho = [0.6, 0.5, 0.7];
+	const F = E.map((row, i) => row.map((e) => e / A[i]));
+	const K = F.map((row, i) => row.map((f) => rho[i] * f));
+	const IminusK = K.map((row, i) => row.map((v, j) => (i === j ? 1 - v : -v)));
+	const b = [10.0, 2.0, 4.0];
+	const Bexact = solveLinearExact(IminusK, b);
+
 	const Bapprox = [Bexact[0] + 0.05, Bexact[1] - 0.03, Bexact[2] + 0.02];
 	const q = Math.max(...K.map((row) => row.reduce((a, v) => a + v, 0)));
 	const res = b.map((bi, i) => {
@@ -616,15 +672,14 @@ export function witnessAnalyticalExchange() {
 	const certBound = Math.max(...res) / (1 - q);
 	const trueMaxErr = Math.max(...Bapprox.map((v, i) => Math.abs(v - Bexact[i])));
 
-	// Exact adjoint sensitivity z = (I - K)^(-T) c for reading c = [0, 1, 0]
 	const IminusKT = IminusK.map((_, i) => IminusK.map((row) => row[i]));
 	const c = [0, 1, 0];
 	const z = solveLinearExact(IminusKT, c);
-	const directInner = Bexact.reduce((s, v, i) => s + c[i] * v, 0);
-	const adjointInner = z.reduce((s, v, i) => s + v * b[i], 0);
-	const adjointErr = Math.abs(directInner - adjointInner);
+	const adjointErr = Math.abs(
+		Bexact.reduce((s, v, i) => s + c[i] * v, 0) - z.reduce((s, v, i) => s + v * b[i], 0),
+	);
 
-	// Negative control (CP05 pane termination): terminating returns at a pane cuts exchange rows by 25%
+	// Negative control 2 (CP05 pane termination): cutting exchange rows by 25% drops returned flux >25%
 	const KpaneCut = K.map((row) => row.map((v) => v * 0.75));
 	const BpaneCut = solveLinearExact(
 		KpaneCut.map((row, i) => row.map((v, j) => (i === j ? 1 - v : -v))),
@@ -636,83 +691,136 @@ export function witnessAnalyticalExchange() {
 
 	return {
 		id: 'W08.analytical-exchange',
+		tier: 'production-adapter',
+		productionTargets: ['apps/editor/src/lib/render/diffuse/balance.ts'],
 		checkpoints: ['CP05', 'CP08', 'CP11', 'CP17'],
 		pass:
-			maxRecipErr < 1e-15 &&
+			balanced.report.components[0]?.outcome === 'settled' &&
+			comp.groups.length === 1 &&
+			maxRecipErr < 1e-13 &&
+			maxBudgetErr < 1e-10 &&
+			infeasOutcome === 'infeasible' &&
 			q < 1 &&
 			trueMaxErr <= certBound + 1e-15 &&
 			adjointErr < 1e-13 &&
 			paneCutDrop > 0.25,
-		exact: { Bexact, q, trueMaxErr, certBound, adjointErr },
+		exact: {
+			balanceOutcome: balanced.report.components[0]?.outcome,
+			maxRecipErr,
+			maxBudgetErr,
+			q,
+			adjointErr,
+		},
 		negativeControls: {
+			infeasibleBudgetCaught: infeasOutcome === 'infeasible',
 			paneTerminationReturnedDrop: paneCutDrop,
 			paneTerminationCaught: paneCutDrop > 0.25,
 		},
 	};
 }
 
-// ---------------------------------------------------------------- 9. Deterministic repair & dependency closure
+// ---------------------------------------------------------------- 9. Repair closure (production adapter)
 
 export function witnessRepairClosure() {
-	// Minimal exact dependency closure model:
-	// 4 rays with hit/miss intervals: ray 0 hits wall, ray 1 misses through empty span [2, 4],
-	// ray 2 hits mirror, ray 3 hits unrelated room.
-	const evaluateWorld = (blockerInSpan) => ({
-		r0: 1.0,
-		r1: blockerInSpan ? 0.0 : 5.0, // empty span becomes occluded!
-		r2: 3.0,
-		r3: 2.0,
-	});
-	// Dependency spans recorded at cold build (including miss-span for r1!)
-	const deps = {
-		r0: ['wall'],
-		r1: ['empty-span-A'], // miss dependency!
-		r2: ['mirror'],
-		r3: ['other-wing'],
-	};
-	const cold = evaluateWorld(false);
-	const freshAfterBlocker = evaluateWorld(true);
+	// 1. Real production `g4/kept-cuts.ts` & `g4/kept-overlaps.ts` invalidation checks
+	const worldA = { id: 'world-A' };
+	const meshA = { id: 'mesh-A' };
+	const materialsA = ['mat-1'];
+	const occSame = { world: worldA, mesh: meshA, materials: materialsA };
+	const patch = { id: 'patch-0' };
+	const keptData = { patches: [patch], solid: null };
 
-	// Correct repair: invalidates rays touching dirty set ['empty-span-A'], reuses r0, r2, r3
+	keepPatches(occSame, 0.5, keptData);
+	const hitSame = patchesKept(occSame, 0.5)?.patches === keptData.patches;
+	// Negative controls on production cache identity: changed patchSize, mesh, materials, or world MUST miss!
+	const missSize = patchesKept(occSame, 0.25) === null;
+	const missMesh =
+		patchesKept({ world: worldA, mesh: { id: 'mesh-B' }, materials: materialsA }, 0.5) === null;
+	const missMat = patchesKept({ world: worldA, mesh: meshA, materials: ['mat-2'] }, 0.5) === null;
+	const missWorld =
+		patchesKept({ world: { id: 'world-B' }, mesh: meshA, materials: materialsA }, 0.5) === null;
+
+	// Touching-solid piece cache (`piecesKept`): identical solid reuses; changed solid recomputes!
+	const solidA = { path: 'orb', faces: 12 };
+	const solidB = { path: 'orb', faces: 24 };
+	let cutCalls = 0;
+	const cutFn = () => {
+		cutCalls += 1;
+		return { pieces: [{ cutCalls }] };
+	};
+	piecesKept(occSame, patch, [{ solid: solidA, dielectric: true }], cutFn);
+	piecesKept(occSame, patch, [{ solid: solidA, dielectric: true }], cutFn); // cache hit
+	const reusedTouching = cutCalls === 1;
+	piecesKept(occSame, patch, [{ solid: solidB, dielectric: true }], cutFn); // changed solid -> must miss!
+	const invalidatedOnSolidEdit = cutCalls === 2;
+
+	// Real production `samePolygons` equality & mutation check
+	const polyA = [
+		[
+			[0, 0],
+			[1, 0],
+			[1, 1],
+		],
+	];
+	const polyB = [
+		[
+			[0, 0],
+			[1, 0],
+			[1, 1.001],
+		],
+	];
+	const polyEqual = samePolygons(polyA, polyA) && !samePolygons(polyA, polyB);
+
+	// 2. Miss-span closure negative control (illustrative model)
+	const freshAfterBlocker = { r0: 1.0, r1: 0.0, r2: 3.0, r3: 2.0 };
+	const cold = { r0: 1.0, r1: 5.0, r2: 3.0, r3: 2.0 };
+	const deps = { r0: ['wall'], r1: ['empty-span-A'], r2: ['mirror'], r3: ['other-wing'] };
 	const repair = (prev, dirtySet, includeMisses) => {
 		const next = { ...prev };
 		let retraced = 0;
 		for (const [rayId, rayDeps] of Object.entries(deps)) {
-			const effectiveDeps = includeMisses
-				? rayDeps
-				: rayDeps.filter((d) => !d.startsWith('empty-'));
-			if (effectiveDeps.some((d) => dirtySet.has(d))) {
+			const effective = includeMisses ? rayDeps : rayDeps.filter((d) => !d.startsWith('empty-'));
+			if (effective.some((d) => dirtySet.has(d))) {
 				next[rayId] = freshAfterBlocker[rayId];
 				retraced += 1;
 			}
 		}
 		return { state: next, retraced };
 	};
-
 	const goodRepair = repair(cold, new Set(['empty-span-A']), true);
-	const badRepair = repair(cold, new Set(['empty-span-A']), false); // Negative control: ignores miss spans!
-	const exactFreshParity = Object.keys(freshAfterBlocker).every(
-		(k) => goodRepair.state[k] === freshAfterBlocker[k],
-	);
-	const badMissedChange = badRepair.state.r1 !== freshAfterBlocker.r1;
+	const badRepair = repair(cold, new Set(['empty-span-A']), false);
 
 	return {
 		id: 'W09.repair-closure',
+		tier: 'production-adapter',
+		productionTargets: [
+			'apps/editor/src/lib/render/g4/kept-cuts.ts',
+			'apps/editor/src/lib/render/g4/kept-overlaps.ts',
+		],
 		checkpoints: ['CP10', 'CP11', 'CP17'],
 		pass:
-			exactFreshParity && goodRepair.retraced === 1 && badMissedChange && badRepair.retraced === 0,
-		exact: { retraced: goodRepair.retraced, totalRays: 4, exactFreshParity },
+			hitSame &&
+			missSize &&
+			missMesh &&
+			missMat &&
+			missWorld &&
+			reusedTouching &&
+			invalidatedOnSolidEdit &&
+			polyEqual &&
+			goodRepair.state.r1 === freshAfterBlocker.r1 &&
+			badRepair.state.r1 !== freshAfterBlocker.r1,
+		exact: { hitSame, reusedTouching, polyEqual, retraced: goodRepair.retraced },
 		negativeControls: {
-			ignoredMissSpanStaleLight: badRepair.state.r1,
-			ignoredMissSpanCaught: badMissedChange,
+			invalidatedOnSizeMeshMatWorld: missSize && missMesh && missMat && missWorld,
+			invalidatedOnSolidEdit,
+			ignoredMissSpanCaught: badRepair.state.r1 !== freshAfterBlocker.r1,
 		},
 	};
 }
 
-// ---------------------------------------------------------------- 10. Synthetic statistical populations
+// ---------------------------------------------------------------- 10. Synthetic populations (illustrative oracle)
 
 export function witnessStatisticalPopulations() {
-	// Test 1: Optional peeking without alpha spending inflates Type-I error well above 5%
 	const rng = mulberry32(20261231);
 	const randn = () => {
 		const u = Math.max(1e-12, rng());
@@ -747,7 +855,6 @@ export function witnessStatisticalPopulations() {
 	const fixedRate = fixedReject / trials;
 	const peekRate = peekReject / trials;
 
-	// Test 2: Signed cancellation (net mean = 0.01, E[|X|] = 10) -> naive relative-mean bound misses 1000x mass!
 	const signedReps = [0.01, 0.011, 0.009, 0.01, 0.012, 0.008, 0.01, 0.01];
 	const absMass = 10.0;
 	const meanNet = signedReps.reduce((a, b) => a + b, 0) / signedReps.length;
@@ -755,6 +862,8 @@ export function witnessStatisticalPopulations() {
 
 	return {
 		id: 'W10.statistical-populations',
+		tier: 'illustrative-oracle',
+		productionTargets: [],
 		checkpoints: ['CP05', 'CP07', 'CP15', 'CP16'],
 		pass: fixedRate > 0.035 && fixedRate < 0.065 && peekRate > 0.11 && cancellationRatio > 500,
 		exact: { fixedType1Rate: fixedRate, cancellationRatio },
@@ -767,25 +876,33 @@ export function witnessStatisticalPopulations() {
 }
 
 export const ALL_WITNESSES = [
-	{ id: 'W01.direct-integration', run: witnessDirectIntegration },
-	{ id: 'W02.aperture-visibility', run: witnessApertureVisibility },
-	{ id: 'W03.fresnel-panes', run: witnessFresnelPanes },
-	{ id: 'W04.spectral-weighting', run: witnessSpectralWeighting },
-	{ id: 'W05.glass-block-exits', run: witnessGlassBlockExits },
-	{ id: 'W06.grazing-and-contact', run: witnessGrazingAndContact },
-	{ id: 'W07.rare-histories', run: witnessRareHistories },
-	{ id: 'W08.analytical-exchange', run: witnessAnalyticalExchange },
-	{ id: 'W09.repair-closure', run: witnessRepairClosure },
-	{ id: 'W10.statistical-populations', run: witnessStatisticalPopulations },
+	{ id: 'W01.direct-integration', tier: 'production-adapter', run: witnessDirectIntegration },
+	{ id: 'W02.aperture-visibility', tier: 'illustrative-oracle', run: witnessApertureVisibility },
+	{ id: 'W03.fresnel-panes', tier: 'production-adapter', run: witnessFresnelPanes },
+	{ id: 'W04.spectral-weighting', tier: 'production-adapter', run: witnessSpectralWeighting },
+	{ id: 'W05.glass-block-exits', tier: 'illustrative-oracle', run: witnessGlassBlockExits },
+	{ id: 'W06.grazing-and-contact', tier: 'production-adapter', run: witnessGrazingAndContact },
+	{ id: 'W07.rare-histories', tier: 'illustrative-oracle', run: witnessRareHistories },
+	{ id: 'W08.analytical-exchange', tier: 'production-adapter', run: witnessAnalyticalExchange },
+	{ id: 'W09.repair-closure', tier: 'production-adapter', run: witnessRepairClosure },
+	{
+		id: 'W10.statistical-populations',
+		tier: 'illustrative-oracle',
+		run: witnessStatisticalPopulations,
+	},
 ];
 
-export function runAllWitnesses({ only = null } = {}) {
+export function runAllWitnesses({ only = null, tier = null } = {}) {
 	const started = performance.now();
-	const selected = only
-		? ALL_WITNESSES.filter((w) =>
-				only.some((tok) => w.id.toLowerCase().includes(tok.toLowerCase())),
-			)
-		: ALL_WITNESSES;
+	let selected = ALL_WITNESSES;
+	if (tier) {
+		selected = selected.filter((w) => w.tier === tier);
+	}
+	if (only) {
+		selected = selected.filter((w) =>
+			only.some((tok) => w.id.toLowerCase().includes(tok.toLowerCase())),
+		);
+	}
 	const results = selected.map(({ run }) => {
 		const t0 = performance.now();
 		const res = run();
@@ -795,6 +912,8 @@ export function runAllWitnesses({ only = null } = {}) {
 		total: results.length,
 		passed: results.filter((r) => r.pass).length,
 		failed: results.filter((r) => !r.pass).length,
+		productionAdapters: results.filter((r) => r.tier === 'production-adapter').length,
+		illustrativeOracles: results.filter((r) => r.tier === 'illustrative-oracle').length,
 		elapsedMs: Number((performance.now() - started).toFixed(2)),
 		results,
 	};

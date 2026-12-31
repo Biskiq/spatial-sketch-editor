@@ -10,9 +10,11 @@ import {
 	traceBlockFlux,
 } from './physics-witnesses.mjs';
 
-test('all 10 independent mathematical and physical witnesses pass with active negative controls', () => {
+test('all 10 witnesses (6 production adapters + 4 illustrative oracles) pass with active negative controls', () => {
 	const summary = runAllWitnesses();
 	assert.equal(summary.total, ALL_WITNESSES.length);
+	assert.equal(summary.productionAdapters, 6);
+	assert.equal(summary.illustrativeOracles, 4);
 	assert.equal(
 		summary.failed,
 		0,
@@ -25,27 +27,30 @@ test('all 10 independent mathematical and physical witnesses pass with active ne
 	assert.equal(summary.passed, 10);
 	for (const row of summary.results) {
 		assert.equal(row.pass, true, row.id);
+		assert.ok(['production-adapter', 'illustrative-oracle'].includes(row.tier), row.id);
+		if (row.tier === 'production-adapter') {
+			assert.ok(row.productionTargets.length > 0, row.id);
+		}
 		assert.ok(row.negativeControls && Object.keys(row.negativeControls).length > 0, row.id);
 	}
+});
+
+test('tier filter isolates production-adapter witnesses cleanly', () => {
+	const prodOnly = runAllWitnesses({ tier: 'production-adapter' });
+	assert.equal(prodOnly.total, 6);
+	assert.equal(prodOnly.failed, 0);
+	assert.ok(prodOnly.results.every((r) => r.tier === 'production-adapter'));
 });
 
 test('Fresnel reciprocity and slab monotonicity hold across physical regimes', () => {
 	const rNormal = fresnelUnpolarized(1.0, 1.5);
 	assert.ok(Math.abs(rNormal - 0.04) < 1e-14);
-	// Parallel-sided lossless slab total transmission at normal incidence: 2n / (n^2 + 1)
-	// Actually for unpolarized normal incidence R=0.04: T = (1-R)/(1+R) = 0.96/1.04
 	const slabNormal = exactSlabSeries(1.0, 1.5, 0, 0.01);
 	assert.ok(Math.abs(slabNormal.T - 0.96 / 1.04) < 1e-14);
 	assert.ok(Math.abs(slabNormal.R + slabNormal.T - 1) < 1e-14);
 });
 
 test('exact polygon contour integral matches symmetric parallel square closed form', () => {
-	// Square [-a, a]^2 at height h above origin with radiance L=1:
-	// E = 2 * L * (a / sqrt(a^2 + h^2)) * atan(a / sqrt(a^2 + h^2)) ... standard Lambert form:
-	// Specifically for rectangle [0, x] x [0, y] at distance z, 4 * (1/(2)) * ...
-	// Let a=1, h=1: exact E = 2 * (1/sqrt(2)) * atan(1/sqrt(2)) * 2? Let's check:
-	// 4 quadrants of [0,1]x[0,1] at z=1: F_{d1->2} = (1/(2*pi)) * 2 * (1/sqrt(2)) * atan(1/sqrt(2)) * 4
-	// So E = pi * L * F = 4 * (1/sqrt(2)) * atan(1/sqrt(2))
 	const a = 1;
 	const h = 1;
 	const closedForm = 4 * (a / Math.sqrt(a * a + h * h)) * Math.atan(a / Math.sqrt(a * a + h * h));

@@ -202,16 +202,26 @@ const flags = Object.fromEntries(
 		}),
 );
 const ALL_PARTS = ['still-life', 'misty-life', 'window-life', 'display', 'gpu'];
-const selectedParts =
-	typeof flags.only === 'string'
-		? [...new Set(flags.only.split(',').map((s) => s.trim()).filter(Boolean))]
-		: ALL_PARTS;
-for (const part of selectedParts) {
-	if (!ALL_PARTS.includes(part)) {
-		throw new Error(`unknown --only part ${part}; expected ${ALL_PARTS.join(', ')}`);
+let selectedParts = ALL_PARTS;
+if (flags.only !== undefined) {
+	if (typeof flags.only !== 'string' || !flags.only.trim()) {
+		console.error(`--only requires a non-empty comma-separated subset of: ${ALL_PARTS.join(', ')}`);
+		process.exit(2);
+	}
+	selectedParts = [...new Set(flags.only.split(',').map((s) => s.trim()).filter(Boolean))];
+	if (selectedParts.length === 0) {
+		console.error(`--only selection is empty; expected subset of: ${ALL_PARTS.join(', ')}`);
+		process.exit(2);
+	}
+	for (const part of selectedParts) {
+		if (!ALL_PARTS.includes(part)) {
+			console.error(`unknown --only part ${part}; expected ${ALL_PARTS.join(', ')}`);
+			process.exit(2);
+		}
 	}
 }
 const partialRun = selectedParts.length < ALL_PARTS.length;
+const lockBypassed = Boolean(flags['no-lock']);
 const needsMainProblem = selectedParts.includes('display') || selectedParts.includes('gpu');
 
 const readiness = hostReadiness();
@@ -251,6 +261,8 @@ const problemProvenance = (spec) => ({
 	algorithm: 'frozen-problem/1',
 	precision: 'float64',
 	sampling,
+	script: spec.script,
+	args: spec.args,
 	generator: spec.generator,
 });
 
@@ -435,13 +447,32 @@ try {
 				}))
 			: []),
 	];
-	failed = gates.some(({ pass }) => !pass);
+	const executedParts = [];
+	if (stillLife) executedParts.push('still-life');
+	if (mistyLife) executedParts.push('misty-life');
+	if (windowLife) executedParts.push('window-life');
+	if (display) executedParts.push('display');
+	if (traced) executedParts.push('gpu');
+	const missingParts = selectedParts.filter((part) => !executedParts.includes(part));
+	for (const part of missingParts) {
+		gates.push({ id: `part.${part}.executed`, pass: false, value: 'omitted', limit: 'executed' });
+	}
+	const diagnosticReasons = [];
+	if (partialRun) diagnosticReasons.push(`partial --only=${selectedParts.join(',')}`);
+	if (lockBypassed) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock)');
+	if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
+	const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
+	failed = gates.length === 0 || gates.some(({ pass }) => !pass);
 	const record = {
 		git: gitIdentity(repo),
 		host: hostIdentity(),
 		readiness,
+		evidenceTier,
+		diagnosticReasons,
+		lockBypassed,
 		partial: partialRun,
 		selectedParts,
+		executedParts,
 		problemCache,
 		reference: reference
 			? { key: reference.key, reused: reference.reused, generationMs: reference.meta.generationMs }
@@ -457,7 +488,18 @@ try {
 		console.log(
 			`${pass ? 'pass' : 'FAIL'}  ${id}  ${typeof value === 'number' ? value.toPrecision(3) : value}${limit === undefined ? '' : ` ≤ ${limit}`}${shift === undefined ? '' : `  (${(100 * shift).toFixed(3)} % ± ${(100 * se).toFixed(3)})`}`,
 		);
-	console.log(JSON.stringify({ partial: partialRun, problemCache, ...(record.reference ?? {}), ...record.clock }), file);
+	console.log(
+		JSON.stringify({
+			evidenceTier,
+			diagnosticReasons,
+			lockBypassed,
+			partial: partialRun,
+			problemCache,
+			...(record.reference ?? {}),
+			...record.clock,
+		}),
+		file,
+	);
 } finally {
 	releaseLock?.();
 	rmSync(folder, { recursive: true, force: true });

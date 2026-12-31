@@ -127,21 +127,49 @@ const PARTS = {
 	balance: null,
 	compare: LIT,
 };
-const onlyList = process.env.ONLY
-	? [...new Set(process.env.ONLY.split(',').map((s) => s.trim()).filter(Boolean))]
-	: null;
-if (onlyList) {
+let onlyList = null;
+if (process.env.ONLY !== undefined) {
+	onlyList = [...new Set(process.env.ONLY.split(',').map((s) => s.trim()).filter(Boolean))];
+	if (onlyList.length === 0) {
+		console.error(`ONLY is empty; expected comma-separated subset of ${Object.keys(PARTS).join(', ')}.`);
+		process.exit(2);
+	}
 	for (const part of onlyList) {
-		if (!Object.hasOwn(PARTS, part)) throw new Error(`ONLY=${part} is none of ${Object.keys(PARTS).join(', ')}.`);
+		if (!Object.hasOwn(PARTS, part)) {
+			console.error(`ONLY=${part} is none of ${Object.keys(PARTS).join(', ')}.`);
+			process.exit(2);
+		}
 	}
 }
-const asked = process.env.WORLDS === undefined ? WORLDS : process.env.WORLDS.split(',');
-for (const name of asked) if (!WORLDS.includes(name)) throw new Error(`WORLDS names ${JSON.stringify(name)}, which is none of ${WORLDS.join(', ')}.`);
+const asked =
+	process.env.WORLDS === undefined
+		? WORLDS
+		: [...new Set(process.env.WORLDS.split(',').map((s) => s.trim()).filter(Boolean))];
+if (asked.length === 0) {
+	console.error(`WORLDS is empty; expected comma-separated subset of ${WORLDS.join(', ')}.`);
+	process.exit(2);
+}
+for (const name of asked) {
+	if (!WORLDS.includes(name)) {
+		console.error(`WORLDS names ${JSON.stringify(name)}, which is none of ${WORLDS.join(', ')}.`);
+		process.exit(2);
+	}
+}
 const parts = onlyList ?? Object.keys(PARTS);
 /** Worlds that a part of this run looks at. The others are not planned. */
 const names = asked.filter((name) => parts.some((part) => PARTS[part]?.includes(name)));
 const worldsOf = (part) => (parts.includes(part) ? names.filter((name) => PARTS[part].includes(name)) : []);
-if (onlyList && onlyList.some((p) => PARTS[p]) && !names.length) throw new Error(`ONLY=${onlyList.join(',')} needs worlds in ${onlyList.flatMap((p) => PARTS[p] ?? []).join(', ')}, and WORLDS has none of them.`);
+// Reject any explicitly requested part whose required worlds were excluded by WORLDS (zero silent omission).
+if (onlyList) {
+	for (const part of onlyList) {
+		if (PARTS[part] && worldsOf(part).length === 0) {
+			console.error(
+				`ONLY includes ${part} which requires worlds [${PARTS[part].join(', ')}], none of which are in WORLDS=[${asked.join(', ')}].`,
+			);
+			process.exit(2);
+		}
+	}
+}
 /** What each part reported. A part that was asked for and reported nothing has failed. */
 const reports = Object.fromEntries(parts.filter((part) => !PARTS[part] || worldsOf(part).length).map((part) => [part, 0]));
 if (!Object.keys(reports).length) throw new Error('Nothing was asked for.');
@@ -156,18 +184,24 @@ if (names.length > 0) {
 		if (!planOnly) throw error;
 	}
 }
+const readiness = hostReadiness();
+const diagnosticReasons = [];
+if (onlyList) diagnosticReasons.push(`partial ONLY=${onlyList.join(',')}`);
+if (noLock) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock / NO_LOCK=1)');
+if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
+const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
 const problemProvenance = (name) => ({
 	problem: `gpu-photons/${name}`,
 	algorithm: 'planned-world/1',
 	precision: 'float64',
-	sampling: { world: name },
+	sampling: { world: name, groups: GROUPS ?? null },
 	generator: problemGen,
 });
 
 if (planOnly) {
 	const check = preflightResources(store, { workloadClass: 'gpu-timing', requireQuietHost: false });
-	const readiness = hostReadiness();
-	console.log(`gpu-photons dry-run plan · parts: ${parts.join(', ')} · worlds: ${names.join(', ') || 'none'}`);
+	console.log(`gpu-photons dry-run plan · parts: ${parts.join(', ')} · worlds: ${names.join(', ') || 'none'} · tier: ${evidenceTier}`);
+	if (diagnosticReasons.length > 0) console.log(`  diagnostic      : ${diagnosticReasons.join('; ')}`);
 	for (const name of names) {
 		if (!problemGen) {
 			console.log(`  world ${name.padEnd(10)} : preflight blocked (dependencies missing — run npm ci)`);
@@ -600,7 +634,17 @@ try {
 			failed = true;
 			console.log(`FAIL  ${part} compared nothing`);
 		}
-	console.log(JSON.stringify({ reports, problemCache, problemMs, all: Math.round(performance.now() - started) }));
+	console.log(
+		JSON.stringify({
+			evidenceTier,
+			diagnosticReasons,
+			lockBypassed: noLock,
+			reports,
+			problemCache,
+			problemMs,
+			all: Math.round(performance.now() - started),
+		}),
+	);
 } finally {
 	releaseLock?.();
 	if (!keep) rmSync(folder, { recursive: true, force: true });
