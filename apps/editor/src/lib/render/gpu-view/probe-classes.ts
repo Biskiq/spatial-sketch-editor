@@ -109,7 +109,11 @@ export async function createProbeSorter(
 			const buffers: GpuBuffer[] = [];
 			const objects: unknown[] = [];
 			const make = (size: number, usage: number) => {
-				const buffer = device.createBuffer({ size, usage });
+				const buffer = device.createBuffer({
+					size,
+					usage,
+					label: usage & USAGE.read ? `${OWNER}:read` : OWNER,
+				});
 				buffers.push(buffer);
 				return buffer;
 			};

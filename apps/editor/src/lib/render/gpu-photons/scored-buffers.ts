@@ -29,7 +29,11 @@ export async function readBack(
 	offset: number,
 	bytes: number,
 ): Promise<Uint32Array> {
-	const buffer = device.createBuffer({ size: Math.max(16, bytes), usage: USAGE.read | USAGE.to });
+	const buffer = device.createBuffer({
+		size: Math.max(16, bytes),
+		usage: USAGE.read | USAGE.to,
+		label: 'gpu-photons:read',
+	});
 	try {
 		const enc = device.createCommandEncoder();
 		enc.copyBufferToBuffer(from, offset, buffer, 0, bytes);

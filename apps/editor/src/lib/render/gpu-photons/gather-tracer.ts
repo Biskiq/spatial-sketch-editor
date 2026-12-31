@@ -782,7 +782,11 @@ export function createGpuGatherTracer(options: {
 		if (capacity && !lease) return null;
 		const buffers: GpuBuffer[] = [];
 		try {
-			const back = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+			const back = device.createBuffer({
+				size: bytes,
+				usage: USAGE.read | USAGE.to,
+				label: 'gpu-gather:read',
+			});
 			buffers.push(back);
 			const encoder = device.createCommandEncoder();
 			encoder.copyBufferToBuffer(from, at, back, 0, bytes);

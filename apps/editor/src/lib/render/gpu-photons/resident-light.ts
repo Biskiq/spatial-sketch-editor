@@ -431,7 +431,8 @@ export async function createResidentLightSolver(
 				const mine: GpuBuffer[] = [];
 				const ok = await hasRoom(device, () => {
 					for (const size of whole) {
-						const buffer = device.createBuffer({ size, usage });
+						const label = usage & USAGE.read ? `${OWNER}:read` : OWNER;
+						const buffer = device.createBuffer({ size, usage, label });
 						mine.push(buffer);
 						buffers.push(buffer);
 					}
