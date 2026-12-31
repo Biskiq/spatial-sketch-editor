@@ -1,0 +1,51 @@
+/**
+ * Frames that the GPU has not drawn yet.
+ *
+ * Nothing holds a page back that asks for frames faster than its GPU draws them: they queue up, and each
+ * shows a view as old as the queue is long. So a tick of the loop waits while as many are under way as it
+ * may be ahead. What asked for a frame still does at the next tick, which then draws the view of that moment.
+ */
+
+/** One is drawn while the next is written down, which keeps a slow GPU busy and a hand two frames away. */
+const AHEAD = 2;
+/** A device that has said nothing for so long is no reason to stop: it is lost, which others find out. */
+const STALL_MS = 1000;
+
+export type FramePacer = {
+	/** The loop with ticks left out while the GPU is behind. */
+	pace(tick: (time: number) => void): (time: number) => void;
+	stats(): { readonly ahead: number; readonly waited: number };
+};
+
+export function createFramePacer(options: {
+	/** Draws that went out so far: a tick without one is not a frame. */
+	readonly drawn: () => number;
+	/** Settles once the GPU is done with all it has been given; `null` where nothing can tell. */
+	readonly done: () => Promise<unknown> | null;
+	readonly ahead?: number;
+	readonly now?: () => number;
+}): FramePacer {
+	const { drawn, done, ahead = AHEAD, now = () => performance.now() } = options;
+	/** When each frame under way went out. */
+	const flying = new Set<{ readonly at: number }>();
+	let waited = 0;
+	return {
+		pace: (tick) => (time) => {
+			for (const frame of flying) if (now() - frame.at > STALL_MS) flying.delete(frame);
+			if (flying.size >= ahead) {
+				waited += 1;
+				return;
+			}
+			const before = drawn();
+			tick(time);
+			if (drawn() === before) return;
+			const work = done();
+			if (work === null) return;
+			const frame = { at: now() };
+			flying.add(frame);
+			const land = () => void flying.delete(frame);
+			void work.then(land, land);
+		},
+		stats: () => ({ ahead: flying.size, waited }),
+	};
+}

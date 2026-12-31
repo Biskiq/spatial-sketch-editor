@@ -20,7 +20,9 @@
  * No GPU, DOM, timer or Svelte dependency is created here: the host injects the
  * canvas, the attempt and the optional test clock.
  */
+import { createFramePacer, type FramePacer } from './frame-pacing';
 import { deviceUnheld } from './gpu-view/device-leave';
+import type { GpuDevice } from './gpu-view/device';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { Camera, Scene } from 'three';
 import { createFramePresenter, type FramePresenter } from './presentation/frame-presenter';
@@ -87,6 +89,7 @@ function createFacade(
 	retire: () => void,
 	counts: { forwarded: number; blocked: number; empty: number },
 	presenter: FramePresenter,
+	pacer: FramePacer,
 ): WebGPURenderer {
 	const facade = new Proxy(renderer, {
 		get(target, property, receiver) {
@@ -120,6 +123,11 @@ function createFacade(
 					return undefined;
 				};
 			}
+			// The surface's own loop keeps no more than a frame or two ahead of the GPU. Captures and
+			// snapshots draw outside of it and are never left out.
+			if (property === 'setAnimationLoop')
+				return (loop: ((time: number) => void) | null): unknown =>
+					target.setAnimationLoop(loop && pacer.pace(loop));
 			// Threlte calls dispose inside a synchronous try/catch and never awaits
 			// its result. The owner's idempotent retirement is the one disposal path.
 			if (property === 'dispose') return (): void => void retire();
@@ -177,12 +185,17 @@ export function createRendererGeneration(options: {
 		rawRender: rawRenderOf(renderer),
 		onPresented: options.onPresented,
 	});
+	const pacer = createFramePacer({
+		drawn: () => counts.forwarded,
+		done: () => (webgpuDevice(renderer) as GpuDevice | null)?.queue.onSubmittedWorkDone() ?? null,
+	});
 	const facade = createFacade(
 		renderer,
 		() => state === 'ready' && !retiring,
 		() => void retire(),
 		counts,
 		presenter,
+		pacer,
 	);
 
 	async function disposeOnce(): Promise<void> {

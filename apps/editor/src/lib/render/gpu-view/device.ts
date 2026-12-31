@@ -47,6 +47,8 @@ export type GpuEncoder = {
 export type GpuDevice = {
 	/** What one submission should take here, in milliseconds, when it is not the usual. */
 	readonly submissionMs?: number;
+	/** How long in all, in milliseconds, work had to wait here while the GPU was free for it. */
+	readonly heldMs?: () => number;
 	/** True when this handle relays to a Canvas `serveDevice` (already serialized under I1). */
 	readonly relayed?: true;
 	readonly limits: {

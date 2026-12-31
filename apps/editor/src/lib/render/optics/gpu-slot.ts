@@ -1,6 +1,6 @@
 /** G4 · the scene worker's turn at the one GPU slot of a Canvas. */
 import type { GpuDevice } from '../gpu-view/device';
-import type { OpticalCoordinator, OpticalRequestDescriptor } from './coordinator';
+import type { OpticalCoordinator, OpticalPurpose, OpticalRequestDescriptor } from './coordinator';
 
 /** Until work is offered again to a Canvas that takes none. */
 const REST_MS = 100;
@@ -28,6 +28,8 @@ export async function inGpuSlot(
 	descriptorNow: () => OpticalRequestDescriptor,
 	disposed: () => boolean,
 	submit: () => void | Promise<void>,
+	/** What it is for, where that may change while it waits. */
+	purposeNow?: () => OpticalPurpose,
 ): Promise<SlotRun | null> {
 	while (!disposed()) {
 		const descriptor = descriptorNow();
@@ -42,6 +44,7 @@ export async function inGpuSlot(
 				.submit(token, {
 					kind: 'gpu',
 					producer: descriptor.producer,
+					...(purposeNow ? { purposeNow } : {}),
 					run: () => {
 						ran = true;
 						generation = coordinator.stats().deviceGeneration;

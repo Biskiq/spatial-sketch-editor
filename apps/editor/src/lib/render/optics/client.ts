@@ -16,6 +16,7 @@ import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
+	mostUrgent,
 	opticalRequest,
 	type OpticalCoordinator,
 	type OpticalPurpose,
@@ -302,7 +303,7 @@ export function createWorldOpticalQueries(
 				deviceService = serveDevice({
 					port: port1 as unknown as RelayPort,
 					device,
-					group: gpuGroup,
+					group: workerGroup,
 				});
 			});
 	}
@@ -326,7 +327,7 @@ export function createWorldOpticalQueries(
 					void canvasDevice()
 						.catch(() => null)
 						.then((device) => {
-							if (lent.has(end)) service = serveDevice({ port, device, group: gpuGroup });
+							if (lent.has(end)) service = serveDevice({ port, device, group: workerGroup });
 						});
 					return () => end('returned');
 				})
@@ -353,14 +354,39 @@ export function createWorldOpticalQueries(
 		return client;
 	};
 	let worker = newWorker();
+	/** What the worker is asked for now. */
+	const serving: Set<{ readonly purpose: OpticalPurpose }> = new Set();
+	async function served<T>(purpose: OpticalPurpose, run: () => Promise<T>): Promise<T> {
+		const unit = { purpose };
+		// The coordinator may be at it to start this very unit.
+		const tell = () => queueMicrotask(() => coordinator?.wake());
+		serving.add(unit);
+		tell();
+		try {
+			return await run();
+		} finally {
+			serving.delete(unit);
+			tell();
+		}
+	}
+	/**
+	 * What its GPU work is for: it comes in one order, so what is awaited most takes along all before it.
+	 * What nobody waits for any more is short, and memory goes once it is done.
+	 */
+	const servedNow = () => mostUrgent([...serving].map(({ purpose }) => purpose)) ?? 'coarse';
+	const workerGroup = (submit: () => void) => gpuGroup(submit, servedNow);
 	/** GPU work of the worker, or of what shows its light, in the slot of this Canvas. */
-	async function gpuGroup(submit: () => void | Promise<void>): Promise<SlotRun | null> {
+	async function gpuGroup(
+		submit: () => void | Promise<void>,
+		purposeNow?: () => OpticalPurpose,
+	): Promise<SlotRun | null> {
 		if (coordinator)
 			return inGpuSlot(
 				coordinator,
 				() => descriptorOf('optical-gpu', '1', 'refined', 'gpu'),
 				() => disposed,
 				submit,
+				purposeNow,
 			);
 		await submit();
 		return { error: null, retired: Promise.resolve(null) };
@@ -827,7 +853,8 @@ export function createWorldOpticalQueries(
 			...(options.beside ? { beside: true } : {}),
 			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
-			run: ({ yieldQuantum }) => run(combined, yieldQuantum ?? noopYield),
+			run: ({ yieldQuantum }) =>
+				served(descriptor.purpose, () => run(combined, yieldQuantum ?? noopYield)),
 		});
 		signal?.removeEventListener('abort', onAbort);
 		if (outcome.status === 'completed') return outcome.value;
@@ -872,7 +899,9 @@ export function createWorldOpticalQueries(
 
 	/** The solve on screen, so that the page can carry it through an edit of its lights. */
 	const liveKit = (job: LiveKitRequest, signal?: AbortSignal): Promise<LiveKitOutcome> =>
-		work<LiveKitOutcome>(SCENE_RECIPES.liveKit, job, 'presentation', signal);
+		served('presentation', () =>
+			work<LiveKitOutcome>(SCENE_RECIPES.liveKit, job, 'presentation', signal),
+		);
 
 	/** One G3 view tile: `onPass` receives each non-final pass of this epoch. */
 	const trace = (

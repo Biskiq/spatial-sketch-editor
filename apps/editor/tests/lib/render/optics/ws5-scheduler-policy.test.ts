@@ -257,6 +257,45 @@ describe('WS5 coordinator scheduling policy', () => {
 		expect(timerCount).toBe(1);
 	});
 
+	it('holds GPU work in the cooldown too, until it is for something more urgent', async () => {
+		let t = 0;
+		let timer: (() => void) | null = null;
+		const coord = createOpticalCoordinator({
+			now: () => t,
+			navigationCooldownMs: 150,
+			setTimer: (cb) => ((timer = cb), 1),
+			clearTimer: () => void (timer = null),
+		});
+		coord.bindAccepted({ project: 'p1', epoch: EPOCH_A, acceptedRevision: 'rev-1' });
+		const ran: string[] = [];
+		let purpose: 'refined' | 'coarse' = 'refined';
+		const group = (name: string) =>
+			coord.submit(coord.open(req('optical-gpu', 'refined')), {
+				kind: 'gpu',
+				purposeNow: () => purpose,
+				run: () => void ran.push(name),
+			});
+		coord.noteNavigation(0);
+		const first = group('first');
+		expect(ran).toEqual([]);
+		// Coarse light is asked for behind it: what comes before has to go now.
+		purpose = 'coarse';
+		coord.wake();
+		await first;
+		expect(ran).toEqual(['first']);
+		purpose = 'refined';
+		const second = group('second');
+		t = 100;
+		coord.noteNavigation(100);
+		t = 200;
+		coord.wake();
+		expect(ran).toEqual(['first']);
+		t = 251;
+		(timer as (() => void) | null)?.();
+		await second;
+		expect(ran).toEqual(['first', 'second']);
+	});
+
 	it('sustainedLatencyBreach triggers only when samples exceed target across window', () => {
 		let t = 0;
 		const coord = createOpticalCoordinator({

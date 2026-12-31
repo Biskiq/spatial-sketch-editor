@@ -42,6 +42,8 @@ export type DeviceServiceStats = {
 	readonly longestTurnMs: number;
 	/** Of the time from asking for the GPU slot to having it. */
 	readonly slotWaitMs: number;
+	/** The part of it in which the GPU had nothing left of what was here before. */
+	readonly heldMs: number;
 };
 
 /** Submissions of one group: together they stay below 25 ms. */
@@ -105,7 +107,10 @@ export function serveDevice(options: {
 		maps: 0,
 		longestTurnMs: 0,
 		slotWaitMs: 0,
+		heldMs: 0,
 	};
+	/** Since when the GPU is done with the last group. */
+	let freeSince = 0;
 	const reply = (message: RelayReply, transfer: Transferable[] = []) => {
 		if (!closed) port.postMessage(message, transfer);
 	};
@@ -383,7 +388,11 @@ export function serveDevice(options: {
 		else if ('write' in command) {
 			device!.queue.writeBuffer(objectOf(command.write), command.at, command.data);
 			stats = { ...stats, writtenBytes: stats.writtenBytes + command.data.byteLength };
-		} else if ('settled' in command) answer(command.settled, confirmed());
+		} else if ('settled' in command)
+			answer(
+				command.settled,
+				confirmed().then(() => stats.heldMs),
+			);
 		else if ('map' in command) {
 			const buffer = objectOf<GpuBuffer>(command.map);
 			const { offset, size, reply: id } = command;
@@ -551,10 +560,12 @@ export function serveDevice(options: {
 					if (closed) return;
 					retired = mine;
 					busy = true;
+					const now = performance.now();
 					stats = {
 						...stats,
 						groups: stats.groups + 1,
-						slotWaitMs: stats.slotWaitMs + performance.now() - asked,
+						slotWaitMs: stats.slotWaitMs + now - asked,
+						heldMs: stats.heldMs + now - Math.max(asked, freeSince),
 					};
 					runReady(true);
 				});
@@ -565,8 +576,10 @@ export function serveDevice(options: {
 				void ran.retired.then((reason) => {
 					retire(reason);
 					if (retired !== mine) return;
-					if (reason === null) busy = false;
-					else void close(reason);
+					if (reason === null) {
+						busy = false;
+						freeSince = performance.now();
+					} else void close(reason);
 				});
 				if (ran.error) throw ran.error;
 			}
