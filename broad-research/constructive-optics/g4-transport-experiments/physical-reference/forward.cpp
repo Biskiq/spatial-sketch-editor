@@ -502,7 +502,13 @@ void placeCells() {
 	}
 }
 constexpr int CLASSES = 7;
+// Light by what it met first of all things opaque: a plain face by its normal (0-5: x-, x+, y-, y+, z-, z+), flat
+// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). With the number of arrivals and the
+// largest one, so that a judge can see a mean that hangs on a few.
+const int FIRSTS = 10;
+struct Mode { double sum = 0, top = 0; long hits = 0; void add(double v) { sum += v; top = std::max(top, std::fabs(v)); hits++; } };
 struct Tally {
+	vector<Mode> modes = vector<Mode>(sensors.size() * CLASSES * FIRSTS);
 	V total[CLASSES]{};
 	vector<V> sensor; // by sensor and class
 	vector<V> cell; // direct, Q and returned
@@ -651,6 +657,7 @@ struct Aim { // straight lines along `d`, spread over the house with more of the
 void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 	V o, d, w;
 	bool first = true;
+	int met = 9;
 	if (l.kind == 3) {
 		const size_t k = std::upper_bound(patchPick.begin(), patchPick.end(), r() * patchTotal) - patchPick.begin();
 		const Patch &p = patches[std::min(k, patches.size() - 1)];
@@ -821,7 +828,11 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 						}
 					}
 					t.sensor[s * CLASSES + kind] = t.sensor[s * CLASSES + kind] + got;
-					if (defect == "direct-twice" && kind == 0) t.sensor[s * CLASSES + 1] = t.sensor[s * CLASSES + 1] + got;
+					if (luma(got) != 0) t.modes[(s * CLASSES + kind) * FIRSTS + met].add(luma(got));
+					if (defect == "direct-twice" && kind == 0) { // counted again, as if it came through a sheet
+						t.sensor[s * CLASSES + 1] = t.sensor[s * CLASSES + 1] + got;
+						if (luma(got) != 0) t.modes[(s * CLASSES + 1) * FIRSTS + met].add(luma(got));
+					}
 				}
 				if (q.nu) {
 					const int a = (u - q.u0) / BIN, b = (v - q.v0) / BIN;
@@ -835,6 +846,11 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 			}
 		}
 		if (m.black || (l.kind == 3 && !onward)) { t.absorbed += size(); return; }
+		if (met == 9) {
+			if (hit.kind == BODY) met = 7 + bodies[hit.index].kind;
+			else if (m.metal > .5) met = 6;
+			else for (int x = 0; x < 3; x++) if (std::fabs(hit.n[x]) > .5) met = 2 * x + (hit.n[x] > 0);
+		}
 		if (defect == "no-metal-first" && m.metal > .5 && !returned && !broad) { t.lost += size(); return; } // what reverse seldom finds
 		// One of the two lobes, then the light that it keeps.
 		const double gloss = m.eta > 0 ? luma(m.f0) + (1 - luma(m.f0)) * std::pow(1 - c, 5) : 0, matte = luma(m.under);
@@ -957,6 +973,8 @@ int main(int argc, char **argv) {
 		if (which != "all" && which != l.id) continue;
 		std::ofstream log(out + "." + l.id + ".batches");
 		log.precision(12);
+		std::ofstream modes(out + "." + l.id + ".modes");
+		modes.precision(12);
 		vector<V> sum(cells.size() * 3);
 		vector<double> square(cells.size() * 3);
 		std::mutex gate;
@@ -978,6 +996,8 @@ int main(int argc, char **argv) {
 				};
 				row("all", t.total);
 				for (size_t i = 0; i < sensors.size(); i++) row(sensors[i].name, &t.sensor[i * CLASSES]);
+				for (size_t i = 0; i < t.modes.size(); i++) if (const Mode &m = t.modes[i]; m.hits)
+					modes << b << ' ' << sensors[i / FIRSTS / CLASSES].name << ' ' << i / FIRSTS % CLASSES << ' ' << i % FIRSTS << ' ' << m.sum * per << ' ' << m.hits << ' ' << m.top * per << '\n';
 				log << b << " ledger " << t.sent * per << ' ' << t.escaped * per << ' ' << t.absorbed * per << ' ' << t.lost * per << ' ' << double(t.events) / photons << '\n';
 			}
 		});

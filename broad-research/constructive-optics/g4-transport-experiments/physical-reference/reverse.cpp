@@ -9,6 +9,7 @@
 // `day` leaves out what a sun or moon sends through a glass body before anything opaque (classes 2,
 // 5, 6 there): a chance meeting with a disc that small never ends. `glass` finds class 2 by aiming
 // at the bodies. Values are flux on the sensor, by the classes of `forward.cpp`.
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -146,6 +147,7 @@ std::vector<Glass> glasses;
 std::vector<Round> rounds;
 std::vector<Window> windows;
 struct Aim { Vec c; F r; };
+const int MOST = 256;
 std::vector<Aim> aims; // what glass or metal is worth a look, and its images in the panes
 static int skin(const std::string &id) {
 	static std::map<std::string, int> had;
@@ -363,6 +365,38 @@ static Meet meet(const Vec &o, const Vec &d) {
 	return m;
 }
 
+// Flat polished metal throws a sun as it is onto a small bright place, which a way back from afar would hardly
+// ever meet. Those places are found here with rays from the metal, and count among what is worth a look.
+static void thrown() {
+	std::map<std::array<int, 5>, std::pair<Vec, Vec>> places; // boxes of the landings, by plane and by squares of 15 cm
+	auto from = [&](const Vec &at, const Vec &up, const Vec &sun) {
+		auto beyond = [&](Vec o, const Vec &d) { // what is met, with the panes left out
+			Meet m = meet(o, d);
+			for (int i = 0; i < 6 && m.what == 2; i++) { o = add(o, d, m.t + OFF); m = meet(o, d); }
+			return std::pair(m, add(o, d, m.t));
+		};
+		if (in(sun, up) <= 0 || beyond(add(at, up, OFF), sun).first.what) return;
+		const auto [m, p] = beyond(add(at, up, OFF), add(mul(up, 2 * in(sun, up)), sun, -1));
+		if (m.what != 1 || skinOf[faces[m.id].skin].dead) return;
+		const std::array<int, 5> key{faces[m.id].axis, int(std::floor(faces[m.id].at * 1e4)), int(std::floor(p[0] / .15)), int(std::floor(p[1] / .15)), int(std::floor(p[2] / .15))};
+		auto &[lo, hi] = places.try_emplace(key, p, p).first->second;
+		for (int x = 0; x < 3; x++) lo[x] = std::min(lo[x], p[x]), hi[x] = std::max(hi[x], p[x]);
+	};
+	const int N = 96;
+	for (const Sun &q : suns) for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
+		const F u = (i + .5) / N, v = (j + .5) / N;
+		for (const Rect &f : faces) if (skinOf[f.skin].metal > .5 && skinOf[f.skin].a < .02) {
+			Vec at, up{};
+			at[f.axis] = f.at; up[f.axis] = f.sign;
+			at[f.axis == 0] = f.a0 + (f.a1 - f.a0) * u; at[f.axis == 2 ? 1 : 2] = f.b0 + (f.b1 - f.b0) * v;
+			from(at, up, q.to);
+		}
+		for (const Round &b : rounds) if (!b.sphere && skinOf[b.skin].a < .02 && std::hypot(u - .5, v - .5) < .5)
+			from({b.c[0] + 2 * b.r * (u - .5), b.c[1] + b.half, b.c[2] + 2 * b.r * (v - .5)}, {0, 1, 0}, q.to);
+	}
+	for (const auto &[key, box] : places) aims.push_back({mul(add(box.first, box.second), .5), len(add(box.second, box.first, -1)) / 2 + .02});
+}
+
 // ---- walking back ----
 typedef std::mt19937_64 Engine;
 static F draw(Engine &e) { return (e() >> 11) * 0x1.0p-53; }
@@ -390,16 +424,23 @@ struct Weight { // what the way back to the sensor leaves of light, in three cha
 		split = true; held = a[0]; c = {1, 1, 1};
 	}
 	F held = 1;
-	Vec give(const Vec &light) const {
+	int panes = 0; // those that the last stretch to a light goes through; they tint it by wavelength like all else
+	Vec give(Vec light) const {
+		if (!waves) for (int i = 0; i < panes; i++) light = by(light, paneColour);
 		if (!waves && !split) return by(c, light);
 		if (!waves) return mul(colours.down[step[0]], held * in(by(c, light), colours.up[step[0]]));
 		Vec s{};
-		for (int i = 0; i < n; i++) s = add(s, colours.down[step[i]], a[i] * in(light, colours.up[step[i]]) / n);
+		for (int i = 0; i < n; i++) s = add(s, colours.down[step[i]], a[i] * std::pow(in(paneColour, colours.up[step[i]]), panes) * in(light, colours.up[step[i]]) / n);
 		return s;
 	}
 	F size() const { F s = 0; for (int i = 0; i < n; i++) s += a[i]; return s / n; }
 };
-struct Sum { std::vector<Vec> v; }; // by source and class
+// Light by what it met first of all things opaque: a plain face by its normal (0-5: x-, x+, y-, y+, z-, z+), flat
+// polished metal (6), a metal ball (7), a metal cylinder (8), or nothing yet (9). With the number of arrivals and the
+// largest one, so that a judge can see a mean that hangs on a few.
+const int FIRSTS = 10;
+struct Mode { F sum = 0, top = 0; long hits = 0; void add(F v) { sum += v; top = std::max(top, std::fabs(v)); hits++; } };
+struct Sum { std::vector<Vec> v; std::vector<Mode> modes; }; // by source and class
 static F sheetBack(F c) { const F f = fresnel(c, 1.5); return 2 * f / (1 + f); }
 struct Path {
 	Engine &e;
@@ -411,7 +452,12 @@ struct Path {
 	bool shut = false; // light of a lamp without shadows does not come this way
 	bool chain = false; // glass since the last opaque surface
 	int sun0, lamp0, sky0;
-	void put(int source, int kind, const Vec &light) { Vec &s = out.v[source * CLASSES + kind]; s = add(s, w.give(light), scale); }
+	int met = 9; // what the light meets first is what the way back met last
+	void put(int source, int kind, const Vec &light) {
+		const Vec got = w.give(light);
+		Vec &s = out.v[source * CLASSES + kind]; s = add(s, got, scale);
+		if (const F y = lum(got) * scale; y != 0) out.modes[(source * CLASSES + kind) * FIRSTS + met].add(y);
+	}
 	int kind(bool sheets, bool d, bool g, bool glassFirst) const { return d ? (glassFirst ? 6 : 4) : g ? (glassFirst ? 5 : 3) : solid ? 2 : sheets ? 1 : 0; }
 
 	// All ways to a far light over the panes alone, from `p` toward `d`; `goal` is the light's own way.
@@ -421,15 +467,18 @@ struct Path {
 		if (m.what != 2 || depth > 7) return;
 		const F r = sheetBack(std::fabs(in(d, m.n)));
 		const Vec at = add(p, d, m.t);
-		toSun(add(at, m.n, -OFF), d, goal, mul(by(keep, paneColour), 1 - r), true, depth + 1, f);
+		w.panes++;
+		toSun(add(at, m.n, -OFF), d, goal, mul(keep, 1 - r), true, depth + 1, f);
+		w.panes--;
 		if (lum(keep) * r > 1e-6) { Vec b = d; const int x = windows[m.id].axis; b[x] = -b[x]; toSun(add(at, m.n, OFF), b, goal, mul(keep, r), true, depth + 1, f); }
 	}
-	void suns4(const Vec &p, const Vec &n, const std::function<void(int, const Vec &, const Vec &, bool)> &f) {
-		for (int s = 0; s < (int)suns.size(); s++) {
+	// `parts`: points of the disc. A polished face needs many, or a single lucky one carries the mean.
+	void suns4(const Vec &p, const Vec &n, int parts, const std::function<void(int, const Vec &, const Vec &, bool)> &f) {
+		for (int s = 0; s < (int)suns.size(); s++) for (int part = 0; part < parts; part++) {
 			const Sun &q = suns[s];
-			const F r = q.sin * std::sqrt(draw(e)), a = 2 * pi * draw(e);
+			const F r = q.sin * std::sqrt((part + draw(e)) / parts), a = 2 * pi * draw(e);
 			const Vec to = turnTo(q.to, {r * std::cos(a), r * std::sin(a), std::sqrt(1 - r * r)});
-			const Vec power = mul(q.L, pi * q.sin * q.sin); // per solid angle, over the density of the draw (cosines to 1e-5)
+			const Vec power = mul(q.L, pi * q.sin * q.sin / parts); // per solid angle, over the density of the draw (cosines to 1e-5)
 			for (int flip = 0; flip < 4; flip++) {
 				Vec d = to;
 				if (flip & 1) d[0] = -d[0];
@@ -457,7 +506,7 @@ struct Path {
 		const Vec at = add(p, d, m.t / far);
 		if (count && w.axis == windows[planes[count - 1]].axis && w.at == windows[planes[count - 1]].at)
 			toLamp(add(at, m.n, OFF), l, planes, count - 1, whole, mul(keep, r), true, shutHere, depth + 1, f);
-		if (l.shadow) toLamp(add(at, m.n, -OFF), l, planes, count, whole, mul(by(keep, paneColour), 1 - r), true, true, depth + 1, f);
+		if (l.shadow) { this->w.panes++; toLamp(add(at, m.n, -OFF), l, planes, count, whole, mul(keep, 1 - r), true, true, depth + 1, f); this->w.panes--; }
 	}
 	std::vector<std::vector<int>> &ways() {
 		static std::vector<std::vector<int>> all = [] {
@@ -513,11 +562,67 @@ struct Path {
 		for (const auto &[c, s] : ways) { const F k = in(d, c); if (k > 0 && 1 - k * k < s * s) density += .5 * k / (pi * s * s) / ways.size(); }
 		return d;
 	}
+	struct Spot { Vec d; F w, share; }; // a direction, how far about it to look, and how often
+	// Where polished metal shows a sun to `p`. Only where to look: a spot that is missed or hidden costs time, not truth.
+	static void shown(const Vec &p, const Vec &n, std::vector<Spot> &spots) {
+		const F wide = .02, tight = .0065; // the disc of the sun and the spread of the normals
+		// `at` is the place on the metal, `up` its normal. Most looks go where it is seen and the sun reaches it.
+		auto take = [&](const Vec &to, F w, const Vec &at, const Vec &up, const Vec &sun) {
+			if (in(to, n) <= -.02) return;
+			const Vec way = add(at, p, -1);
+			const Meet m = meet(p, norm(way));
+			const bool seen = in(norm(way), n) > 0 && m.t > len(way) - 1e-5 && meet(add(at, up, 1e-6), sun).what % 2 == 0;
+			const F share = seen ? 1 : .02;
+			for (; ; w = std::max(3 * w, wide * 1e-3)) { spots.push_back({to, std::min(w, wide), share}); if (w >= wide) break; }
+		};
+		for (const Sun &sun : suns) {
+			for (const Rect &f : faces) {
+				const Skin &k = skinOf[f.skin];
+				if (k.metal < .5 || k.a > .02) continue;
+				Vec d = sun.to;
+				if (d[f.axis] * f.sign <= 0) continue;
+				d[f.axis] = -d[f.axis];
+				const F t = (f.at - p[f.axis]) / d[f.axis], far = .02 * t + 1e-3;
+				const int u = f.axis == 0, v = f.axis == 2 ? 1 : 2;
+				if (t > 0 && p[u] + d[u] * t > f.a0 - far && p[u] + d[u] * t < f.a1 + far && p[v] + d[v] * t > f.b0 - far && p[v] + d[v] * t < f.b1 + far) {
+					Vec at, up{};
+					at[f.axis] = f.at; up[f.axis] = f.sign;
+					at[u] = std::clamp(p[u] + d[u] * t, f.a0 + 1e-4, f.a1 - 1e-4); at[v] = std::clamp(p[v] + d[v] * t, f.b0 + 1e-4, f.b1 - 1e-4);
+					take(d, tight, at, up, sun.to);
+				}
+			}
+			for (const Round &b : rounds) {
+				if (skinOf[b.skin].a > .02) continue;
+				const Vec q = add(p, b.c, -1);
+				if (b.sphere) {
+					Vec m = norm(add(norm(q), sun.to));
+					for (int i = 0; i < 60; i++) m = norm(add(m, norm(add(norm(add(q, m, -b.r)), sun.to))));
+					const Vec to = add(mul(m, b.r), q, -1);
+					const F far = len(to), c = in(sun.to, m);
+					if (c > 0) take(norm(to), tight / (1 + 2 * far / (b.r * std::max(c, .05))), add(b.c, m, b.r), m, sun.to);
+					continue;
+				}
+				// The lid, then the side, where light keeps its fall.
+				Vec d = sun.to; d[1] = -d[1];
+				const F t = (b.half - q[1]) / d[1];
+				if (t > 0 && std::hypot(q[0] + d[0] * t, q[2] + d[2] * t) < b.r + .02 * t + 1e-3) take(d, tight, add(p, d, t), {0, 1, 0}, sun.to);
+				const F flat = std::hypot(sun.to[0], sun.to[2]);
+				const Vec s2{sun.to[0] / flat, 0, sun.to[2] / flat}, q2{q[0], 0, q[2]};
+				if (len(q2) <= b.r) continue;
+				Vec m = norm(add(norm(q2), s2));
+				for (int i = 0; i < 60; i++) m = norm(add(m, norm(add(norm(add(q2, m, -b.r)), s2))));
+				Vec to = add(mul(m, b.r), q2, -1);
+				const F far = len(to), c = in(s2, m);
+				to[1] = sun.to[1] / flat * far;
+				if (c > 0 && std::fabs(q[1] + to[1]) < b.half + .05) take(norm(to), tight / (1 + 2 * far / (b.r * std::max(c, .05))), add(p, to), m, sun.to);
+			}
+		}
+	}
 	// A way out of a matte place, with its share of looks at the glass and metal.
 	Vec look(const Vec &p, const Vec &n, F share, F &density) {
 		if (mode == "glass" && n[1] > .5) for (const Glass &g : glasses) if (!g.sphere && len(add(p, g.c, -1)) < g.r) return below(g, n, density);
-		F omega[64], total = 0;
-		const int k = std::min<int>(aims.size(), 64);
+		F omega[MOST], total = 0;
+		const int k = aims.size();
 		for (int i = 0; i < k; i++) {
 			const Vec q = add(aims[i].c, p, -1);
 			const F dd = in(q, q), rr = aims[i].r * aims[i].r;
@@ -525,15 +630,30 @@ struct Path {
 			total += std::sqrt(omega[i]);
 		}
 		if (total == 0) share = 0;
-		// A polished face square to the axes shows a sun where a pane would: look there too.
-		const F narrow = .02, glance = mode == "day" ? .1 : 0;
-		auto turned = [&](int k) { Vec c = suns[k / 4].to; if (k & 1) c[0] = -c[0]; if (k & 2) c[2] = -c[2]; return c; };
-		const int turns = 4 * suns.size();
-		if (glance > 0 && draw(e) < glance) {
-			const F r = narrow * std::sqrt(draw(e)), a = 2 * pi * draw(e);
-			const Vec d = turnTo(turned(draw(e) * turns), {r * std::cos(a), r * std::sin(a), std::sqrt(1 - r * r)});
-			density = mixed(p, n, d, omega, k, total, share);
-			density = (1 - glance) * density + glance * glances(d, turned, turns, narrow);
+		// Polished metal shows a sun in one small spot. The spots are worked out, and looked at often; and a
+		// polished face square to the axes may show it after a pane has turned it, so all turns get some looks.
+		const F narrow = .02, glance = mode == "day" ? .05 : 0;
+		auto turned = [&](int k) { Vec c = suns[k / 8].to; for (int x = 0; x < 3; x++) if (k >> x & 1) c[x] = -c[x]; return c; };
+		const int turns = 8 * suns.size();
+		static thread_local std::vector<Spot> spots;
+		spots.clear();
+		if (mode == "day") shown(p, n, spots);
+		F all = 0;
+		for (const Spot &q : spots) all += q.share;
+		const F often = std::min(.3, .3 * all), rest = 1 - glance - often;
+		auto whole = [&](const Vec &d) {
+			F sum = rest * mixed(p, n, d, omega, k, total, share);
+			if (glance > 0) sum += glance * glances(d, turned, turns, narrow);
+			for (const Spot &q : spots) { const F c = in(d, q.d); if (c > 0 && len(add(d, q.d, -c)) < q.w) sum += often * q.share / all * c / (pi * q.w * q.w); }
+			return sum;
+		};
+		if (const F way = draw(e); way < glance + often) {
+			Spot q{{}, narrow, 0};
+			if (way < glance) q.d = turned(draw(e) * turns);
+			else { F u = draw(e) * all; size_t i = 0; while (i + 1 < spots.size() && u >= spots[i].share) u -= spots[i++].share; q = spots[i]; }
+			const F r = q.w * std::sqrt(draw(e)), a = 2 * pi * draw(e);
+			const Vec d = turnTo(q.d, {r * std::cos(a), r * std::sin(a), std::sqrt(1 - r * r)});
+			density = whole(d);
 			return d;
 		}
 		Vec d;
@@ -549,7 +669,7 @@ struct Path {
 			const F z = 1 - omega[i] * draw(e), a = 2 * pi * draw(e), s = std::sqrt(std::max(0., 1 - z * z));
 			d = turnTo(norm(add(aims[i].c, p, -1)), {s * std::cos(a), s * std::sin(a), z});
 		}
-		density = (1 - glance) * mixed(p, n, d, omega, k, total, share) + (glance > 0 ? glance * glances(d, turned, turns, narrow) : 0);
+		density = whole(d);
 		return d;
 	}
 	template <class T> static F glances(const Vec &d, const T &turned, int turns, F narrow) {
@@ -593,7 +713,7 @@ struct Path {
 				if (!(open && closed)) put(source, 4, by(light, m));
 				if (!(open && (closed || shut))) put(source, returned ? 4 : 3, by(light, g));
 			};
-			if (mode == "day") suns4(p, n, [&](int i, const Vec &d, const Vec &l, bool t) { join(sun0 + i, d, l, t, false, false); });
+			if (mode == "day") suns4(p, n, s && s->a < .02 ? 16 : 1, [&](int i, const Vec &d, const Vec &l, bool t) { join(sun0 + i, d, l, t, false, false); });
 			else lamps3(p, n, [&](int i, const Vec &d, const Vec &l, bool t, bool c) { join(lamp0 + i, d, l, t, c, true); });
 		}
 		// Go on by one lobe.
@@ -655,6 +775,11 @@ struct Path {
 			if (c > 0 && 1 - c * c < suns[i].sin * suns[i].sin) put(sun0 + i, 2, suns[i].L);
 		}
 	}
+	void meets(const Meet &m, const Skin &s) {
+		if (m.what == 3) met = rounds[m.id].sphere ? 7 : 8;
+		else if (s.metal > .5) met = 6;
+		else for (int x = 0; x < 3; x++) if (std::fabs(m.n[x]) > .5) met = 2 * x + (m.n[x] > 0);
+	}
 	void run() {
 		for (int turn = 0; turn < 4000; turn++) {
 			if (inside >= 0) {
@@ -671,6 +796,7 @@ struct Path {
 					const Vec o = mul(way, -1);
 					const Meet m = meet({p[0], p[1] + 1e-7, p[2]}, {0, -1, 0});
 					inside = -1;
+					if (m.what == 1) meets(m, skinOf[faces[m.id].skin]);
 					if (m.what != 1 || !vertex({p[0], p[1] + 1e-7 - m.t, p[2]}, m.n, &skinOf[faces[m.id].skin], o, 0, false, .15)) return;
 					continue;
 				}
@@ -704,6 +830,7 @@ struct Path {
 			}
 			const Skin &s = skinOf[m.what == 1 ? faces[m.id].skin : rounds[m.id].skin];
 			if (s.dead || c <= 0 || mode == "glass") return;
+			meets(m, s);
 			if (!vertex(p, m.n, &s, mul(way, -1), 0, false, .15)) return;
 			const F size = w.size();
 			if (!(size > 0)) return;
@@ -770,6 +897,9 @@ int main(int argc, char **argv) {
 		Bank &b = bank[r.axis];
 		b.at.push_back(r.at); b.a0.push_back(r.a0); b.b0.push_back(r.b0); b.a1.push_back(r.a1); b.b1.push_back(r.b1); b.id.push_back(i);
 	}
+	if (mode == "day") thrown();
+	if (getenv("AIMS")) std::cerr << aims.size() << " aims\n";
+	if (aims.size() > MOST) { std::cerr << "too many places to look at: " << aims.size() << '\n'; return 1; }
 	if (mode == "audit") {
 		Vec o, d;
 		while (scanf("%lf %lf %lf %lf %lf %lf", &o[0], &o[1], &o[2], &d[0], &d[1], &d[2]) == 6) {
@@ -801,11 +931,11 @@ int main(int argc, char **argv) {
 	for (auto &s : suns) ids.push_back(s.id);
 	for (auto &s : lamps) ids.push_back(s.id);
 	for (auto &s : skies) ids.push_back(s.id);
-	std::vector<std::ofstream> logs;
+	std::vector<std::ofstream> logs, modes;
 	for (int i = 0; i < count; i++) {
 		const bool lamp = i >= lamp0 && i < sky0, sky = i >= sky0;
-		logs.emplace_back();
-		if ((mode == "lamps") == lamp && !(mode == "glass" && sky)) { logs.back().open(out + "." + ids[i] + ".batches"); logs.back().precision(12); }
+		logs.emplace_back(); modes.emplace_back();
+		if ((mode == "lamps") == lamp && !(mode == "glass" && sky)) { logs.back().open(out + "." + ids[i] + ".batches"); logs.back().precision(12); modes.back().open(out + "." + ids[i] + ".modes"); modes.back().precision(12); }
 	}
 	std::mutex gate;
 	std::atomic<int> next{0};
@@ -817,7 +947,7 @@ int main(int argc, char **argv) {
 			const Sensor &q = sensors[job % sensors.size()];
 			std::seed_seq mix{uint32_t(seed), uint32_t(b), uint32_t(job % sensors.size()), uint32_t(mode[0]), 0x5e25u};
 			Engine e(mix);
-			Sum sum{std::vector<Vec>(count * CLASSES)};
+			Sum sum{std::vector<Vec>(count * CLASSES), std::vector<Mode>(count * CLASSES * FIRSTS)};
 			const F area = (q.r.a1 - q.r.a0) * (q.r.b1 - q.r.b0);
 			Vec n{};
 			n[q.r.axis] = q.r.sign;
@@ -846,6 +976,8 @@ int main(int argc, char **argv) {
 				logs[i] << b << ' ' << q.name;
 				for (int c = 0; c < CLASSES; c++) for (int k = 0; k < 3; k++) logs[i] << ' ' << sum.v[i * CLASSES + c][k];
 				logs[i] << '\n';
+				for (int k = 0; k < CLASSES * FIRSTS; k++) if (const Mode &m = sum.modes[i * CLASSES * FIRSTS + k]; m.hits)
+					modes[i] << b << ' ' << q.name << ' ' << k / FIRSTS << ' ' << k % FIRSTS << ' ' << m.sum << ' ' << m.hits << ' ' << m.top << '\n';
 			}
 		}
 	});

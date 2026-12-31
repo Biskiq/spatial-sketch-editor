@@ -1,0 +1,12 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+j-cylinder-floor 1 1 0 16.8 8.8 17.6 9.6
+j-upper-east 1 1 4.5 21.6 9.4 22.8 10.6
+j-cross-wall 0 1 5.1 1.0 10.0 2.0 11.0
+j-south-ground 2 -1 15.9 8.0 1.0 9.5 2.0
+j-north-floor 1 1 0 19.0 3.2 20.5 4.4
+j-roof-corner 1 -1 8.5 2.0 2.0 4.0 4.0
+j-low-ceiling 1 -1 4.2 12.0 3.0 13.0 4.0
+j-upper-wall 0 1 0.1 5.5 8.0 6.5 9.0
+j-alcove-wall 0 -1 23.9 1.0 13.0 2.0 14.5
+# seen by an eye
+j-eye-upper 1 1 4.5 2.0 12.6 3.2 13.8 4.5 6.1 10.5

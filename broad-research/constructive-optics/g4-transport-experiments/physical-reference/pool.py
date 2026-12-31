@@ -1,21 +1,24 @@
-"""Do the two references agree on returned light alone? pool.py <forward prefix> <reverse prefix>
-Every sensor and light with returned light, each pair weighted by its precision: the mean of (reverse - forward) /
-forward over the returned classes. Reverse cannot find glass-first light of a sun or moon, so class 6 is left out there."""
-import sys, glob, os
+"""Do the two references agree on returned light alone? pool.py <room> <sensors file> <forward> <reverse> [batches]
+For each light, returned light summed over every frozen sensor, a batch at a time: sensors that share photons or paths
+vary together, and the spread of the sums holds that. No pair is left out and no weight comes from the noise. The mean over
+the lights is taken a batch at a time too, since reverse uses one path for all lights of a mode."""
+import sys
 import numpy as np
-from pair import load
-a, b = sys.argv[1:3]
-rows = []
-for f in sorted(glob.glob(f'{a}.*.batches')):
-    light = f[len(a) + 1:-8]
-    x, y, sun = load(f), load(f'{b}.{light}.batches'), os.path.exists(f'{b}-glass.{light}.batches')
-    for n in y:
-        p, q = (v[n][:, 4] if sun else v[n][:, 4] + v[n][:, 6] for v in (x, y))
-        if not p.mean() or not q.mean(): continue
-        se = np.hypot(p.std(ddof=1), q.std(ddof=1)) / len(p) ** .5 / p.mean()
-        rows.append(((q.mean() / p.mean() - 1), se, light, n))
-d, e = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
-near = e < .05 # pairs that resolve something; the weights of the rest follow their own noise
-w = np.maximum(e[near], .002) ** -2.
-mean, se = (w * d[near]).sum() / w.sum(), (w ** 2 * e[near] ** 2).sum() ** .5 / w.sum()
-print(f'{near.sum()} of {len(d)} pairs with an error under 5%: returned light, reverse over forward {100 * mean:+.2f}% ±{100 * se:.2f}% (standard error), plain mean {100 * d[near].mean():+.2f}% ±{100 * d[near].std(ddof=1) / near.sum() ** .5:.2f}%')
+from scipy import stats
+import evidence
+def pool(room, sensors, a, b, count=8, inputs='inputs'):
+    names = evidence.sensors(sensors); lights, suns = evidence.lights(room, inputs); X, Y, out = [], [], []
+    for l in lights:
+        x, y = evidence.batches(f'{a}.{l}.batches', names, count), evidence.batches(f'{b}.{l}.batches', names, count)
+        kinds = [4] if l in suns else [4, 6]
+        x, y = (sum(v[n][:, kinds].sum(1) for n in names) for v in (x, y))
+        if not x.mean(): continue
+        m = x.mean(); X.append(x / m); Y.append(y / m)
+        out.append((l, y.mean() / m - 1, stats.t.ppf(.975, count - 1) * np.hypot(x.std(ddof=1), y.std(ddof=1) * 1) / count ** .5 / m))
+    x, y = np.mean(X, 0), np.mean(Y, 0)
+    out.append(('all lights alike', y.mean() - x.mean(), stats.t.ppf(.975, count - 1) * np.hypot(x.std(ddof=1), y.std(ddof=1)) / count ** .5))
+    return out
+if __name__ == '__main__':
+    try:
+        for l, d, h in pool(*sys.argv[1:5], int(sys.argv[5]) if len(sys.argv) > 5 else 8): print(f'{l:21s} returned light, reverse over forward {100*d:+6.2f}% ±{100*h:.2f}% (95%)')
+    except evidence.Refused as why: print('REFUSED', why); sys.exit(2)

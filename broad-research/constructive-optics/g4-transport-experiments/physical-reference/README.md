@@ -63,6 +63,37 @@ A short run to see that each new place gets light found one eye whose view was b
 was committed: reverse counts only what the eye sees, forward does not test it. `eyes.py` finds no blocked view at the
 scored eyes, so no scored number is touched.
 
+## Second holdout and canonical scoring, set before they ran
+
+An independent replay of `55d748fc9` found faults in reverse and in the judge. Both were mended (see *Repair* below), so both
+are tested again, on ten new places a room (`sensors/<room>-holdout-2.txt`), and the frozen sensors are scored for the
+first time with the canonical contact and wavelength tints. `score.sh` holds every seed and count. One run, no extension.
+`places.py` finds every place bare, and every eye's view free, in the rooms of both programs. The tolerance, the
+verdicts, Holm's correction and the holdout's pass rules are those above. What the judge adds can only take an `agrees`
+away: it refuses evidence that is not whole, charges histories that a side met too seldom, and charges the upper 95%
+bound of the glass-first share. Holm now runs over all lights of a room together, as the rule always said.
+
+**The holdout passes** in a room if 1. no pair `DIFFERS`; 2. the interval holds zero in at least 90% of the lit pairs;
+3. returned light of all sensors, all lights alike (`pool.py`), agrees within 1%; 4. of two forward runs with errors of
+4% and 10% planted in one, none `agrees`, and with none planted nothing `DIFFERS` (`planted.py`).
+
+**Controls** run on the frozen Gallery sensors (`controls.py`). From pilots with other seeds, a defect must be found where
+it moves the light that the judge compares by 5% or more and reverse can resolve it:
+
+| Defect | Must be `DIFFERS` at |
+| --- | --- |
+| `no-side-exit`, every side | sun: `amber-floor` (pilot −36%), `mirror-floor` (−8%) |
+| `hide-sliver` | sun: `dark-sliver` |
+| `direct-twice` | the 29 pairs of lamp and sensor with 5% or more direct light, listed in `controls.py` |
+| `no-next-side-exit`, the control that failed | nowhere. Light cannot leave a block of index 1.5 that way, so it is no test |
+
+Known beforehand: the defect also takes 7–17% of all light at `amber-ceiling`, `centre-ceiling`, `orb-floor` and
+`door-side`, but nearly all of that is glass-first, which reverse cannot see. It takes 9% at `amber-plinth`, where reverse is
+too noisy. RGB tints in place of wavelengths (0.3–0.5%) and the lost panel light (0.7% at `j-panel-floor`) are
+below what the judge can tell; `modes.py` shows them history by history. In a rehearsal with a tenth of the light and
+other seeds, one of 77 Gallery pairs was `DIFFERS` (east lamp, `j-west-ceiling`, about 60 arrivals a batch). With twenty
+times the light the two agree there. So a `DIFFERS` at a pair whose thin charge is large may be chance. The rule still counts it as a failure.
+
 ## Results
 
 Units are lumens. `results/` holds the full tables: `<room>-1` the first scored runs, `<room>-2` after the
