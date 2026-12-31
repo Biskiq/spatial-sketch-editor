@@ -1,0 +1,10 @@
+gallery forward
+{"room": "gallery", "rays": 60000, "began within matter or met a back": 9040, "compared": 50960, "different": 1, "largest gap on flat faces (m)": 1.0000041081716847e-06, "largest gap on round bodies (m)": 0.0025604664572461016}
+  at [1.8572 0.84   2.9683] theirs 1 0.36642 0.5510503732084231 ours [3.         0.08458918] 0.0 from [2.077 0.905 2.682]
+gallery reverse
+{"room": "gallery", "rays": 60000, "began within matter or met a back": 8905, "compared": 51095, "different": 1, "largest gap on flat faces (m)": 1.0000041081716847e-06, "largest gap on round bodies (m)": 0.0025604664572461016}
+  at [1.8572 0.84   2.9683] theirs 1 0.36642 0.5510503732084231 ours [3.         0.08458918] 0.0 from [2.077 0.905 2.682]
+hall forward
+{"room": "hall", "rays": 60000, "began within matter or met a back": 6746, "compared": 53254, "different": 0, "largest gap on flat faces (m)": 9.999976907716297e-07, "largest gap on round bodies (m)": 0.002493539971628315}
+hall reverse
+{"room": "hall", "rays": 60000, "began within matter or met a back": 6691, "compared": 53309, "different": 0, "largest gap on flat faces (m)": 7.629448695839069e-07, "largest gap on round bodies (m)": 0.002493539971628315}

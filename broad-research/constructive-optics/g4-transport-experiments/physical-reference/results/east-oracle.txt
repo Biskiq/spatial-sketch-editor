@@ -1,0 +1,33 @@
+12 comparisons; mean t^2 0.80; differing after Holm at 5%: 0
+sun            plinth-e        gloss              0.79653     0.77643 diff    2.588% ±1.703%  t   1.52  Holm p 1  of sensor 0.037%
+sun            plinth-w        gloss              0.10787     0.10542 diff    2.319% ±1.700%  t   1.36  Holm p 1  of sensor 0.058%
+sun            plinth-n        sheet               5.5623      5.5881 diff   -0.462% ±0.361%  t  -1.28  Holm p 1  of sensor 0.150%
+sun            plinth-top      sheet               14.792      14.758 diff    0.227% ±0.204%  t   1.11  Holm p 1  of sensor 0.105%
+sun            plinth-top      solid               12.412      12.384 diff    0.228% ±0.216%  t   1.05  Holm p 1  of sensor 0.093%
+sun            floor           solid               10.516      10.538 diff   -0.204% ±0.284%  t  -0.72  Holm p 1  of sensor 0.000%
+sun            floor           sheet               178.74       178.7 diff    0.027% ±0.039%  t   0.67  Holm p 1  of sensor 0.001%
+sun            floor           gloss              0.68744     0.68492 diff    0.367% ±0.659%  t   0.56  Holm p 1  of sensor 0.000%
+sun            plinth-top      gloss             0.047403    0.047646 diff   -0.509% ±1.375%  t  -0.37  Holm p 1  of sensor 0.002%
+sun            plinth-s        gloss              0.22313     0.22388 diff   -0.336% ±1.382%  t  -0.24  Holm p 1  of sensor 0.064%
+sun            plinth-e        sheet               28.138      28.136 diff    0.009% ±0.115%  t   0.07  Holm p 1  of sensor 0.091%
+sun            plinth-n        gloss              0.46731     0.46738 diff   -0.015% ±1.844%  t  -0.01  Holm p 1  of sensor 0.064%
+14 comparisons; mean t^2 3.14; differing after Holm at 5%: 1
+sky            plinth-e        solid            5.052e-05  1.2185e-05 diff  314.611% ±54.109%  t   5.81  Holm p 0.000144  of sensor 0.000%
+sky            plinth-w        gloss             0.048666    0.047236 diff    3.029% ±2.182%  t   1.39  Holm p 1  of sensor 0.049%
+sky            floor           sheet               6.2687      6.2474 diff    0.340% ±0.264%  t   1.28  Holm p 1  of sensor 0.003%
+sky            plinth-top      solid               1.6454      1.6179 diff    1.703% ±1.389%  t   1.23  Holm p 1  of sensor 0.612%
+sky            floor           solid               1.1882      1.1738 diff    1.225% ±1.049%  t   1.17  Holm p 1  of sensor 0.002%
+sky            plinth-n        gloss             0.046115    0.047348 diff   -2.603% ±2.264%  t  -1.15  Holm p 1  of sensor 0.050%
+sky            plinth-s        gloss             0.044658    0.045301 diff   -1.420% ±1.897%  t  -0.75  Holm p 1  of sensor 0.041%
+sky            plinth-s        sheet             0.015725     0.01463 diff    7.483% ±10.577%  t   0.71  Holm p 1  of sensor 0.075%
+sky            plinth-n        sheet             0.030679    0.032694 diff   -6.164% ±9.684%  t  -0.64  Holm p 1  of sensor 0.148%
+sky            floor           gloss              0.10469     0.10555 diff   -0.806% ±1.300%  t  -0.62  Holm p 1  of sensor 0.000%
+sky            plinth-top      sheet              0.16614     0.16892 diff   -1.646% ±3.413%  t  -0.48  Holm p 1  of sensor 0.157%
+sky            plinth-e        gloss              0.04202     0.04173 diff    0.693% ±2.080%  t   0.33  Holm p 1  of sensor 0.041%
+sky            plinth-top      gloss            0.0053223   0.0053625 diff   -0.750% ±2.264%  t  -0.33  Holm p 1  of sensor 0.003%
+sky            plinth-e        sheet              0.42104     0.42468 diff   -0.857% ±3.196%  t  -0.27  Holm p 1  of sensor 0.647%
+thin air under the block, against the oracle's touching block
+12 comparisons; mean t^2 1666.85; differing after Holm at 5%: 2
+sun            plinth-top      solid               8.4125      12.384 diff  -32.070% ±0.227%  t -141.35  Holm p 1.91e-29  of sensor 0.117%
+sun            plinth-top      gloss             0.044668    0.047646 diff   -6.249% ±1.749%  t  -3.57  Holm p 0.0257  of sensor 0.003%
+sun            plinth-top      sheet               14.811      14.758 diff    0.357% ±0.211%  t   1.69  Holm p 1  of sensor 0.129%

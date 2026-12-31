@@ -6,6 +6,9 @@
 
 [Draft #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) retains the reviewed sequence, including the C1 corrections in `99f371596`, the [checkpoint decisions](#checkpoint-decisions), the [open evidence](#open-items) and each transfer. These reviews stand within their original scope. The [reconciliation](./g4-roadmap.md#decision-and-qualification) maps outstanding claims to their new owners.
 
+**Checkpoint 05, independent references: submitted, unreviewed.** [Rules, results, corrections and limits](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md).
+Separate forward and reverse FP64 references of the Gallery and Hall show no difference at 328 pairs of light and sensor. 135 agree within 3% at the declared precision and 193 stay open. Production's totals by source agree with the forward reference. The west lamp offset was noise and the Hall sky outliers are a sampling tail. **Open:** production's returned light is about 5% low on the surfaces it dominates, against 0.75% for patches. The contact of the Gallery block with its plinth moves a third of the light that the block sends there, and needs a decision. No adoption on open pairs.
+
 ## Historical evidence
 
 All instructions, next steps and status claims in the checkpoint records below describe their pinned work. They do not dispatch another pass. See the [earlier C2 dispatch and commands](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
@@ -203,7 +206,7 @@ against shipped code at four times B's count (four salts):
 The paired salts drew low for shipped. No count-dependent bias shows; the test would miss one smaller than about 3% (Hall)
 or 1.3% (Gallery). **This is a convergence control, not an independent physical reference.** No independent tracer covers
 the Gallery or Hall. Other streams' base-tile sums agree within 0.6%; `sky` forward on the Hall, at eight times the roots,
-has 159 of the base tiles beyond |z| = 5 and was not laddered.
+has 159 of the base tiles beyond |z| = 5 and was not laddered. [Checkpoint 05](#current-handoff) later added independent references and found such tiles to be a sampling tail.
 
 **Independent reference.** `c2-oracle` (sun and sky, committed seeds and counts) on `2b884560c` gives probe
 results identical to the committed ones in all 22 tests. The one disagreement, `subset:broad`, is the committed
@@ -745,7 +748,7 @@ Historical IDs trace evidence to the [new owners](./g4-roadmap.md#decision-and-q
 - **Air** — fog and cloud solvers reported publication without a Stage draw. Preserve the [withholding decision](./g4-synthesis.md#cp3c2-transport-and-accuracy). Find the actual missing material in `ws8U`, `ws8Dielectric` and `matteCourt` before assigning a cause.
 - **Eligibility to reconcile** — layered and wet materials, response families, camera media and dispersive replay in view. Emissive meshes, starts inside glass and sky guides in photons. Separate receivers and tilted sheets in gather. Unqualified solids in exchange. Keep explicit safe fallback for unsupported inputs. Distinguish a contract refusal from missing implementation.
 - **Cold misses at the rejected head**, means over eight gallery seeds. Base tiles 3,160/104,055, patches 1,043/6,933, footprints 1,994/26,919, charts 111/399 with 13 unsupported, interior flux 0.8/63 and peaks 12/63. Report all six and separate 5% field noise. Hall also misses, including 52/144 peaks over three diagnostic runs.
-- **Unseen** — nine gallery pairs across seeds. Moon to three north panes and sun to south pane in every round. Moon to mirror sphere, east lamp to mirror sphere and north-west pane, west lamp to north-east pane and mirror panel in some rounds. Hall had 19 unseen in at least one round. Keep seed-level identities in the [rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json). Earlier lamp and pane bounds were withdrawn. Direct occlusion does not cover reflected paths. West lamp offset −0.23 W against 53.05 W remains unresolved.
+- **Unseen** — nine gallery pairs across seeds. Moon to three north panes and sun to south pane in every round. Moon to mirror sphere, east lamp to mirror sphere and north-west pane, west lamp to north-east pane and mirror panel in some rounds. Hall had 19 unseen in at least one round. Keep seed-level identities in the [rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json). Earlier lamp and pane bounds were withdrawn. Direct occlusion does not cover reflected paths. The west lamp offset of −0.23 W against 53.05 W was noise, see [Checkpoint 05](#current-handoff).
 
 ## CP3C results
 

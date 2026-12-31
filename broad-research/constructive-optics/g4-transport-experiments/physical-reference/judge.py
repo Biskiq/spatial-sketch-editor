@@ -13,8 +13,9 @@ def main():
         for name in y:
             p, q = x[name].copy(), y[name].copy()
             left = 0
+            if not p.any() and not q.any(): continue
             if glass: # a sun: what the reverse way cannot find is set aside and told
-                left = p[:, 5:].sum(1).mean() / p.sum(1).mean()
+                left = p[:, 5:].sum(1).mean() / (p.sum(1).mean() or 1)
                 p[:, 5:] = 0; q[:, 2] = 0
             p, q = p.sum(1), q.sum(1)
             vp, vq = p.var(ddof=1) / len(p), q.var(ddof=1) / len(q)
@@ -22,11 +23,12 @@ def main():
             mean = q.mean()
             if glass: g = glass[name][:, 2]; mean += g.mean(); parts.append((g.var(ddof=1) / len(g), len(g)))
             var = sum(v for v, _ in parts)
-            if not var or not p.mean(): continue
+            size = p.mean() or mean # a side without light is judged, not passed over
+            if not var or not size: continue
             dof = var ** 2 / sum(v * v / (n - 1) for v, n in parts if v)
-            half = stats.t.ppf(.975, dof) * math.sqrt(var) / p.mean()
-            diff = mean / p.mean() - 1
-            rows.append([light, name, p.mean(), mean, diff, half, 2 * stats.t.sf(abs(diff) / (math.sqrt(var) / p.mean()), dof), left])
+            half = stats.t.ppf(.975, dof) * math.sqrt(var) / size
+            diff = (mean - p.mean()) / size
+            rows.append([light, name, p.mean(), mean, diff, half, 2 * stats.t.sf(abs(diff) / (math.sqrt(var) / size), dof), left])
     order = sorted(range(len(rows)), key=lambda i: rows[i][6]); top = 0
     for k, i in enumerate(order):
         top = max(top, min(1, rows[i][6] * (len(rows) - k))); rows[i].append(top)

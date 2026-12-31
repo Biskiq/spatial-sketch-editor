@@ -270,10 +270,10 @@ V sigmaOf(V t, double d) { return {-std::log(t.x) / d, -std::log(t.y) / d, -std:
 // between the glass and what is below, which is how production and the C2 oracle take it.
 constexpr double GAP = 1e-6;
 bool glued = false;
-void glassBlock(V c, double turn, V half) {
+void glassBlock(V c, double turn, V half, bool rests = true) {
 	Body b{3, c + V{0, GAP, 0}, std::sqrt(dot(half, half))};
 	b.half = half; b.ax = {std::cos(turn), 0, -std::sin(turn)}; b.az = {std::sin(turn), 0, std::cos(turn)};
-	b.glued = glued;
+	b.glued = glued && rests;
 	b.n = 1.49; b.cauchy = .008; b.sigma = sigmaOf({.96, .72, .36}, .8);
 	bodies.push_back(b);
 }
@@ -370,7 +370,7 @@ void hall() {
 	bodies.push_back({0, {20.5, 5.73, 6}, .38}); bodies.back().matter = matter("c731f92e");
 	bodies.push_back({1, {16, 1.21, 8}, .28, {0, .36, 0}}); bodies.back().matter = matter("08f532a0");
 	orb({9, 1.2, 8.5});
-	glassBlock({9, 1.25, 1.3}, 0, {.25, .4, .21});
+	glassBlock({9, 1.25, 1.3}, 0, {.25, .4, .21}, false);
 	houseLo = {-.1, -.3, -.1}; houseHi = {24.1, 8.8, 16.1};
 }
 
@@ -647,7 +647,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 			} else {
 				if (r() < interfaceR(k, 1 / n)) { d = d - ne * (2 * k); o = at - ne * 1e-12; }
 				else {
-					if (defect == "no-side-exit" && b.kind == 3 && std::fabs(dot(ne, came)) < .5) { t.lost += size(); return; }
+					if (b.kind == 3 && ((defect == "no-side-exit" && std::fabs(ne.y) < .5) || (defect == "no-next-side-exit" && std::fabs(dot(ne, came)) < .5))) { t.lost += size(); return; }
 					d = bend(d, ne * -1, n); o = at + ne * 1e-9; within = -1;
 				}
 				continue;

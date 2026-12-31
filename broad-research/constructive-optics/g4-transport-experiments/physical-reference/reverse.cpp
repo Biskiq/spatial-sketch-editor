@@ -525,6 +525,17 @@ struct Path {
 			total += std::sqrt(omega[i]);
 		}
 		if (total == 0) share = 0;
+		// A polished face square to the axes shows a sun where a pane would: look there too.
+		const F narrow = .02, glance = mode == "day" ? .1 : 0;
+		auto turned = [&](int k) { Vec c = suns[k / 4].to; if (k & 1) c[0] = -c[0]; if (k & 2) c[2] = -c[2]; return c; };
+		const int turns = 4 * suns.size();
+		if (glance > 0 && draw(e) < glance) {
+			const F r = narrow * std::sqrt(draw(e)), a = 2 * pi * draw(e);
+			const Vec d = turnTo(turned(draw(e) * turns), {r * std::cos(a), r * std::sin(a), std::sqrt(1 - r * r)});
+			density = mixed(p, n, d, omega, k, total, share);
+			density = (1 - glance) * density + glance * glances(d, turned, turns, narrow);
+			return d;
+		}
 		Vec d;
 		F u = draw(e);
 		if (u >= share) {
@@ -538,12 +549,21 @@ struct Path {
 			const F z = 1 - omega[i] * draw(e), a = 2 * pi * draw(e), s = std::sqrt(std::max(0., 1 - z * z));
 			d = turnTo(norm(add(aims[i].c, p, -1)), {s * std::cos(a), s * std::sin(a), z});
 		}
-		density = (1 - share) * std::max(0., in(d, n)) / pi;
+		density = (1 - glance) * mixed(p, n, d, omega, k, total, share) + (glance > 0 ? glance * glances(d, turned, turns, narrow) : 0);
+		return d;
+	}
+	template <class T> static F glances(const Vec &d, const T &turned, int turns, F narrow) {
+		F sum = 0;
+		for (int i = 0; i < turns; i++) { const F c = in(d, turned(i)); if (c > 0 && 1 - c * c < narrow * narrow) sum += c / (pi * narrow * narrow) / turns; }
+		return sum;
+	}
+	static F mixed(const Vec &p, const Vec &n, const Vec &d, const F *omega, int k, F total, F share) {
+		F density = (1 - share) * std::max(0., in(d, n)) / pi;
 		if (share > 0) for (int i = 0; i < k; i++) if (omega[i] > 0) {
 			const Vec q = add(aims[i].c, p, -1);
 			if (in(d, q) / len(q) >= 1 - omega[i]) density += share * std::sqrt(omega[i]) / total / (2 * pi * omega[i]);
 		}
-		return d;
+		return density;
 	}
 	int inside = -1;
 	// `s` null: the sensor counts all light by its cosine. Else light that leaves toward `o` by `lobe`.
@@ -577,6 +597,7 @@ struct Path {
 			else lamps3(p, n, [&](int i, const Vec &d, const Vec &l, bool t, bool c) { join(lamp0 + i, d, l, t, c, true); });
 		}
 		// Go on by one lobe.
+		if (s && lobe == 2 && s->eta == 0) return false; // no gloss to look at
 		Vec keep;
 		F pick = 0;
 		if (s && lobe == 2) pick = 1;
