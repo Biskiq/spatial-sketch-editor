@@ -212,6 +212,7 @@ export function assertValidSufficientStats(strata, provenance) {
 		}
 		const seenIndices = new Set();
 		const seenSeeds = new Set();
+		const requireIdentity = entry.deterministic !== true;
 		let hasAnyIndex = false;
 		let hasAnySeed = false;
 		for (let r = 0; r < entry.replicates.length; r += 1) {
@@ -222,14 +223,16 @@ export function assertValidSufficientStats(strata, provenance) {
 			if (rep.replicateIndex !== undefined || rep.batch !== undefined) hasAnyIndex = true;
 			if (rep.seed !== undefined) hasAnySeed = true;
 		}
+		const checkIndex = requireIdentity || hasAnyIndex;
+		const checkSeed = requireIdentity || hasAnySeed;
 		const provenanceSeeds = provenance.sampling.seeds;
 		const provenanceSeedKeys = new Set(provenanceSeeds.map((s) => stableJson(s)));
 
 		for (let r = 0; r < entry.replicates.length; r += 1) {
 			const rep = entry.replicates[r];
-			// Explicit replicate identity & completeness checks (replacing statistical-value deduplication)
+			// Explicit replicate identity & seed binding (mandatory for every reusable stochastic record)
 			let logicalIndex = r;
-			if (hasAnyIndex) {
+			if (checkIndex) {
 				if (
 					rep.replicateIndex !== undefined &&
 					rep.batch !== undefined &&
@@ -242,7 +245,7 @@ export function assertValidSufficientStats(strata, provenance) {
 				const idx = rep.replicateIndex ?? rep.batch;
 				if (!Number.isInteger(idx) || idx < 0 || idx >= expectedReplicates) {
 					throw new Error(
-						`stratum "${stratumId}" replicate ${r} has invalid replicate index ${JSON.stringify(idx)} (expected integer in 0..${expectedReplicates - 1})`,
+						`stratum "${stratumId}" replicate ${r} lacks valid explicit replicateIndex/batch (got ${JSON.stringify(idx)}, expected integer in 0..${expectedReplicates - 1})`,
 					);
 				}
 				if (seenIndices.has(idx)) {
@@ -251,12 +254,14 @@ export function assertValidSufficientStats(strata, provenance) {
 				seenIndices.add(idx);
 				logicalIndex = idx;
 			}
-			if (hasAnySeed) {
+			if (checkSeed) {
 				const seedOk =
 					(typeof rep.seed === 'number' && Number.isSafeInteger(rep.seed)) ||
 					(typeof rep.seed === 'string' && rep.seed.trim().length > 0);
 				if (!seedOk) {
-					throw new Error(`stratum "${stratumId}" replicate ${r} lacks a valid seed`);
+					throw new Error(
+						`stratum "${stratumId}" replicate ${r} lacks a valid explicit seed binding`,
+					);
 				}
 				const seedKey = stableJson(rep.seed);
 				if (seenSeeds.has(seedKey)) {
@@ -425,10 +430,10 @@ export function assertValidSufficientStats(strata, provenance) {
 				}
 			}
 		}
-		if (hasAnyIndex && seenIndices.size !== expectedReplicates) {
+		if (checkIndex && seenIndices.size !== expectedReplicates) {
 			throw new Error(`stratum "${stratumId}" has incomplete replicate index coverage`);
 		}
-		if (hasAnySeed && seenSeeds.size !== expectedReplicates) {
+		if (checkSeed && seenSeeds.size !== expectedReplicates) {
 			throw new Error(`stratum "${stratumId}" has incomplete replicate seed coverage`);
 		}
 	}

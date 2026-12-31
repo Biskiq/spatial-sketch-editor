@@ -727,11 +727,30 @@ export function machineCoordDir() {
 	return dir;
 }
 
+function validateHostLockRecord(record) {
+	if (!record || typeof record !== 'object' || Array.isArray(record)) {
+		return 'heavy-qualification.lock is not a JSON object';
+	}
+	if (!Number.isInteger(record.pid) || record.pid <= 0) {
+		return `heavy-qualification.lock has missing or malformed pid (${JSON.stringify(record.pid)})`;
+	}
+	if (typeof record.host !== 'string' || !record.host.trim()) {
+		return 'heavy-qualification.lock lacks valid host';
+	}
+	if (typeof record.owner !== 'string' || !record.owner.trim()) {
+		return 'heavy-qualification.lock lacks valid owner';
+	}
+	if (typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at))) {
+		return 'heavy-qualification.lock lacks valid timestamp';
+	}
+	return null;
+}
+
 /**
  * Exclusive lock for heavy qualification on this host (the physical M2).
  * Uses machine-level reservation identity (`machineCoordDir()`), independent of
  * `QEI_STORE`. Returns a release function, or throws with the holder when held
- * by a live process or unreadable lock file (fail-closed).
+ * by a live process or unreadable/malformed lock file (fail-closed).
  */
 export function acquireHostLock(_root, holder) {
 	const dir = machineCoordDir();
@@ -766,14 +785,19 @@ export function acquireHostLock(_root, holder) {
 				err.unreadable = true;
 				throw err;
 			}
-			if (
-				!current ||
-				typeof current !== 'object' ||
-				current.host !== hostname() ||
-				isAlive(current.pid)
-			) {
+			const recordErr = validateHostLockRecord(current);
+			if (recordErr) {
 				const err = new Error(
-					`heavy-qualification lock held by pid ${current?.pid ?? 'unknown'} (${current?.owner ?? 'unknown'}: ${current?.label ?? ''}) since ${current?.at ?? 'unknown'}`,
+					`heavy-qualification lock at ${path} is malformed (${recordErr}); refusing fail-closed`,
+				);
+				err.code = 'QEI_LOCKED';
+				err.holder = current;
+				err.unreadable = true;
+				throw err;
+			}
+			if (current.host !== hostname() || isAlive(current.pid)) {
+				const err = new Error(
+					`heavy-qualification lock held by pid ${current.pid} (${current.owner}: ${current.label ?? ''}) since ${current.at}`,
 				);
 				err.code = 'QEI_LOCKED';
 				err.holder = current;
@@ -791,8 +815,9 @@ export function lockStatus(_root) {
 	if (!existsSync(path)) return { held: false };
 	try {
 		const holder = JSON.parse(readFileSync(path, 'utf8'));
-		if (!holder || typeof holder !== 'object') {
-			return { held: true, holder: null, reason: 'malformed lock' };
+		const recordErr = validateHostLockRecord(holder);
+		if (recordErr) {
+			return { held: true, holder: null, reason: recordErr };
 		}
 		return { held: holder.host !== hostname() || isAlive(holder.pid), holder };
 	} catch {

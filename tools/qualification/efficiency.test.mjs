@@ -659,7 +659,9 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 			'op:solid': 'solid-hash-1',
 		},
 	};
-	const makeRep = (v) => ({
+	const makeRep = (v, idx) => ({
+		replicateIndex: idx,
+		seed: provenance.sampling.seeds[idx],
 		sum: v,
 		positiveRoots: 100,
 		maxAbsRoot: v / 50,
@@ -805,7 +807,12 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 		expectedStrata: ['s0'],
 		components: { 'op:pane': 'pane-hash-1' },
 	});
-	const rep8 = (rep) => Array.from({ length: 8 }, () => ({ ...rep }));
+	const rep8 = (rep) =>
+		provenance.sampling.seeds.map((seed, idx) => ({
+			replicateIndex: idx,
+			seed,
+			...rep,
+		}));
 	const badStatCases = [
 		// Positive absMass with maxAbsRoot === 0 (signed-only loophole)
 		[
@@ -913,6 +920,51 @@ test('numerical evidence enforces immutability, complete provenance, manifest in
 				},
 			}),
 		/duplicate replicate seed|does not match provenance/,
+	);
+
+	// Omitting BOTH replicateIndex/batch AND seed from ALL stochastic replicates MUST be rejected!
+	assert.throws(
+		() =>
+			saveNumericalEvidence(root, {
+				provenance: makeSingleStratumProv('omit-both-id-seed'),
+				strata: {
+					s0: {
+						dependencies: ['op:pane'],
+						replicates: equalLegitReplicates.map(
+							({ replicateIndex: _i, seed: _s, ...rest }) => rest,
+						),
+					},
+				},
+			}),
+		/lacks valid explicit replicateIndex\/batch/,
+	);
+	// Omitting ONLY seed from all stochastic replicates MUST be rejected!
+	assert.throws(
+		() =>
+			saveNumericalEvidence(root, {
+				provenance: makeSingleStratumProv('omit-only-seed'),
+				strata: {
+					s0: {
+						dependencies: ['op:pane'],
+						replicates: equalLegitReplicates.map(({ seed: _s, ...rest }) => rest),
+					},
+				},
+			}),
+		/lacks a valid explicit seed binding/,
+	);
+	// Omitting ONLY replicateIndex/batch from all stochastic replicates MUST be rejected!
+	assert.throws(
+		() =>
+			saveNumericalEvidence(root, {
+				provenance: makeSingleStratumProv('omit-only-index'),
+				strata: {
+					s0: {
+						dependencies: ['op:pane'],
+						replicates: equalLegitReplicates.map(({ replicateIndex: _i, ...rest }) => rest),
+					},
+				},
+			}),
+		/lacks valid explicit replicateIndex\/batch/,
 	);
 
 	// 10. Corrupted manifest tampering MUST be refused on load
@@ -1160,7 +1212,105 @@ test('hardware coordinator is machine-scoped across QEI_STORE, protects survivin
 			false,
 		);
 
-		// 5. Unreadable / corrupted coordinator state MUST fail closed conservatively without overwriting!
+		// 4b. Immediate child exits normally (code 0) while a process-group descendant survives:
+		//     Reservation MUST stay held until the entire attached process group has exited!
+		const gcMarkerFile = join(sharedCoordDir, 'grandchild-pid.txt');
+		const parentChildExitCode = new Promise((resolveDone) => {
+			const wrapper = spawn(
+				process.execPath,
+				[
+					coordCli,
+					'run',
+					'--class=gpu-timing',
+					'--owner=pgid-parent',
+					'--',
+					process.execPath,
+					'-e',
+					`const { spawn } = require('node:child_process');
+					 const { writeFileSync } = require('node:fs');
+					 const gc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 700)'], { stdio: 'ignore' });
+					 gc.unref();
+					 writeFileSync(${JSON.stringify(gcMarkerFile)}, JSON.stringify({ childPid: process.pid, gcPid: gc.pid }));
+					 process.exit(0);`,
+				],
+				{ cwd: repo, env: envStoreA, stdio: 'ignore' },
+			);
+			wrapper.on('exit', (code) => resolveDone(code));
+		});
+		// Wait until child has written the grandchild PID and itself exited normally
+		const gcDeadline = Date.now() + 3000;
+		while (Date.now() < gcDeadline) {
+			try {
+				const raw = readFileSync(gcMarkerFile, 'utf8');
+				if (raw.includes('gcPid')) break;
+			} catch {
+				/* waiting */
+			}
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		const { childPid: exitedChildPid, gcPid } = JSON.parse(readFileSync(gcMarkerFile, 'utf8'));
+		// Wait until immediate child PID is confirmed exited
+		const childExitDeadline = Date.now() + 2000;
+		while (Date.now() < childExitDeadline) {
+			try {
+				process.kill(exitedChildPid, 0);
+				await new Promise((r) => setTimeout(r, 20));
+			} catch {
+				break;
+			}
+		}
+		// Grandchild in the attached process group is still alive -> lease MUST remain held!
+		assert.doesNotThrow(() => process.kill(gcPid, 0), 'expected surviving grandchild');
+		assert.equal(
+			coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).gpuTiming.held,
+			true,
+		);
+		assert.throws(
+			() =>
+				acquireLease(root, {
+					workloadClass: 'gpu-timing',
+					owner: 'intruder-during-grandchild',
+					totalCores: 8,
+					coordDir: sharedCoordDir,
+				}),
+			{ code: 'COORD_CONFLICT' },
+		);
+		// Wait for grandchild to finish naturally; coordinator must then release & exit 0
+		assert.equal(await parentChildExitCode, 0);
+		assert.equal(
+			coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).gpuTiming.held,
+			false,
+		);
+
+		// Direct release() also refuses to drop lease while attached process group has a live member
+		const directRelease = acquireLease(root, {
+			workloadClass: 'cpu-heavy',
+			cores: 2,
+			owner: 'direct-pgid',
+			totalCores: 8,
+			coordDir: sharedCoordDir,
+		});
+		const bgProc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 2500)'], {
+			detached: true,
+			stdio: 'ignore',
+		});
+		directRelease.attachChild(bgProc.pid, { childPgid: bgProc.pid });
+		try {
+			const early = directRelease();
+			assert.equal(early.released, false);
+			assert.equal(coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).reservedCores, 2);
+		} finally {
+			try {
+				process.kill(-bgProc.pid, 'SIGKILL');
+			} catch {
+				/* already exited */
+			}
+			await new Promise((r) => bgProc.on('exit', r));
+		}
+		assert.equal(directRelease().released, true);
+		assert.equal(coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).reservedCores, 0);
+
+		// 5. Unreadable / corrupted / malformed individual lease records MUST fail closed without reclamation!
 		const statePath = join(sharedCoordDir, 'coord-state.json');
 		writeFileSync(statePath, '{corrupted-json');
 		const corruptStatus = coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir });
@@ -1200,19 +1350,136 @@ test('hardware coordinator is machine-scoped across QEI_STORE, protects survivin
 		// Corrupted file must NOT have been silently overwritten
 		assert.equal(readFileSync(statePath, 'utf8'), '{corrupted-json');
 
-		// Malformed schema also fails closed
-		writeFileSync(statePath, JSON.stringify({ format: 'wrong/99', gpuTiming: null, cpuHeavy: [] }));
+		// Malformed schema and individual malformed lease records (missing/bad PID, cores, owner, host, leaseId, at)
+		const validCpuLease = {
+			leaseId: 'lease-1',
+			workloadClass: 'cpu-heavy',
+			cores: 2,
+			owner: 'agent-a',
+			label: 'test',
+			pid: 999999,
+			host: coordStatus(root, { totalCores: 8, coordDir: sharedCoordDir }).host,
+			at: new Date().toISOString(),
+		};
+		const validGpuLease = {
+			leaseId: 'lease-gpu',
+			workloadClass: 'gpu-timing',
+			owner: 'agent-g',
+			label: 'test',
+			pid: 999999,
+			host: validCpuLease.host,
+			at: new Date().toISOString(),
+		};
+		const malformedStates = [
+			['wrong-format', { format: 'wrong/99', gpuTiming: null, cpuHeavy: [] }],
+			[
+				'gpu-missing-pid',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, pid: undefined }, cpuHeavy: [] },
+			],
+			[
+				'gpu-string-pid',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, pid: '1234' }, cpuHeavy: [] },
+			],
+			[
+				'gpu-missing-owner',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, owner: '' }, cpuHeavy: [] },
+			],
+			[
+				'gpu-missing-host',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, host: '' }, cpuHeavy: [] },
+			],
+			[
+				'gpu-missing-leaseId',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, leaseId: '' }, cpuHeavy: [] },
+			],
+			[
+				'gpu-bad-childPid',
+				{ format: 'biskiq-coord/2', gpuTiming: { ...validGpuLease, childPid: -5 }, cpuHeavy: [] },
+			],
+			[
+				'cpu-missing-cores',
+				{
+					format: 'biskiq-coord/2',
+					gpuTiming: null,
+					cpuHeavy: [{ ...validCpuLease, cores: undefined }],
+				},
+			],
+			[
+				'cpu-zero-cores',
+				{ format: 'biskiq-coord/2', gpuTiming: null, cpuHeavy: [{ ...validCpuLease, cores: 0 }] },
+			],
+			[
+				'cpu-bad-pid',
+				{ format: 'biskiq-coord/2', gpuTiming: null, cpuHeavy: [{ ...validCpuLease, pid: -1 }] },
+			],
+			[
+				'cpu-missing-at',
+				{
+					format: 'biskiq-coord/2',
+					gpuTiming: null,
+					cpuHeavy: [{ ...validCpuLease, at: 'not-a-date' }],
+				},
+			],
+			[
+				'cpu-wrong-class',
+				{
+					format: 'biskiq-coord/2',
+					gpuTiming: null,
+					cpuHeavy: [{ ...validCpuLease, workloadClass: 'gpu-timing' }],
+				},
+			],
+		];
+		for (const [label, badState] of malformedStates) {
+			const serialized = JSON.stringify(badState);
+			writeFileSync(statePath, serialized);
+			assert.throws(
+				() =>
+					acquireLease(root, {
+						workloadClass: 'cpu-heavy',
+						cores: 1,
+						owner: 'probe',
+						totalCores: 8,
+						coordDir: sharedCoordDir,
+					}),
+				{ code: 'COORD_STATE_UNREADABLE' },
+				`expected fail-closed refusal for malformed state "${label}"`,
+			);
+			// Malformed lease record MUST NOT be reaped or overwritten
+			assert.equal(readFileSync(statePath, 'utf8'), serialized, `state "${label}" was mutated`);
+		}
+
+		// Malformed heavy-qualification.lock (missing PID or owner) MUST also fail closed in both coord.mjs and qei.mjs
+		writeFileSync(
+			statePath,
+			JSON.stringify({ format: 'biskiq-coord/2', gpuTiming: null, cpuHeavy: [] }),
+		);
+		const heavyLockPath = join(sharedCoordDir, 'heavy-qualification.lock');
+		const badHeavy = JSON.stringify({
+			host: validCpuLease.host,
+			owner: 'x',
+			at: new Date().toISOString(),
+		});
+		writeFileSync(heavyLockPath, badHeavy);
 		assert.throws(
 			() =>
 				acquireLease(root, {
-					workloadClass: 'cpu-heavy',
-					cores: 1,
-					owner: 'c',
+					workloadClass: 'gpu-timing',
+					owner: 'probe-heavy',
 					totalCores: 8,
 					coordDir: sharedCoordDir,
 				}),
 			{ code: 'COORD_STATE_UNREADABLE' },
 		);
+		assert.equal(readFileSync(heavyLockPath, 'utf8'), badHeavy);
+		const prevCoordEnv = process.env.BISKIQ_COORD_DIR;
+		process.env.BISKIQ_COORD_DIR = sharedCoordDir;
+		try {
+			assert.throws(() => acquireHostLock(root, { owner: 'probe-qei' }), { code: 'QEI_LOCKED' });
+		} finally {
+			if (prevCoordEnv === undefined) delete process.env.BISKIQ_COORD_DIR;
+			else process.env.BISKIQ_COORD_DIR = prevCoordEnv;
+		}
+		assert.equal(readFileSync(heavyLockPath, 'utf8'), badHeavy);
 	} finally {
 		rmSync(sharedCoordDir, { recursive: true, force: true });
 		rmSync(storeA, { recursive: true, force: true });

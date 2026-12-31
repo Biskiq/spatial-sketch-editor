@@ -96,7 +96,8 @@ function isPidAliveWithStart(pid, expectedStartTime) {
 
 /**
  * Check whether any live process remains in a detached workload process group.
- * Guards against recycled PGIDs by requiring at least one member whose start
+ * Uses portable `ps -eo pid=,pgid=,lstart=` (identical on macOS and Linux) and
+ * guards against recycled PGIDs by requiring at least one member whose start
  * time is on/after the lease acquisition timestamp (with 5 s clock slack).
  */
 function isProcessGroupAlive(pgid, leaseAtIso) {
@@ -110,18 +111,19 @@ function isProcessGroupAlive(pgid, leaseAtIso) {
 	}
 	if (!pgAlive) return false;
 	try {
-		const out = execFileSync('ps', ['-o', 'pid=,lstart=', '-g', String(pgid)], {
+		const out = execFileSync('ps', ['-eo', 'pid=,pgid=,lstart='], {
 			encoding: 'utf8',
 			timeout: 2000,
 			stdio: ['ignore', 'pipe', 'ignore'],
 		}).trim();
 		if (!out) return false;
 		const leaseEpoch = leaseAtIso ? Date.parse(leaseAtIso) : Number.NaN;
-		if (!Number.isFinite(leaseEpoch)) return true;
 		for (const line of out.split(/\r?\n/)) {
-			const match = line.trim().match(/^(\d+)\s+(.+)$/);
+			const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
 			if (!match) continue;
-			const started = Date.parse(match[2].trim());
+			if (Number(match[2]) !== pgid) continue;
+			if (!Number.isFinite(leaseEpoch)) return true;
+			const started = Date.parse(match[3].trim());
 			if (!Number.isFinite(started) || started >= leaseEpoch - 5000) return true;
 		}
 		return false;
@@ -131,23 +133,87 @@ function isProcessGroupAlive(pgid, leaseAtIso) {
 	}
 }
 
-/**
- * Safe liveness check:
- * - unreadable or foreign-host leases are conservatively treated as alive;
- * - local leases stay alive if EITHER the coordinator PID OR its attached
- *   child PID OR any process in its detached child process group is still alive.
- */
-function isLeaseAlive(lease) {
+function isAttachedWorkloadAlive(lease) {
 	if (!isPlainObject(lease)) return false;
-	if (lease.unreadable) return true;
-	if (lease.host !== hostname()) return true;
-	if (isPidAliveWithStart(lease.pid, lease.pidStartTime)) return true;
 	if (Number.isInteger(lease.childPid) && lease.childPid > 0) {
 		if (isPidAliveWithStart(lease.childPid, lease.childPidStartTime)) return true;
 	}
 	if (Number.isInteger(lease.childPgid) && lease.childPgid > 0) {
 		if (isProcessGroupAlive(lease.childPgid, lease.at)) return true;
 	}
+	return false;
+}
+
+/**
+ * Validate an individual lease record before any liveness check or reclamation.
+ * Missing or malformed PID, core count, host, owner, timestamp, leaseId, or
+ * optional child metadata MUST fail closed rather than being reaped as stale.
+ */
+function validateLeaseRecord(lease, expectedClass, { allowLegacyHeavy = false } = {}) {
+	if (!isPlainObject(lease)) return `${expectedClass} lease is not an object`;
+	if (lease.unreadable) return `${expectedClass} lease is marked unreadable`;
+	if (!Number.isInteger(lease.pid) || lease.pid <= 0) {
+		return `${expectedClass} lease has missing or malformed pid (${JSON.stringify(lease.pid)})`;
+	}
+	if (typeof lease.host !== 'string' || !lease.host.trim()) {
+		return `${expectedClass} lease lacks valid host`;
+	}
+	if (typeof lease.owner !== 'string' || !lease.owner.trim()) {
+		return `${expectedClass} lease lacks valid owner`;
+	}
+	if (typeof lease.at !== 'string' || !Number.isFinite(Date.parse(lease.at))) {
+		return `${expectedClass} lease lacks valid timestamp`;
+	}
+	if (!allowLegacyHeavy) {
+		if (typeof lease.leaseId !== 'string' || !lease.leaseId.trim()) {
+			return `${expectedClass} lease lacks valid leaseId`;
+		}
+		if (lease.workloadClass !== expectedClass) {
+			return `${expectedClass} lease has invalid workloadClass (${JSON.stringify(lease.workloadClass)})`;
+		}
+	}
+	if (expectedClass === 'cpu-heavy') {
+		if (!Number.isInteger(lease.cores) || lease.cores < 1) {
+			return `cpu-heavy lease has missing or malformed cores (${JSON.stringify(lease.cores)})`;
+		}
+	}
+	if (lease.pidStartTime !== undefined && lease.pidStartTime !== null) {
+		if (typeof lease.pidStartTime !== 'string' || !lease.pidStartTime.trim()) {
+			return `${expectedClass} lease has malformed pidStartTime`;
+		}
+	}
+	if (lease.childPid !== undefined && lease.childPid !== null) {
+		if (!Number.isInteger(lease.childPid) || lease.childPid <= 0) {
+			return `${expectedClass} lease has malformed childPid (${JSON.stringify(lease.childPid)})`;
+		}
+	}
+	if (lease.childPgid !== undefined && lease.childPgid !== null) {
+		if (!Number.isInteger(lease.childPgid) || lease.childPgid <= 0) {
+			return `${expectedClass} lease has malformed childPgid (${JSON.stringify(lease.childPgid)})`;
+		}
+	}
+	if (lease.childPidStartTime !== undefined && lease.childPidStartTime !== null) {
+		if (typeof lease.childPidStartTime !== 'string' || !lease.childPidStartTime.trim()) {
+			return `${expectedClass} lease has malformed childPidStartTime`;
+		}
+	}
+	return null;
+}
+
+/**
+ * Safe liveness check (caller must validate lease schema first):
+ * - unreadable or foreign-host leases are conservatively treated as alive;
+ * - local leases stay alive if EITHER the coordinator PID OR its attached
+ *   child PID OR any process in its detached child process group is still alive.
+ */
+function isLeaseAlive(lease) {
+	if (!isPlainObject(lease)) return true;
+	if (lease.unreadable) return true;
+	if (typeof lease.host !== 'string' || !lease.host.trim()) return true;
+	if (!Number.isInteger(lease.pid) || lease.pid <= 0) return true;
+	if (lease.host !== hostname()) return true;
+	if (isPidAliveWithStart(lease.pid, lease.pidStartTime)) return true;
+	if (isAttachedWorkloadAlive(lease)) return true;
 	return false;
 }
 
@@ -240,11 +306,16 @@ function validateParsedState(parsed) {
 	if (parsed.format !== STATE_FORMAT) {
 		return `unsupported coord-state format ${JSON.stringify(parsed.format)}`;
 	}
-	if (parsed.gpuTiming !== null && !isPlainObject(parsed.gpuTiming)) {
-		return 'coord-state.json gpuTiming must be null or an object';
+	if (parsed.gpuTiming !== null) {
+		const gpuErr = validateLeaseRecord(parsed.gpuTiming, 'gpu-timing');
+		if (gpuErr) return `coord-state.json gpuTiming invalid: ${gpuErr}`;
 	}
-	if (!Array.isArray(parsed.cpuHeavy) || !parsed.cpuHeavy.every(isPlainObject)) {
+	if (!Array.isArray(parsed.cpuHeavy)) {
 		return 'coord-state.json cpuHeavy must be an array of lease objects';
+	}
+	for (let i = 0; i < parsed.cpuHeavy.length; i += 1) {
+		const cpuErr = validateLeaseRecord(parsed.cpuHeavy[i], 'cpu-heavy');
+		if (cpuErr) return `coord-state.json cpuHeavy[${i}] invalid: ${cpuErr}`;
 	}
 	return null;
 }
@@ -319,8 +390,9 @@ function readStateLocked(dir) {
 	if (existsSync(heavyPath)) {
 		try {
 			const parsed = JSON.parse(readFileSync(heavyPath, 'utf8'));
-			if (!isPlainObject(parsed)) {
-				unreadableState = 'malformed heavy-qualification.lock';
+			const heavyErr = validateLeaseRecord(parsed, 'gpu-timing', { allowLegacyHeavy: true });
+			if (heavyErr) {
+				unreadableState = `malformed heavy-qualification.lock: ${heavyErr}`;
 				heavyHolder = {
 					pid: null,
 					host: hostname(),
@@ -334,9 +406,9 @@ function readStateLocked(dir) {
 				rmSync(heavyPath, { force: true });
 				reaped.push({
 					class: 'gpu-timing',
-					pid: parsed?.pid,
-					childPid: parsed?.childPid ?? null,
-					owner: parsed?.owner,
+					pid: parsed.pid,
+					childPid: parsed.childPid ?? null,
+					owner: parsed.owner,
 					source: 'legacy-lock',
 				});
 				dirty = true;
@@ -584,15 +656,22 @@ export function acquireLease(
 	};
 
 	const release = () => {
-		if (released) return;
-		released = true;
-		withCoordMutex(
+		if (released) return { released: true };
+		return withCoordMutex(
 			root,
 			(dir) => {
 				const { state, unreadableState } = readStateLocked(dir);
-				if (unreadableState) return;
+				if (unreadableState) return { released: false, unreadableState };
 				if (workloadClass === 'gpu-timing') {
-					if (state.gpuTiming?.leaseId === leaseId) {
+					const active = state.gpuTiming?.leaseId === leaseId ? state.gpuTiming : null;
+					// Refuse to drop the lease while any attached child or process-group descendant survives
+					if (active && isAttachedWorkloadAlive(active)) {
+						return {
+							released: false,
+							survivingProcessGroup: active.childPgid ?? active.childPid,
+						};
+					}
+					if (active) {
 						state.gpuTiming = null;
 						writeStateLocked(dir, state);
 					}
@@ -607,13 +686,23 @@ export function acquireLease(
 							/* leave unreadable external lock intact */
 						}
 					}
-					return;
+					released = true;
+					return { released: true };
+				}
+				const active = state.cpuHeavy.find((l) => l.leaseId === leaseId);
+				if (active && isAttachedWorkloadAlive(active)) {
+					return {
+						released: false,
+						survivingProcessGroup: active.childPgid ?? active.childPid,
+					};
 				}
 				const next = state.cpuHeavy.filter((l) => l.leaseId !== leaseId);
 				if (next.length !== state.cpuHeavy.length) {
 					state.cpuHeavy = next;
 					writeStateLocked(dir, state);
 				}
+				released = true;
+				return { released: true };
 			},
 			{ coordDir },
 		);
@@ -776,12 +865,21 @@ function runCli() {
 			process.exit(1);
 		});
 		child.on('exit', (code, signal) => {
-			release();
-			if (signal || signaled) {
-				const s = signal ?? signaled;
-				process.exit(s === 'SIGINT' ? 130 : s === 'SIGTERM' ? 143 : 1);
-			}
-			process.exit(code ?? 0);
+			const finish = () => {
+				const outcome = release();
+				if (outcome && outcome.released === false && outcome.survivingProcessGroup) {
+					// Immediate child exited while process-group descendants survive: hold the lease until the
+					// entire attached process group has exited.
+					setTimeout(finish, 40);
+					return;
+				}
+				if (signal || signaled) {
+					const s = signal ?? signaled;
+					process.exit(s === 'SIGINT' ? 130 : s === 'SIGTERM' ? 143 : 1);
+				}
+				process.exit(code ?? 0);
+			};
+			finish();
 		});
 		return;
 	}
