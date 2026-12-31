@@ -38,7 +38,7 @@ import {
 	writeFileSync,
 	writeSync,
 } from 'node:fs';
-import { cpus, freemem, hostname, loadavg, release, totalmem } from 'node:os';
+import { cpus, freemem, hostname, loadavg, release, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const QEI_FORMAT = 'biskiq-qei/1';
@@ -543,6 +543,108 @@ export async function cachedReference(root, provenance, generate) {
 	return { key, reused: false, data, meta };
 }
 
+/**
+ * Obtain an immutable multi-file artifact bundle (JSON and/or binary files)
+ * keyed by its full provenance.
+ *
+ * `provenance` must name `problem`, `algorithm`, `precision`, `sampling` and
+ * `generator` (any extra semantic boundary fields such as `support`,
+ * `normalization`, `ownership`, `rngNamespace`, `measurementDef` are also
+ * included in the key). `fileNames` lists the relative filenames the generator
+ * produces into a staging directory. Every file's SHA-256 is verified on every
+ * read; any missing or corrupted file triggers clean atomic regeneration.
+ */
+export async function cachedArtifact(root, provenance, fileNames, generate) {
+	for (const key of ['problem', 'algorithm', 'precision', 'sampling', 'generator']) {
+		if (provenance?.[key] === undefined) throw new Error(`artifact provenance lacks ${key}`);
+	}
+	if (!Array.isArray(fileNames) || fileNames.length === 0) {
+		throw new Error('cachedArtifact requires a non-empty fileNames list');
+	}
+	for (const name of fileNames) {
+		if (
+			typeof name !== 'string' ||
+			!name ||
+			name.includes('/') ||
+			name.includes('\\') ||
+			name === '..'
+		) {
+			throw new Error(
+				`cachedArtifact requires single-segment filenames, got ${JSON.stringify(name)}`,
+			);
+		}
+	}
+	const key = sha256(
+		stableJson({ semantics: QEI_SEMANTICS, files: [...fileNames].sort(), ...provenance }),
+	);
+	const dir = join(root, 'artifacts', key);
+	const metaPath = join(dir, 'provenance.json');
+	if (existsSync(metaPath)) {
+		try {
+			const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+			const allIntact =
+				meta.key === key &&
+				fileNames.every((name) => {
+					const full = join(dir, name);
+					return existsSync(full) && meta.files?.[name] === sha256(readFileSync(full));
+				});
+			if (allIntact) {
+				return {
+					key,
+					dir,
+					reused: true,
+					files: Object.fromEntries(fileNames.map((name) => [name, join(dir, name)])),
+					meta,
+				};
+			}
+		} catch {
+			/* fall through to clean regeneration */
+		}
+	}
+	const stage = join(
+		root,
+		'artifacts',
+		`.stage-${key}-${process.pid}-${randomBytes(3).toString('hex')}`,
+	);
+	mkdirSync(stage, { recursive: true });
+	const started = performance.now();
+	try {
+		await generate(stage);
+		const digests = {};
+		let totalBytes = 0;
+		for (const name of fileNames) {
+			const full = join(stage, name);
+			if (!existsSync(full)) throw new Error(`cachedArtifact generator did not produce ${name}`);
+			const bytes = readFileSync(full);
+			digests[name] = sha256(bytes);
+			totalBytes += bytes.byteLength;
+		}
+		const meta = {
+			key,
+			provenance,
+			files: digests,
+			totalBytes,
+			generatedAt: new Date().toISOString(),
+			generationMs: Math.round(performance.now() - started),
+			host: hostname(),
+		};
+		writeJsonAtomic(join(stage, 'provenance.json'), meta);
+		mkdirSync(join(root, 'artifacts'), { recursive: true });
+		if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+		renameSync(stage, dir);
+		return {
+			key,
+			dir,
+			reused: false,
+			files: Object.fromEntries(fileNames.map((name) => [name, join(dir, name)])),
+			meta,
+		};
+	} catch (error) {
+		rmSync(stage, { recursive: true, force: true });
+		throw error;
+	}
+}
+
 // ---------------------------------------------------------------- host
 
 const HEAVY =
@@ -607,14 +709,51 @@ export function hostReadiness({ ownPid = process.pid } = {}) {
 }
 
 /**
- * Exclusive lock for heavy qualification on this host (the physical M2).
- * Returns a release function, or throws with the holder when held by a live
- * process. A lock whose process is gone is stale and taken over, with the
- * previous holder recorded.
+ * Machine-level coordination directory, strictly separated from `QEI_STORE` and
+ * git worktrees so independently isolated evidence stores on the same machine
+ * always respect each other's hardware reservations.
+ *
+ * Set `BISKIQ_COORD_DIR` only for isolated unit/subprocess tests.
  */
-export function acquireHostLock(root, holder) {
-	const dir = join(root, '..', 'locks');
+export function machineCoordDir() {
+	const override = process.env.BISKIQ_COORD_DIR?.trim();
+	const dir = override
+		? resolve(override)
+		: join(
+				tmpdir(),
+				`biskiq-coord-${typeof process.getuid === 'function' ? process.getuid() : 'host'}`,
+			);
 	mkdirSync(dir, { recursive: true });
+	return dir;
+}
+
+function validateHostLockRecord(record) {
+	if (!record || typeof record !== 'object' || Array.isArray(record)) {
+		return 'heavy-qualification.lock is not a JSON object';
+	}
+	if (!Number.isInteger(record.pid) || record.pid <= 0) {
+		return `heavy-qualification.lock has missing or malformed pid (${JSON.stringify(record.pid)})`;
+	}
+	if (typeof record.host !== 'string' || !record.host.trim()) {
+		return 'heavy-qualification.lock lacks valid host';
+	}
+	if (typeof record.owner !== 'string' || !record.owner.trim()) {
+		return 'heavy-qualification.lock lacks valid owner';
+	}
+	if (typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at))) {
+		return 'heavy-qualification.lock lacks valid timestamp';
+	}
+	return null;
+}
+
+/**
+ * Exclusive lock for heavy qualification on this host (the physical M2).
+ * Uses machine-level reservation identity (`machineCoordDir()`), independent of
+ * `QEI_STORE`. Returns a release function, or throws with the holder when held
+ * by a live process or unreadable/malformed lock file (fail-closed).
+ */
+export function acquireHostLock(_root, holder) {
+	const dir = machineCoordDir();
 	const path = join(dir, 'heavy-qualification.lock');
 	const body = { ...holder, pid: process.pid, host: hostname(), at: new Date().toISOString() };
 	for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -638,11 +777,27 @@ export function acquireHostLock(root, holder) {
 			try {
 				current = JSON.parse(readFileSync(path, 'utf8'));
 			} catch {
-				current = null;
-			}
-			if (current && current.host === hostname() && isAlive(current.pid)) {
 				const err = new Error(
-					`heavy-qualification lock held by pid ${current.pid} (${current.owner ?? 'unknown'}: ${current.label ?? ''}) since ${current.at}`,
+					`heavy-qualification lock at ${path} is unreadable; refusing fail-closed`,
+				);
+				err.code = 'QEI_LOCKED';
+				err.holder = null;
+				err.unreadable = true;
+				throw err;
+			}
+			const recordErr = validateHostLockRecord(current);
+			if (recordErr) {
+				const err = new Error(
+					`heavy-qualification lock at ${path} is malformed (${recordErr}); refusing fail-closed`,
+				);
+				err.code = 'QEI_LOCKED';
+				err.holder = current;
+				err.unreadable = true;
+				throw err;
+			}
+			if (current.host !== hostname() || isAlive(current.pid)) {
+				const err = new Error(
+					`heavy-qualification lock held by pid ${current.pid} (${current.owner}: ${current.label ?? ''}) since ${current.at}`,
 				);
 				err.code = 'QEI_LOCKED';
 				err.holder = current;
@@ -655,11 +810,15 @@ export function acquireHostLock(root, holder) {
 	throw new Error('could not acquire the heavy-qualification lock');
 }
 
-export function lockStatus(root) {
-	const path = join(root, '..', 'locks', 'heavy-qualification.lock');
+export function lockStatus(_root) {
+	const path = join(machineCoordDir(), 'heavy-qualification.lock');
 	if (!existsSync(path)) return { held: false };
 	try {
 		const holder = JSON.parse(readFileSync(path, 'utf8'));
+		const recordErr = validateHostLockRecord(holder);
+		if (recordErr) {
+			return { held: true, holder: null, reason: recordErr };
+		}
 		return { held: holder.host !== hostname() || isAlive(holder.pid), holder };
 	} catch {
 		return { held: true, holder: null, reason: 'unreadable lock' };

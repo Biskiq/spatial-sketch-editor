@@ -11,13 +11,23 @@
  * itself, whatever the total. `ONLY=<part>` and `WORLDS=<names>` choose what is compared. `GROUPS=<n>` allows no more groups along one dimension. Needs WebGPU. `KEEP=<folder>` keeps the planned solves and reuses them.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import {
+	cachedArtifact,
+	hostReadiness,
+	QEI_SEMANTICS,
+	sha256,
+	stableJson,
+	storeRoot,
+} from '../../../../../../tools/qualification/qei.mjs';
+import { acquireLease, preflightResources } from '../../../../../../tools/qualification/coord.mjs';
 import { fewGroups, GROUPS } from '../few-groups.mjs';
+import { generatorOf } from '../generator.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const editor = resolve(here, '../../../..');
@@ -89,8 +99,10 @@ const RESIDENT_ROOTS = { misty: 4096 };
 const UNDECIDED = 0.01;
 
 const keep = process.env.KEEP;
-const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
-mkdirSync(folder, { recursive: true });
+const noCache = process.env.NO_CACHE === '1' || process.argv.includes('--no-cache');
+const noLock = process.env.NO_LOCK === '1' || process.argv.includes('--no-lock');
+const planOnly = process.env.PLAN === '1' || process.argv.includes('--plan');
+const store = storeRoot(repo, 'g4-stage-6b-gpu-photons');
 const WORLDS = ['samples', 'profiled', 'gallery', 'misty', 'far'];
 const LIT = ['samples', 'profiled', 'gallery', 'misty'];
 /** The Worlds that each part looks at; `null` where it needs none. */
@@ -115,37 +127,156 @@ const PARTS = {
 	balance: null,
 	compare: LIT,
 };
-const only = process.env.ONLY || null;
-if (only && !Object.hasOwn(PARTS, only)) throw new Error(`ONLY=${only} is none of ${Object.keys(PARTS).join(', ')}.`);
-const asked = process.env.WORLDS === undefined ? WORLDS : process.env.WORLDS.split(',');
-for (const name of asked) if (!WORLDS.includes(name)) throw new Error(`WORLDS names ${JSON.stringify(name)}, which is none of ${WORLDS.join(', ')}.`);
-const parts = only ? [only] : Object.keys(PARTS);
+let onlyList = null;
+if (process.env.ONLY !== undefined) {
+	onlyList = [...new Set(process.env.ONLY.split(',').map((s) => s.trim()).filter(Boolean))];
+	if (onlyList.length === 0) {
+		console.error(`ONLY is empty; expected comma-separated subset of ${Object.keys(PARTS).join(', ')}.`);
+		process.exit(2);
+	}
+	for (const part of onlyList) {
+		if (!Object.hasOwn(PARTS, part)) {
+			console.error(`ONLY=${part} is none of ${Object.keys(PARTS).join(', ')}.`);
+			process.exit(2);
+		}
+	}
+}
+const asked =
+	process.env.WORLDS === undefined
+		? WORLDS
+		: [...new Set(process.env.WORLDS.split(',').map((s) => s.trim()).filter(Boolean))];
+if (asked.length === 0) {
+	console.error(`WORLDS is empty; expected comma-separated subset of ${WORLDS.join(', ')}.`);
+	process.exit(2);
+}
+for (const name of asked) {
+	if (!WORLDS.includes(name)) {
+		console.error(`WORLDS names ${JSON.stringify(name)}, which is none of ${WORLDS.join(', ')}.`);
+		process.exit(2);
+	}
+}
+const parts = onlyList ?? Object.keys(PARTS);
 /** Worlds that a part of this run looks at. The others are not planned. */
 const names = asked.filter((name) => parts.some((part) => PARTS[part]?.includes(name)));
 const worldsOf = (part) => (parts.includes(part) ? names.filter((name) => PARTS[part].includes(name)) : []);
-if (only && PARTS[only] && !names.length) throw new Error(`ONLY=${only} looks at ${PARTS[only].join(', ')}, and WORLDS has none of them.`);
+// Reject any explicitly requested part whose required worlds were excluded by WORLDS (zero silent omission).
+if (onlyList) {
+	for (const part of onlyList) {
+		if (PARTS[part] && worldsOf(part).length === 0) {
+			console.error(
+				`ONLY includes ${part} which requires worlds [${PARTS[part].join(', ')}], none of which are in WORLDS=[${asked.join(', ')}].`,
+			);
+			process.exit(2);
+		}
+	}
+}
 /** What each part reported. A part that was asked for and reported nothing has failed. */
+const restrictedWorlds = asked.length < WORLDS.length;
 const reports = Object.fromEntries(parts.filter((part) => !PARTS[part] || worldsOf(part).length).map((part) => [part, 0]));
 if (!Object.keys(reports).length) throw new Error('Nothing was asked for.');
+const omittedParts = Object.keys(PARTS).filter((part) => !(part in reports));
 const report = (part) => {
 	if (part in reports) reports[part]++;
 };
+let problemGen = null;
+if (names.length > 0) {
+	try {
+		problemGen = await generatorOf(join(here, 'problem.ts'));
+	} catch (error) {
+		if (!planOnly) throw error;
+	}
+}
+const readiness = hostReadiness();
+const diagnosticReasons = [];
+if (onlyList) diagnosticReasons.push(`partial ONLY=${onlyList.join(',')}`);
+if (restrictedWorlds) diagnosticReasons.push(`restricted WORLDS=${asked.join(',')}`);
+if (keep) diagnosticReasons.push('unverified KEEP artifact directory');
+if (process.env.KINDS) diagnosticReasons.push(`restricted KINDS=${process.env.KINDS}`);
+if (GROUPS) diagnosticReasons.push(`override GROUPS=${GROUPS}`);
+for (const envName of ['RAYS', 'SITES', 'EDITS', 'CELLS', 'ROOTS', 'BLOCKS']) {
+	if (process.env[envName] !== undefined) {
+		diagnosticReasons.push(`override ${envName}=${process.env[envName]}`);
+	}
+}
+if (noLock) diagnosticReasons.push('gpu-timing lock bypassed (--no-lock / NO_LOCK=1)');
+if (!readiness.ready) diagnosticReasons.push(`host not ready: ${readiness.reasons.join(', ')}`);
+const partialRun = Boolean(onlyList || restrictedWorlds);
+const evidenceTier = diagnosticReasons.length === 0 ? 'standard' : 'diagnostic';
+const problemProvenance = (name) => ({
+	problem: `gpu-photons/${name}`,
+	algorithm: 'planned-world/1',
+	precision: 'float64',
+	sampling: { world: name, groups: GROUPS ?? null },
+	generator: problemGen,
+});
+
+if (planOnly) {
+	const check = preflightResources(store, { workloadClass: 'gpu-timing', requireQuietHost: false });
+	console.log(`gpu-photons dry-run plan · parts: ${Object.keys(reports).join(', ')} · worlds: ${names.join(', ') || 'none'} · tier: ${evidenceTier}`);
+	if (omittedParts.length > 0) console.log(`  omitted parts   : ${omittedParts.join(', ')}`);
+	if (diagnosticReasons.length > 0) console.log(`  diagnostic      : ${diagnosticReasons.join('; ')}`);
+	for (const name of names) {
+		if (!problemGen) {
+			console.log(`  world ${name.padEnd(10)} : preflight blocked (dependencies missing — run npm ci)`);
+			continue;
+		}
+		const files = [`${name}.json`, `${name}.bin`];
+		const key = sha256(
+			stableJson({ semantics: QEI_SEMANTICS, files: [...files].sort(), ...problemProvenance(name) }),
+		);
+		const hit = !keep && !noCache && existsSync(join(store, 'artifacts', key, 'provenance.json'));
+		console.log(`  world ${name.padEnd(10)} : ${keep ? `KEEP (${keep}, unverified)` : hit ? 'CACHE HIT' : 'miss (will build)'} [${key.slice(0, 12)}]`);
+	}
+	console.log(`  gpu-timing lock : ${check.ok ? 'free' : check.blockers.join('; ')}`);
+	console.log(`  host readiness  : ${readiness.ready ? 'ready' : readiness.reasons.join(', ')}`);
+	process.exit(0);
+}
+
+let releaseLock = null;
+if (!noLock) {
+	releaseLock = acquireLease(store, {
+		workloadClass: 'gpu-timing',
+		owner: process.env.QEI_OWNER ?? 'gpu-photons',
+		label: `gpu-photons ${onlyList ? onlyList.join(',') : 'all'} (${names.join(',') || 'none'})`,
+		worktree: repo,
+	});
+	process.on('exit', () => releaseLock?.());
+}
+
+const folder = keep ?? mkdtempSync(join(tmpdir(), 'g4-photons-'));
+mkdirSync(folder, { recursive: true });
+const problemCache = {};
 let failed = false;
 try {
 	const started = performance.now();
+	const runProblem = (targetDir, name) =>
+		run(
+			process.execPath,
+			[join(repo, 'node_modules/vite-node/vite-node.mjs'), '--config', 'vitest.config.ts', join(here, 'problem.ts'), targetDir, name],
+			{ cwd: editor, maxBuffer: 2 ** 26 },
+		).catch(({ stderr }) => {
+			const at = Math.max(0, stderr.search(/^\w*Error/m));
+			throw new Error(`${name}: ${stderr.slice(at, at + 2500)}`);
+		});
 	await Promise.all(
-		names
-			.filter((name) => !existsSync(join(folder, `${name}.bin`)))
-			.map((name) =>
-				run(
-					process.execPath,
-					[join(repo, 'node_modules/vite-node/vite-node.mjs'), '--config', 'vitest.config.ts', join(here, 'problem.ts'), folder, name],
-					{ cwd: editor, maxBuffer: 2 ** 26 },
-				).catch(({ stderr }) => {
-					const at = Math.max(0, stderr.search(/^\w*Error/m));
-					throw new Error(`${name}: ${stderr.slice(at, at + 2500)}`);
-				}),
-			),
+		names.map(async (name) => {
+			if (keep) {
+				if (!existsSync(join(folder, `${name}.bin`))) await runProblem(folder, name);
+				problemCache[name] = { reused: true, mode: 'keep' };
+				return;
+			}
+			if (noCache) {
+				await runProblem(folder, name);
+				problemCache[name] = { reused: false, mode: 'no-cache' };
+				return;
+			}
+			const files = [`${name}.json`, `${name}.bin`];
+			const art = await cachedArtifact(store, problemProvenance(name), files, (stage) =>
+				runProblem(stage, name),
+			);
+			for (const file of files) copyFileSync(art.files[file], join(folder, file));
+			problemCache[name] = { reused: art.reused, key: art.key.slice(0, 12), generationMs: art.meta.generationMs };
+		}),
 	);
 	const problemMs = Math.round(performance.now() - started);
 	const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
@@ -511,13 +642,30 @@ try {
 		await browser.close();
 		await server.close();
 	}
-	for (const [part, count] of Object.entries(reports))
-		if (!count) {
+	const requiredFullParts = !partialRun || evidenceTier === 'standard' ? Object.keys(PARTS) : Object.keys(reports);
+	for (const part of requiredFullParts) {
+		if (!(part in reports) || !reports[part]) {
 			failed = true;
-			console.log(`FAIL  ${part} compared nothing`);
+			console.log(`FAIL  ${part} ${!(part in reports) ? 'omitted from full run' : 'compared nothing'}`);
 		}
-	console.log(JSON.stringify({ reports, problemMs, all: Math.round(performance.now() - started) }));
+	}
+	console.log(
+		JSON.stringify({
+			evidenceTier,
+			diagnosticReasons,
+			partial: partialRun,
+			selectedParts: Object.keys(reports),
+			selectedWorlds: asked,
+			omittedParts,
+			lockBypassed: noLock,
+			reports,
+			problemCache,
+			problemMs,
+			all: Math.round(performance.now() - started),
+		}),
+	);
 } finally {
+	releaseLock?.();
 	if (!keep) rmSync(folder, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;

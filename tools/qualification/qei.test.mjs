@@ -26,6 +26,7 @@ import {
 
 let repo;
 const previousStore = process.env.QEI_STORE;
+const previousCoordDir = process.env.BISKIQ_COORD_DIR;
 const git = (...args) =>
 	execFileSync('git', [
 		'-C',
@@ -40,6 +41,7 @@ const git = (...args) =>
 before(() => {
 	repo = mkdtempSync(join(tmpdir(), 'qei-'));
 	process.env.QEI_STORE = join(repo, '.git', 'qei-test');
+	process.env.BISKIQ_COORD_DIR = join(repo, '.git', 'coord-test');
 	git('init', '-q');
 	mkdirSync(join(repo, 'src/deep'), { recursive: true });
 	mkdirSync(join(repo, 'docs'));
@@ -52,6 +54,8 @@ before(() => {
 after(() => {
 	if (previousStore === undefined) delete process.env.QEI_STORE;
 	else process.env.QEI_STORE = previousStore;
+	if (previousCoordDir === undefined) delete process.env.BISKIQ_COORD_DIR;
+	else process.env.BISKIQ_COORD_DIR = previousCoordDir;
 	rmSync(repo, { recursive: true, force: true });
 });
 

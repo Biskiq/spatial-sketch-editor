@@ -7,8 +7,11 @@
  * Options (QEI, see docs/qa/qei/README.md):
  *   --lane=<ws1-preview|ws1|integrated>  run a named witness selection (default integrated)
  *   --witness=<id,...>    run these witnesses; their prerequisite phases are resolved
- *   --missing             skip selected witnesses that already have compatible evidence
+ *   --mechanism=<m,...>   select witnesses by mechanism (dielectric, spectral, explicit-u, relight, epoch, ...)
+ *   --missing             skip selected witnesses that already have compatible passing evidence
  *   --list                print the phase plan and gate inventory, run nothing
+ *   --plan                print full dry-run cost projection, stale-file diffs, and preflight blockers
+ *   --preflight           validate prerequisites, host readiness, and locks without running (exit 0/3)
  *   --allow-contended     run although the host is not ready (evidence is diagnostic)
  *   --diagnostic          record diagnostic evidence only
  *   --trace-gc            trace garbage collection and match it to slice breaches (diagnostic)
@@ -39,29 +42,31 @@
  * Writes `mounted.json`, full telemetry JSON files, PNG captures and a contact
  * sheet to `outDir` when given. Exits non-zero on a failed gate.
  */
-import { chromium } from '@playwright/test';
-import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { release as osRelease } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-	acquireHostLock,
-	computeBase,
 	createRun,
-	expectedContext,
 	hostIdentity,
 	hostReadiness,
 	inventoryOf,
+	lockStatus,
 	pendingOf,
 	planPhases,
 	readRuns,
-	retentionFor,
 	selectWitnesses,
 	storeRoot,
-	witnessFingerprint,
 } from '../../../../../tools/qualification/qei.mjs';
+import { acquireLease } from '../../../../../tools/qualification/coord.mjs';
+import {
+	aggregateMissingOutcome,
+	formatPlanReport,
+	planExperiment,
+	resolveMissingSelection,
+	selectByMechanism,
+} from '../../../../../tools/qualification/preflight.mjs';
 import { breachGcOverlap, GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcPauses, gcTraceEvents } from './gc-trace.mjs';
 import { CAPABILITIES, FINGERPRINT_GROUPS, LANES, PHASES, PROGRAMME, runConfig, WITNESSES } from './witnesses.mjs';
 
@@ -199,35 +204,87 @@ const initialProvenance = gitProvenance();
 const programme = { PROGRAMME, PHASES, WITNESSES, CAPABILITIES };
 let selectedIds;
 try {
-	selectedIds = selectWitnesses(programme, LANES, {
-		lane: typeof flags.lane === 'string' ? flags.lane : null,
-		witness: typeof flags.witness === 'string' ? flags.witness : null,
-	});
+	if (flags.mechanism !== undefined && !flags.witness) {
+		if (typeof flags.mechanism !== 'string' || !flags.mechanism.trim()) {
+			throw new Error('--mechanism requires a non-empty comma-separated list');
+		}
+		selectedIds = selectByMechanism(programme, flags.mechanism);
+	} else {
+		if (flags.witness !== undefined && (typeof flags.witness !== 'string' || !flags.witness.trim())) {
+			throw new Error('--witness requires a non-empty comma-separated list');
+		}
+		selectedIds = selectWitnesses(programme, LANES, {
+			lane: typeof flags.lane === 'string' ? flags.lane : null,
+			witness: typeof flags.witness === 'string' ? flags.witness : null,
+		});
+	}
 } catch (error) {
 	console.error(String(error.message ?? error));
 	process.exit(2);
 }
+const requestedIds = [...selectedIds];
 const fingerprintSpec = {
 	groups: FINGERPRINT_GROUPS,
 	environment: hostIdentity(),
 	config: RUN_CONFIG,
 };
-if (flags.missing) {
-	const base = computeBase(repoRoot, fingerprintSpec);
-	const { runs } = readRuns(storeRoot(repoRoot, PROGRAMME));
-	const keep = [];
-	for (const id of selectedIds) {
-		const witness = WITNESSES.find((w) => w.id === id);
-		const { retained } = retentionFor(runs, witness, witnessFingerprint(base), {
-			minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
-			context: expectedContext(PHASES, witness),
-		});
-		if (retained) console.log(`retained ${id}: run ${retained.runId} (${retained.record.verdict})`);
-		else keep.push(id);
+const store = storeRoot(repoRoot, PROGRAMME);
+if (flags.plan || flags.preflight) {
+	const { runs } = readRuns(store);
+	const plan = planExperiment({
+		repo: repoRoot,
+		root: store,
+		programme,
+		selected: selectedIds,
+		spec: fingerprintSpec,
+		runs,
+		minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
+		tierRequest: flags.diagnostic ? 'diagnostic' : 'acceptance',
+		readiness: hostReadiness(),
+		lock: lockStatus(store),
+	});
+	if (!existsSync(join(editorDir, '.svelte-kit/tsconfig.json'))) {
+		plan.blockers.push('apps/editor/.svelte-kit is missing (run: npm exec -w @portfolio/editor svelte-kit sync)');
+		plan.readyForExecution = false;
 	}
-	selectedIds = keep;
+	console.log(formatPlanReport(plan));
+	if (flags.preflight) process.exit(plan.readyForExecution ? 0 : 3);
+	process.exit(0);
+}
+let preservedFailures = [];
+let retainedPassing = [];
+if (flags.missing) {
+	const { runs } = readRuns(store);
+	const resolved = resolveMissingSelection({
+		repo: repoRoot,
+		root: store,
+		programme,
+		selected: selectedIds,
+		spec: fingerprintSpec,
+		runs,
+		minTier: flags.diagnostic ? 'diagnostic' : 'acceptance',
+	});
+	retainedPassing = resolved.retainedPassing;
+	preservedFailures = resolved.preservedFailures;
+	for (const item of retainedPassing) {
+		console.log(`retained ${item.id}: run ${item.runId} (${item.verdict})`);
+	}
+	for (const item of preservedFailures) {
+		const healthNote = item.healthy === false ? ', run.health=fail' : '';
+		console.log(
+			`retained FAILURE ${item.id}: run ${item.runId} (${item.state}, verdict=${item.verdict}${healthNote}) — failed/unstable gate remains failed`,
+		);
+	}
+	selectedIds = resolved.toRun;
 	if (selectedIds.length === 0) {
-		console.log('every selected witness has compatible evidence; nothing to run (see tools/qualification/report.mjs)');
+		const outcome = aggregateMissingOutcome({ preservedFailures, runWitnesses: [] });
+		if (!outcome.passed) {
+			console.error(
+				`no missing witnesses to run, but ${preservedFailures.length} retained failure/unstable record(s) remain open on these inputs: ${preservedFailures.map((f) => `${f.id}=${f.verdict}`).join(', ')}`,
+			);
+			process.exit(1);
+		}
+		console.log('every selected witness has compatible stable passing evidence; nothing to run (see tools/qualification/report.mjs)');
 		process.exit(0);
 	}
 }
@@ -261,7 +318,8 @@ if (!readiness.ready && !flags['allow-contended']) {
 }
 let releaseLock;
 try {
-	releaseLock = acquireHostLock(storeRoot(repoRoot, PROGRAMME), {
+	releaseLock = acquireLease(store, {
+		workloadClass: 'gpu-timing',
 		owner: process.env.QEI_OWNER ?? 'unattributed',
 		label: `${PROGRAMME} ${selectedIds.join(',')}`.slice(0, 200),
 		worktree: repoRoot,
@@ -298,6 +356,10 @@ const RECEIVERS = [
 	{ name: 'west interior wall', position: [0.13, 1.5, 4.5], normal: [1, 0, 0] },
 ];
 
+const [{ chromium }, { createServer }] = await Promise.all([
+	import('@playwright/test'),
+	import('vite'),
+]);
 const server = await createServer({
 	root: editorDir,
 	configFile: join(editorDir, 'tests/e2e/g4-stage-6b/vite.config.ts'),
@@ -2279,7 +2341,10 @@ const gates = manifest.witnesses.flatMap((w) =>
 report.contract.qei = {
 	runId: manifest.runId,
 	manifest: join(run.dir, 'manifest.json'),
+	requested: requestedIds,
 	selected: manifest.selected,
+	retainedPassing,
+	preservedFailures,
 	plan: manifest.plan,
 	evidenceTier: manifest.evidenceTier,
 	tierReasons: manifest.tierReasons,
@@ -2319,6 +2384,15 @@ console.log(
 console.log(
 	`G4 Stage 6b mounted: ${gates.filter((g) => g.ok).length}/${gates.length} gates satisfied over ${manifest.witnesses.length} witnesses`,
 );
+if (preservedFailures.length > 0) {
+	console.error(
+		`preserved retained failure/unstable witness(es) in selection: ${preservedFailures.map((f) => `${f.id}=${f.verdict} (${f.runId})`).join(', ')}`,
+	);
+}
 console.log(`consolidated status: node tools/qualification/report.mjs`);
-if (manifest.witnesses.some((w) => w.verdict !== 'pass')) process.exitCode = 1;
+const aggregateOutcome = aggregateMissingOutcome({
+	preservedFailures,
+	runWitnesses: manifest.witnesses,
+});
+if (!aggregateOutcome.passed) process.exitCode = 1;
 else console.log('G4 Stage 6b mounted selection passed.');
