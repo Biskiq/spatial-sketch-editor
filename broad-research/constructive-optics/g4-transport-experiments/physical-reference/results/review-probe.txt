@@ -23,3 +23,7 @@ r gallery-light-west    j-panel-floor       -0.15957% ±0.00646
 r gallery-light-west    j-eye-floor.matte   -0.17879% ±0.01058
 r gallery-light-west    j-eye-floor.gloss   -0.18232% ±0.00313
 Both sky streams and both forward incident flux cuts unchanged in every batch.
+G3 finite cone relative to spectral repair, maximum absolute batch change in ppm.
+f sun 0.06870
+r sun 0.06214
+r moon 0.63893

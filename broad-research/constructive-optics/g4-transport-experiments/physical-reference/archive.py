@@ -1,9 +1,9 @@
 """The raw evidence, packed and hashed.
-archive.py pack <work folder> <store>   raw/batches.tar.xz here (batches, histories, surface sums), captures and cells in the
+archive.py pack <work folder> <store>   raw/batches.tar.xz under a new store (batches, histories, surface sums), captures and cells in the
                                         store, which is not in Git, and raw/manifest.txt with the sha256 of every file of both
 archive.py check <folder>               require all files, or only bundled files with --git-only
 A pack is the same bytes for the same files."""
-import hashlib, io, lzma, os, sys, tarfile
+import hashlib, lzma, os, sys, tarfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 # where a file lies in the work folder -> its name in the archive
 KEEP = [('r', 'first', ('.batches', '.modes')), ('scored', 'scored', ('.batches', '.modes')), ('m', 'mechanisms', ('.npz',))]
@@ -25,10 +25,10 @@ def tar(path, members, preset):
             i = tarfile.TarInfo(name); i.size = os.path.getsize(p); i.mode = 0o644
             with open(p, 'rb') as f: t.addfile(i, f)
 def pack(work, store):
-    os.makedirs(f'{HERE}/raw', exist_ok=True); os.makedirs(store, exist_ok=True)
+    os.makedirs(f'{store}/raw', exist_ok=False)
     here, there = sorted(files(work, KEEP)), sorted([*files(work, STORE), *((f"inputs/{n}", f"{work}/{n}") for n in INPUTS)])
-    tar(f'{HERE}/raw/batches.tar.xz', here, 9)
-    with open(f'{HERE}/raw/manifest.txt', 'w') as m:
+    tar(f'{store}/raw/batches.tar.xz', here, 9)
+    with open(f'{store}/raw/manifest.txt', 'w') as m:
         print('# sha256, bytes, where, name. `git` is in raw/batches.tar.xz; `store` is kept outside Git', file=m)
         for where, all_ in ('git', here), ('store', there):
             for name, p in all_: print(sha(p), os.path.getsize(p), where, name, file=m)
@@ -39,7 +39,10 @@ def pack(work, store):
                 while c := a.read(1 << 22): b.write(c)
 def check(folder, git_only=False):
     bad = gone = good = 0
-    for line in open(f'{HERE}/raw/manifest.txt'):
+    manifest = f'{HERE}/raw/manifest.txt'
+    if sha(manifest) != 'b7a3ef0f5e737140825e8b665085f21df90bb3d698781bf2233644dd37e60076':
+        sys.exit('unexpected g4-cp05-v1 manifest')
+    for line in open(manifest):
         if line[0] == '#': continue
         h, _, where, name = line.rstrip('\n').split(' ', 3); p = f'{folder}/{name}'
         if git_only and where == 'store': continue

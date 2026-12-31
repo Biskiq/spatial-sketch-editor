@@ -33,3 +33,15 @@ def probe(folder):
 if __name__ == '__main__':
     print('Matched Gallery probe, 8 batches. Forward total or reverse class 4, change relative to v1 ± paired SE.')
     probe(sys.argv[1])
+    print('G3 finite cone relative to spectral repair, maximum absolute batch change in ppm.')
+    for arm, light in [('f', 'sun'), ('r', 'sun'), ('r', 'moon'), ('r', 'sky'), ('r', 'sky-ground')]:
+        names = evidence.sensors(f'{sys.argv[1]}/cuts')
+        a, b = (evidence.run(f'{sys.argv[1]}/{v}/{arm}', light, names, 8)[0] for v in ('after', 'cone'))
+        if light.startswith('sky'):
+            for n in names: np.testing.assert_array_equal(a[n], b[n])
+            continue
+        # For half-angle alpha the new/old density weight lies between
+        # (1+cos alpha)/2 and (1+cos alpha)/(2 cos alpha).
+        peak = max(np.max(np.abs(b[n].sum(1) / a[n].sum(1) - 1)) for n in names) * 1e6
+        if not 0 < peak < 5.41: raise ValueError(f'cone calibration: {peak}')
+        print(f'{arm} {light} {peak:.5f}')

@@ -13,14 +13,18 @@ A published version is not changed; a correction gets a new tag. `manifest.txt` 
 
 ## Fetch and check
 
-From `physical-reference/`, with an empty folder `W`:
+From `physical-reference/`, with an absolute path `W` to an empty folder:
 
 ```
 gh release download g4-cp05-v1 -R Biskiq/spatial-sketch-editor-evidence -D $W/assets
 (cd $W/assets && shasum -a 256 -c SHA256SUMS)
 for f in $W/assets/*.tar.xz raw/batches.tar.xz; do tar -xJf $f -C $W; done
 python3 archive.py check $W                                         # 1280 as recorded, 0 changed, 0 not in this folder
-./surfaces.sh $W | cmp - results/returned-surfaces.txt              # the returned light, from the captures alone
+./surfaces.sh "$W" > "$W/paired.txt" && cmp "$W/paired.txt" results/returned-paired.txt
+# Historical analysis, using the pinned v1 shell script, reader and original heading
+mkdir -p "$W/v1-surfaces/results"
+for f in surfaces.sh surfaces.py results/returned-surfaces.txt; do git show "e20ea174d:./$f" > "$W/v1-surfaces/$f"; done
+(cd "$W/v1-surfaces" && sh surfaces.sh "$W" > old.txt && cmp old.txt results/returned-surfaces.txt)
 ```
 
 The verdicts need only what is in Git: `./replay.sh <another empty folder>`.
@@ -38,3 +42,26 @@ The verdicts need only what is in Git: `./replay.sh <another empty folder>`.
 before that commit, with a `forward.cpp` that differs from it only in how the `direct-twice` control books its histories.
 `first/` holds the runs of the first scoring and first holdout, and probes made while the programs were being mended.
 **Those probes have no commit of their own and carry no result.**
+
+## Re-review evidence and readers
+
+Use a full Git clone containing `e20ea174d` and `ab2eb535c`, Python 3 with NumPy and SciPy, xz-capable
+tar and shasum. `./replay.sh "$W"` needs a fresh folder. It requires all 946 Git files, checks the pinned
+manifest, extracts the v1 readers from Git, compares all six reports, reproduces the failed full-family
+control and checks the new diagnostic archive. A zero replay exit means the **failure was reproduced**.
+To see the failure directly after replay, run
+
+```
+python3 controls.py "$W/scored/gallery-frozen" --audit-v1    # expected exit 1, 28/29
+```
+
+The old seven-field histories record arrivals. They can only be read explicitly for historical diagnostics.
+Use the pinned v1 `modes.py` for its arrival tables. New eight-field histories record positive root counts and absolute root mass. Never splice the two formats.
+The unmodified v1 reports and release remain pinned. A new pack writes its Git files under a fresh
+`<store>/raw/`. Publish a new manifest and tag for a new scored run.
+
+`review-probe.tar.xz` (digest in `review-probe.sha256`) contains the three cuts and matched batches and
+histories. Run `./probe.sh <new folder>` with Apple clang and C++20 to regenerate. It uses `e20ea174d`
+before the changes, `ab2eb535c` after the spectral and root fixes, and current code for the separate
+finite-cone check. Only the day and forward sun streams are repeated for the latter. Reports compare by
+batch ID because threads finish in different orders. These seeds and inspected cuts are diagnostic only.

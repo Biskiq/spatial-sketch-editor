@@ -10,7 +10,7 @@ def pool(room, sensors, a, b, count=8, inputs='inputs', *, incident=False):
     names = evidence.sensors(sensors)
     selected = [n for n in names if not incident or not n.endswith(('.matte', '.gloss'))]
     lights, suns = evidence.lights(room, inputs)
-    X, Y, out = [], [], []
+    X, Y, raw, out = [], [], [], []
     def half(x, y):
         return stats.t.ppf(.975, count - 1) * np.hypot(x.std(ddof=1), y.std(ddof=1)) / count ** .5
     for light in lights:
@@ -20,10 +20,12 @@ def pool(room, sensors, a, b, count=8, inputs='inputs', *, incident=False):
         m = x.mean()
         if not m > 0: raise evidence.Refused(f'{light}: no forward return for normalization')
         q = y.mean() / m
-        X.append(q * (x - m) / m)
+        # Keep the frozen difference interval as a floor on the ratio interval.
+        raw.append((x - m) / m)
+        X.append(q * raw[-1])
         Y.append((y - y.mean()) / m)
-        out.append((light, q - 1, half(X[-1], Y[-1])))
-    out.append(('all lights alike', np.mean([row[1] for row in out]), half(np.mean(X, 0), np.mean(Y, 0))))
+        out.append((light, q - 1, max(half(X[-1], Y[-1]), half(raw[-1], Y[-1]))))
+    out.append(('all lights alike', np.mean([row[1] for row in out]), max(half(np.mean(v, 0), np.mean(Y, 0)) for v in (X, raw))))
     if not np.isfinite([row[1:] for row in out]).all(): raise evidence.Refused('non-finite pool')
     return out
 

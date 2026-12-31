@@ -500,7 +500,7 @@ struct Path {
 			const Sun &q = suns[s];
 			const F r = q.sin * std::sqrt((part + draw(e)) / parts), a = 2 * pi * draw(e);
 			const Vec to = turnTo(q.to, {r * std::cos(a), r * std::sin(a), std::sqrt(1 - r * r)});
-			const Vec power = mul(q.L, pi * q.sin * q.sin / parts); // per solid angle, over the density of the draw (cosines to 1e-5)
+			const Vec power = mul(q.L, pi * q.sin * q.sin / (parts * in(q.to, to))); // inverse projected-disc PDF
 			for (int flip = 0; flip < 4; flip++) {
 				Vec d = to;
 				if (flip & 1) d[0] = -d[0];
@@ -894,7 +894,10 @@ int main(int argc, char **argv) {
 			s >> q.id >> q.to[0] >> q.to[1] >> q.to[2] >> r >> q.L[0] >> q.L[1] >> q.L[2];
 			q.to = norm(q.to); q.sin = std::sin(r);
 			if (!(q.to[1] > q.sin && q.sin > 0)) { std::cerr << "disc must be above horizon\n"; return 1; }
-			q.L = mul(q.L, 1 / (pi * q.sin * q.sin)); suns.push_back(q);
+			// G3 uses a constant radiance across the cone, including glass escapes.
+			const F half = std::sin(r / 2);
+			q.L = mul(q.L, 1 / (4 * pi * half * half));
+			suns.push_back(q);
 		} else if (word == "point") { Lamp l; s >> l.id >> l.at[0] >> l.at[1] >> l.at[2] >> l.I[0] >> l.I[1] >> l.I[2] >> l.range >> l.shadow; lamps.push_back(l); }
 		else if (word == "sky") {
 			Sky k; s >> k.id >> k.nx >> k.ny;

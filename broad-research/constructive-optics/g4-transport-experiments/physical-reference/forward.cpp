@@ -695,7 +695,9 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near, long photon
 			V a, b;
 			frame(l.to, a, b);
 			d = (a * (s * std::cos(f)) + b * (s * std::sin(f)) + l.to * std::sqrt(1 - s * s)) * -1;
-			w = l.power;
+			// G3 radiance E / solid angle. This draw is uniform in projected
+			// area, so divide by its solid-angle density cos(theta)/(pi sin² radius).
+			w = l.power * ((1 + std::cos(l.radius)) / (2 * std::sqrt(1 - s * s)));
 		} else {
 			const int k = std::upper_bound(l.pick.begin(), l.pick.end(), r() * l.total) - l.pick.begin();
 			const int j = std::min(k / l.columns, l.rows - 1), i = k % l.columns;
