@@ -1,0 +1,7 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+floor 1 1 0 0 0 14 9
+plinth-top 1 1 0.6 10.95 3.95 11.85 4.85
+plinth-n 2 -1 3.95 10.95 0 11.85 0.6
+plinth-s 2 1 4.85 10.95 0 11.85 0.6
+plinth-w 0 -1 10.95 0 3.95 0.6 4.85
+plinth-e 0 1 11.85 0 3.95 0.6 4.85
