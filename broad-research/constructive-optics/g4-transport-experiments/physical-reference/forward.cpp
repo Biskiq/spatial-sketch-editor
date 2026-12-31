@@ -835,6 +835,7 @@ void walk(const Light &l, Random &r, Tally &t, vector<double> &near) {
 			}
 		}
 		if (m.black || (l.kind == 3 && !onward)) { t.absorbed += size(); return; }
+		if (defect == "no-metal-first" && m.metal > .5 && !returned && !broad) { t.lost += size(); return; } // what reverse seldom finds
 		// One of the two lobes, then the light that it keeps.
 		const double gloss = m.eta > 0 ? luma(m.f0) + (1 - luma(m.f0)) * std::pow(1 - c, 5) : 0, matte = luma(m.under);
 		const double pick = m.eta <= 0 ? 0 : matte <= 0 ? 1 : std::clamp(gloss / (gloss + matte), .1, .9);

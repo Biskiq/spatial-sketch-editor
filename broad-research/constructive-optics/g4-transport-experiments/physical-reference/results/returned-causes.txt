@@ -1,0 +1,79 @@
+Causes of the low returned light. Every table: production's returned light at the surfaces against a reference run.
+Lines L-<room>-<letters>: the reference with production's idealisations put in, added one after another:
+  p a later flight ends at a pane, a light leaves from anywhere on production's patch, s straight through glass bodies, g gloss as production's exchange has it, b first bounce flat
+
+== Gallery
+gp             surfaces  69  returned light    219648 for    237655 ±32   -7.58%   median -11.06%   middle half -22.57.. -2.51%   first light +0.49%
+L-gallery-p    surfaces  69  returned light    219648 for    207309 ±1.4e+02   +5.95%   median  +1.14%   middle half  -8.00..+17.34%   first light +0.58%
+L-gallery-pa   surfaces  68  returned light    218053 for    224480 ±1.6e+02   -2.86%   median  -5.03%   middle half -17.49.. +2.02%   first light +0.44%
+L-gallery-pas  surfaces  68  returned light    218053 for    222664 ±1.6e+02   -2.07%   median  -4.81%   middle half -16.74.. +1.60%   first light +0.56%
+L-gallery-pasgb surfaces  68  returned light    218053 for    219766 ±1.6e+02   -0.78%   median  -3.10%   middle half -14.23.. +2.88%   first light +0.57%
+== Gallery, exchange solved to 1e-7 for 1e-3, against the last line
+L-gallery-pasgb surfaces  68  returned light    219095 for    219766 ±1.6e+02   -0.31%   median  +0.11%   middle half  -1.65.. +2.60%   first light +0.58%
+== Gallery, another exchange seed, then 2,048 to 4,096 rays a patch for 64 to 512, against the full reference
+gp             surfaces  69  returned light    219029 for    237655 ±32   -7.84%   median -11.30%   middle half -26.64.. -2.00%   first light +0.62%
+gp             surfaces  69  returned light    219750 for    237655 ±32   -7.53%   median  -7.32%   middle half -12.54.. -3.12%   first light +0.49%
+== Hall
+hall-p2        surfaces 112  returned light 1.04847e+06 for 1.16222e+06 ±3.5e+02   -9.79%   median  -7.29%   middle half -16.81.. -1.02%   first light +0.09%
+L-hall-p       surfaces 112  returned light 1.04847e+06 for 1.05406e+06 ±1.1e+03   -0.53%   median  -2.27%   middle half -12.72.. +6.12%   first light +0.32%
+L-hall-pa      surfaces 109  returned light 1.02802e+06 for 1.02871e+06 ±9.1e+02   -0.07%   median  -1.64%   middle half  -7.88.. +5.03%   first light +0.24%
+L-hall-pas     surfaces 109  returned light 1.02802e+06 for 1.02413e+06 ±9.3e+02   +0.38%   median  -0.36%   middle half  -8.14.. +4.87%   first light +0.55%
+L-hall-pasgb   surfaces 109  returned light 1.02802e+06 for 1.03022e+06 ±9.2e+02   -0.21%   median  -0.28%   middle half  -6.23.. +6.00%   first light +0.46%
+
+== Production's own exitance carried one flight through the reference's room (d1=ps, solved to 1e-7)
+87 surfaces, landed light: operator 284460, reference 284777 ±1.2e+02, -0.11%
+  ery-shell-F.gallery-partition-east y-   3.20   41.40 m2       63924 /      63944 ±58   -0.03%
+  gallery-ground-floor               y+   0.00  120.65 m2       51677 /      51445 ±52   +0.45%
+  all-chain-1.gallery-partition-east x+   9.50   25.23 m2       26660 /      26599 ±38   +0.23%
+  wall-chain-2.gallery-shell         x-  13.90   23.48 m2       23555 /      23732 ±35   -0.75%
+  wall-chain-3.gallery-shell         z-   8.90   14.40 m2       14583 /      14663 ±28   -0.55%
+  in-4.gallery-shell-F.gallery-shell y-   3.20   43.20 m2       13526 /      13580 ±27   -0.40%
+  wall-chain-2.gallery-shell         y-   0.00    1.80 m2       10966 /      11102 ±25   -1.23%
+  ery-shell-F.gallery-partition-west y-   3.20   41.40 m2      9516.5 /     9495.3 ±23   +0.22%
+  tion-west-b.gallery-partition-east z+   0.10   11.55 m2      8464.3 /     8512.2 ±21   -0.56%
+  all-chain-1.gallery-partition-west x-   4.50   25.23 m2      5261.1 /     5206.5 ±17   +1.05%
+  all-chain-1.gallery-partition-east x-   9.30   25.23 m2      5002.6 /     5054.5 ±16   -1.03%
+  all-chain-1.gallery-partition-west x+   4.70   25.23 m2      4497.3 /     4531.9 ±16   -0.76%
+  wall-chain-4.gallery-shell         x+   0.10   28.16 m2      4142.5 /     4157.1 ±15   -0.35%
+  wall-chain-1.gallery-shell         z+   0.10   11.55 m2      3135.8 /     3146.7 ±13   -0.35%
+  ery-shell-b.gallery-partition-west z+   0.10   12.06 m2      3014.2 /     3008.4 ±13   +0.19%
+  plinth-glass-block                 z+   4.85    0.54 m2      2771.3 /     2809.8 ±12   -1.37%
+  gallery-ground-floor               x+  14.00    2.70 m2      2640.4 /     2654.2 ±12   -0.52%
+  ery-shell-b.gallery-partition-east z-   8.90   12.84 m2      1730.3 /     1722.7 ±9.7   +0.44%
+  gallery-ground-floor               z-   0.00    4.20 m2      1587.1 /       1586 ±9   +0.07%
+  gallery-ground-floor               z+   9.00    4.20 m2      1515.7 /       1536 ±9.2   -1.32%
+  plinth-glass-block                 x-  10.95    0.54 m2      1533.2 /     1519.7 ±8.3   +0.89%
+  plinth-glass-block                 x+  11.85    0.54 m2        1488 /     1498.9 ±8.5   -0.73%
+  plinth-glass-block                 z-   3.95    0.54 m2      1425.8 /     1425.3 ±8.7   +0.03%
+  wall-chain-4.gallery-shell         y-   0.00    1.80 m2        1345 /       1345 ±8.9   -0.00%
+  ery-shell-b.gallery-partition-west z-   8.90   14.40 m2      1239.6 /     1242.3 ±8.1   -0.22%
+  gallery-ground-floor               x-   0.00    2.70 m2      994.11 /     992.74 ±7.2   +0.14%
+
+== Production's own first light carried to its end (d1=bgpsa, flights=all, solved to 1e-7)
+87 surfaces, landed light: operator 284460, reference 285299 ±1.1e+02, -0.29%
+  ery-shell-F.gallery-partition-east y-   3.20   41.40 m2       63924 /      64075 ±53   -0.24%
+  gallery-ground-floor               y+   0.00  120.65 m2       51677 /      51628 ±46   +0.09%
+  all-chain-1.gallery-partition-east x+   9.50   25.23 m2       26660 /      26722 ±33   -0.23%
+  wall-chain-2.gallery-shell         x-  13.90   23.48 m2       23555 /      23752 ±31   -0.83%
+  wall-chain-3.gallery-shell         z-   8.90   14.40 m2       14583 /      14649 ±24   -0.45%
+  in-4.gallery-shell-F.gallery-shell y-   3.20   43.20 m2       13526 /      13593 ±25   -0.49%
+  wall-chain-2.gallery-shell         y-   0.00    1.80 m2       10966 /      11061 ±23   -0.86%
+  ery-shell-F.gallery-partition-west y-   3.20   41.40 m2      9516.5 /     9523.3 ±20   -0.07%
+  tion-west-b.gallery-partition-east z+   0.10   11.55 m2      8464.3 /     8544.7 ±18   -0.94%
+  all-chain-1.gallery-partition-west x-   4.50   25.23 m2      5261.1 /     5196.6 ±15   +1.24%
+  all-chain-1.gallery-partition-east x-   9.30   25.23 m2      5002.6 /     5062.3 ±15   -1.18%
+  all-chain-1.gallery-partition-west x+   4.70   25.23 m2      4497.3 /     4558.3 ±14   -1.34%
+  wall-chain-4.gallery-shell         x+   0.10   28.16 m2      4142.5 /       4156 ±13   -0.33%
+  wall-chain-1.gallery-shell         z+   0.10   11.55 m2      3135.8 /     3132.5 ±11   +0.11%
+  ery-shell-b.gallery-partition-west z+   0.10   12.06 m2      3014.2 /     3012.1 ±11   +0.07%
+  plinth-glass-block                 z+   4.85    0.54 m2      2771.3 /     2816.1 ±11   -1.59%
+  gallery-ground-floor               x+  14.00    2.70 m2      2640.4 /     2671.6 ±11   -1.17%
+  ery-shell-b.gallery-partition-east z-   8.90   12.84 m2      1730.3 /     1712.7 ±8.5   +1.02%
+  gallery-ground-floor               z-   0.00    4.20 m2      1587.1 /     1578.7 ±8.9   +0.53%
+  gallery-ground-floor               z+   9.00    4.20 m2      1515.7 /     1535.8 ±8.7   -1.31%
+  plinth-glass-block                 x-  10.95    0.54 m2      1533.2 /     1521.4 ±8.7   +0.78%
+  plinth-glass-block                 x+  11.85    0.54 m2        1488 /     1494.9 ±8.8   -0.46%
+  plinth-glass-block                 z-   3.95    0.54 m2      1425.8 /     1426.9 ±8   -0.08%
+  wall-chain-4.gallery-shell         y-   0.00    1.80 m2        1345 /     1332.6 ±8.1   +0.94%
+  ery-shell-b.gallery-partition-west z-   8.90   14.40 m2      1239.6 /     1231.1 ±6.7   +0.70%
+  gallery-ground-floor               x-   0.00    2.70 m2      994.11 /     989.27 ±7.2   +0.49%
