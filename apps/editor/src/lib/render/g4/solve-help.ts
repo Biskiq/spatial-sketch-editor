@@ -328,8 +328,7 @@ export type PilotSession = {
 		regions: Ws6ValidationRegions,
 		mesh: ReceiverMesh,
 	): Promise<{ readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] } | null>;
-	/** Settles once the memory is given back, which the GPU may never confirm. */
-	end(): Promise<void>;
+	end(): void;
 };
 
 export type PilotSummer = {

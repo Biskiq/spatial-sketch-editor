@@ -375,17 +375,17 @@ export function createGpuPilotSums(options: {
 			return null;
 		};
 		let device: GpuDevice | null = null;
-		const free = async () => {
-			if (!device) return;
-			const going = letGo(device, {
+		const free = () => {
+			if (busy || !device) return;
+			void letGo(device, {
 				buffers: own.buffers.splice(0),
 				leases: own.leases.splice(0),
+				hostGone: true,
 			});
 			for (const table of own.shared.splice(0)) table.release();
 			for (const source of sources.splice(0)) kept.done(source);
 			host?.release();
 			host = null;
-			await going;
 		};
 		/** Earlier pilots that this session reads. */
 		const sources: PilotSource[] = [];
@@ -434,7 +434,7 @@ export function createGpuPilotSums(options: {
 		const drop = (buffers: Readonly<Record<string, GpuBuffer>>, leases: number) => {
 			const gone = new Set(Object.values(buffers));
 			own.buffers = own.buffers.filter((buffer) => !gone.has(buffer));
-			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases) });
+			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases), hostGone: true });
 		};
 		/** Copies parts of buffers to the CPU in one go. */
 		async function read(
@@ -658,16 +658,13 @@ export function createGpuPilotSums(options: {
 		/** Nothing is asked of the GPU any more: what may serve the next plan stays, and the rest goes. */
 		let retiring = false;
 		let retired = false;
-		let freed!: () => void;
-		const freeing = new Promise<void>((resolve) => (freed = resolve));
 		const retire = () => {
 			if (busy || retired) return;
 			retired = true;
 			void opened
 				.then((state) => (state && whole && !fault() ? keepThem(state) : undefined))
 				.catch(() => {})
-				.then(free)
-				.finally(freed);
+				.then(free);
 		};
 
 		/** Runs one step of the session; `null` when it ended, failed or found no room. */
@@ -1433,11 +1430,9 @@ export function createGpuPilotSums(options: {
 				}),
 
 			end() {
-				if (!done) {
-					done = true;
-					retire();
-				}
-				return freeing;
+				if (done) return;
+				done = true;
+				retire();
 			},
 		};
 	}
