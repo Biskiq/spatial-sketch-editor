@@ -115,6 +115,12 @@ const FAULTS = {
 		'if (next && !relightMode) traceAhead(',
 		'if (next && !next) traceAhead(',
 	],
+	// The same of the control, whose plan has another name.
+	'cpu-extension-control': [
+		'g4/ws6-caustic-continuation.ts',
+		'isUniformPrefix(ranges, plan.replicateCount) &&\n',
+		'isUniformPrefix(ranges, plan.replicateCount) && !(stepInput.step === 1 && at === 0) &&\n',
+	],
 	// The GPU fails the first source of the extension, whose roots then go to the CPU.
 	'cpu-extension': [
 		'g4/ws6-caustic-continuation.ts',
