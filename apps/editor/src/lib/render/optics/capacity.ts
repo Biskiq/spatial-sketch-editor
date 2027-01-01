@@ -986,15 +986,7 @@ export function createOpticalCapacity(
 		const request = bytesNow();
 		if (!room) {
 			refusals += 1;
-			const refusal = makeRefusal(
-				'reserve',
-				owner,
-				request.gpu,
-				request.cpu,
-				0,
-				0,
-				residencyClass,
-			);
+			const refusal = makeRefusal('reserve', owner, request.gpu, request.cpu, 0, 0, residencyClass);
 			lastRefusal = refusal;
 			emit({ kind: 'reserve', owner, ok: false, residencyClass, request, refusal });
 			return null;
