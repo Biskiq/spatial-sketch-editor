@@ -323,7 +323,13 @@ export function createSceneHost(
 		look = null;
 		return taken;
 	};
-	const endLook = () => takeLook()?.end();
+	/** Settles once every look that was ended has let go, whoever ended it. */
+	let looksGone: Promise<unknown> = Promise.resolve();
+	const endLook = () => {
+		const taken = takeLook();
+		if (taken) looksGone = Promise.all([looksGone, taken.end()]);
+		return looksGone;
+	};
 	const dropDesign = () => {
 		designing?.end();
 		designing = null;
