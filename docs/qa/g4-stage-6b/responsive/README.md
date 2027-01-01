@@ -19,7 +19,9 @@ Reuse and repair off, every step complete with a final draw and terminal evidenc
 | Gallery, move | 35 | `planKey`, `forward/slots` of three lamps | 1821 / 6391 / 130164, same |
 | Hall, cold | 37 | `planKey`, `forward/slots` of five sources | 12185 → **12188** / 12596 / 250535 → **250532** |
 
-`forward/slots` counts the distinct roots that lit each goal in each replicate. The comparator counted too few when a goal arrived after its roots had been scored (`d9e167dd5`). Three Hall goals now have enough support. That this follows from the counts is inferred: they are the only evidence lists that differ. The counts were checked against an independent replay on the CPU, root by root: 11 resident and 33 repair reports agree, and a replay with its overflow handling removed fails.
+`forward/slots` counts the distinct roots that lit each goal in each replicate. The comparator counted too few when a goal arrived after its roots had been scored (`d9e167dd5`). Independent review compared all eight Hall forward slot files from the two cold runs. Values, slot numbers and objective IDs agree. Counts increased in 2,262 source slots and decreased in none. The unsupported count fell only in `flux:display-footprint`. Only the three channels of the west cross-wall footprint (0.25, −63, −3) lost their last partial-replicate flag in that family. For `hall-west-fixture` the counts changed from [3,4,5,1,2,2,0,5] to [3,4,5,1,2,2,1,5]. This accounts for the net change at the family level. A counterfactual replay of the complete decision by ID remains outstanding.
+
+All 11 resident reports have zero early-versus-late count differences and zero single-root replay differences. The CPU comparison of root signatures uses a multiset per replicate and allows numerical differences. The final Gallery run has two unmatched signatures for sun and eight for the centre lamp. The 33 repair reports compare repaired with fresh counts. Removing overflow handling fails a negative control.
 
 **Not covered:** a Hall move, which crashes the comparator's page in this diagnostic, and the CPU and stochastic modes in Hall.
 
@@ -41,20 +43,20 @@ Edits and orbit are separate steps. An input is matched with the first frame dra
 | Gallery cold, input → GPU done p95 | 117–129 | **237–243** |
 | Gallery cold, light shown / settled, s | 29 / 33 | 26–27 / 31 |
 
-Matched Hall orbit controls at `9266d934a`, one run each without live caustics and without G4: present gap p95 is 46–53 with everything, 29 without live caustics and 24 without G4. Live caustics are most of the cost of a frame.
+Matched Hall orbit controls at `9266d934a`, one run each without live caustics and without G4: present gap p95 is 46–53 with everything, 29 without live caustics and 24 without G4. This isolates a substantial orbit cost. It does not predict the p95 of alternating updates.
 
 ### Cancellation, Hall
 
-40 of 40 stopped solves were confirmed (`774191a6d`, with temporary timing marks in the worker). Stop request to release of CPU scratch: p95 **30 ms**, slowest 114 ms, where the stop left the page 100 ms late. The time from the edit itself, which includes its preparation on the page, is p50 199 and p95 264 ms. Memory on the GPU follows later, 95–690 ms seen. An earlier run had one exit of 260 ms with no cause found. It did not recur in the next 80.
+40 of 40 stopped solves were confirmed (`774191a6d`, with temporary timing marks in the worker). From posting the cancellation message to worker exit with CPU scratch released, nearest-rank p95 was **30.4 ms**, maximum 114 ms. The slowest spent 100 ms between posting and observed stop. From triggering the edit including page preparation, the probe reports p50 199 and p95 264 ms (nearest-rank p95 262.7 ms). The adopted WS5 gate times a prepared swap through worker exit. Neither diagnostic reproduces that trigger. Memory on the GPU follows later, 95–690 ms seen. An earlier run had one exit of 260 ms with no cause found. It did not recur in the next 80.
 
-### Worker tasks over 32 ms, Hall cold, one run each
+### Worker tasks over 32 ms, Hall cold, one run each (intermediate and frozen builds)
 
 | | Count | Total, ms | Longest, ms |
 | --- | ---: | ---: | ---: |
-| Comparator | 62 | 4,701 | 449 |
+| Intermediate `c425cf695` | 62 | 4,701 | 449 |
 | Candidate | 33 | 1,519 | 69 |
 
-Zero is asked for, so this is **not met**. Four of the 33 are mostly garbage collection. The display update mutates light after it begins and has no safe place to pause yet. The rest are many small causes.
+The table selects the dedicated thread with the most long tasks in each trace. The earlier trace (`hq-cand`) is not the comparator. Across all dedicated threads the frozen trace (`hq8-cand`) contains 69 tasks over 32 ms, including two other threads with 13 each and maxima of 201 and 211 ms. Attribute these tasks to workers and phases before applying the optical watchdog. A matched comparator trace is missing. The zero-breach target is **not met**. Four of the 33 are mostly garbage collection. The display update mutates light after it begins and has no safe place to pause yet. The rest are many small causes.
 
 ### Recovery and ownership
 
@@ -64,8 +66,8 @@ Zero is asked for, so this is **not met**. Four of the 33 are mostly garbage col
 
 ### Inherited residuals
 
-1. Present gap p95 of Hall orbit and edits is over 33.3 ms, and over 110% of G4 off.
-2. Worker tasks over 32 ms.
+1. Hall orbit and edit p95 gaps exceed 33.3 ms. Only orbit was slower than 110% of the recorded G4-off control. The single G4-off edit p95 was 356.6 ms after merging. Neither comparison establishes formal qualification.
+2. Worker tasks over 32 ms remain open. Their status relative to the comparator is unverified.
 3. The old light goes before the new one is ready after an edit.
 4. An edit holds the page for about 110 ms in Hall, most of it in the Layout compiler.
 5. Mapped bytes and peak GPU memory in Hall are about the same: 170.5 and 177.5 MB mapped in the two arms, and a peak of 1,565 MB in both.
