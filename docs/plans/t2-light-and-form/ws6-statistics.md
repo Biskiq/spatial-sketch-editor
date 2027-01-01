@@ -46,11 +46,15 @@ inspect successive confidence intervals until one passes.
    can still be biased. Varying the pilots across independent end-to-end runs includes that
    variation. Record all withdrawals, unqualified ceilings and incomplete runs. Any required
    unavailable endpoint prevents qualification. Never condition on successful runs.
-6. A base may be committed to, and shown, before the fine plan stands. What is appended to it is then
-   chosen from pilots, frozen budgets and design data alone, never from what the base showed. Each
-   source goes on in its own stream, in whole turns of its aims and equally in all eight replicates.
-   Roots are pooled by number, not by a weight that was estimated. A base is provisional: its
-   support shows collapse only, and the one final look stays the one at the whole result.
+6. A provisional base may be committed and presented before the fine plan is complete. Freeze
+   its source census, sampling laws, support, partition, random addresses and combination rules
+   before drawing its estimation samples. Select subsequent populations exclusively from
+   independent pilots, frozen budgets and design inputs. Append complete turns equally across
+   all eight replicates of each source. Pool roots by launched count only where the frozen
+   proposal proportions, balance denominators, support and estimand remain compatible. Preserve
+   complete root evidence, including zeros. Base support establishes the collapse screen only.
+   Qualification retains one final look at the complete committed result. Record incomplete and
+   withdrawn runs.
 
 ## Calibration and a single final look
 

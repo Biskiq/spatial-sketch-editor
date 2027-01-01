@@ -1,7 +1,8 @@
 # G4 CP09B: a base that is committed to before its fine plan
 
 **Status: contracts and machinery, tested. Nothing here is active in production.** The frozen
-implementation is `ca6aa8252`, on the comparator `4aeddc5c2`. Activation is CP09C, after an
+implementation is `e281cbb67`, on the comparator `4aeddc5c2`. It is `ca6aa8252` with the corrections of the
+closure review. Activation is CP09C, after an
 independent statistical review.
 
 ## What may be staged
@@ -31,6 +32,11 @@ replicates, roots, aims, turn, stream, caps, partition, support, gather populati
 `extendWs6Base` admits only whole turns that go on from it, and `ws6BaseDebts` says what is still to
 be done before a base may be shown. Anything else keeps the sealed route.
 
+Everything that says how many roots a source has must say the same: the ranges and totals of each
+milestone, the target of a replicate, the target and cap of the plan, and what was traced. Before the
+closure review a plan could change all of them together while the target of a replicate stayed, and
+passed. Base, commitment, fine plan and extension are now each held to the exact ranges.
+
 What a design was chosen from is **declared** by the caller and checked against the base: pilots,
 budgets and design data by name, never the production stream. The check catches an input that is
 declared. It cannot see one that the caller read and did not name.
@@ -43,22 +49,38 @@ correct ones stay under 4.
 
 [`ws6-deferred-scoring.ts`](../../../../apps/editor/src/lib/render/g4/ws6-deferred-scoring.ts) keeps the
 records of every root until the goals have names. One missing, unnamed or refused record makes its
-source uncountable, for good. Hall with the base first gave the **same terminal evidence** as the
+source uncountable, for good.
+
+Each record names its source, its replicates and its range. A root that lit nothing is written as such,
+so "traced and dark" differs from "never recorded". The GPU's notes do the same for every root that it
+was asked for, and roots that one note cannot name are checked by place and not by number. Tests refuse
+records that are missing, doubled, of another source or range, cut short or reordered, also where the
+totals still agree. Populations that are dark throughout are accepted.
+
+On real GPU traces all 22 lights that `gpu-photons` compares in four Worlds are accepted, and the count
+made later equals the immediate one in every goal and replicate. Hall with the base first gave the **same terminal evidence** as the
 production order, for all 275,421 objectives (`hall-control-frozen` and
 `hall-separated-room128-frozen`). That run counted with the experiment's own store of GPU records. The
-module is compared with the CPU's immediate count in tests and has not run mounted.
+module itself has not run in a mounted solve.
 
 ## Hall
 
-All times in seconds after the change, first light / final light.
+Seconds after the change. An installation is when the page takes a generation over. A draw is when the
+page is first **seen** to have drawn it, by polling. These are four different events, and an earlier
+version of this table gave the two installations as "first light / final light".
 
-| Run | Light | Result |
-| --- | --- | --- |
-| Production order, 3 runs | 37.5–37.6 / 43.0–43.7 | `limited`, `field-noise-missed` |
-| Base first, 3 runs | 42.1–44.4 / 57.0–59.2 | Extension fails. A base-only plan is published as final |
-| and blocks opened for the extension | 41.9 / 77.8 | Completes, on the CPU |
-| and 16 MiB more GPU room | 42.1 / 57.1 | Still refused room, fails the same way |
-| and 128 MiB more GPU room, 2 runs | 35.3–35.5 / 43.4–44.5 | Completes, stays on the GPU |
+| Run | First installation | First traced draw | Final installation | Final-light draw | Settled draw | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| Production order, 3 runs | 37.5–37.6 | 40.0–40.2 | 43.0–43.7 | 44.7–45.3 | 48.2–48.8 | `limited`, `field-noise-missed` |
+| Production order, closure run | 37.5 | 40.2 | 43.8 | 45.5 | 48.9 | the same |
+| Base first, 3 runs | 42.1–44.4 | 44.1–46.4 | 57.0–59.2 | 58.8–61.0 | never | Extension fails. A base-only plan is published as final |
+| Base first, closure run | 41.9 | 44.1 | 58.0 | 59.8 | never | the same |
+| and blocks opened for the extension | 41.9 | 43.9 | 77.8 | 79.6 | 83.1 | Completes, on the CPU |
+| and 16 MiB more GPU room | 42.1 | 44.1 | 57.1 | 58.8 | never | Still refused room, fails the same way |
+| and 128 MiB more GPU room, 2 runs | 35.3–35.5 | 37.1–37.4 | 43.4–44.5 | 45.0–46.2 | 48.5–49.7 | Completes, stays on the GPU |
+
+With room, the first traced draw came 2.6–3.1 s earlier than in the production order. The final-light
+and settled draws did not.
 
 Two faults, both verified by removing them:
 
@@ -66,6 +88,19 @@ Two faults, both verified by removing them:
    (`light-budget`). With room its peak was 1,109 MB. The fine plan still held 15.4 MB of pilot sums, which the
    production order has given back by then. That is not all of it, as 16 MiB more did not suffice. What
    else differs is **not** attributed.
+
+   **The corrected shared charge explains none of it.** That charge holds CPU bytes alone (`gpu: 0`). A
+   probe with the amounts of Hall gives the same GPU deficit whether the views of a pool share one
+   identity or not. The closure run at native capacity was refused by the same domain (`gpu`) and owner:
+
+   | | Before the fix | After |
+   | --- | --- | --- |
+   | `gpu-resident-light`, short of room by | 9,453,740 B | 9,453,580 B |
+   | GPU held, limit 1,073,741,824 | 1,072,615,092 B | 1,072,614,932 B |
+   | CPU held, limit 4,294,967,296 | 395,211,679 B | 395,212,123 B |
+
+   The 160 bytes are `gpu-display-rays`, which varies by more between earlier runs. All other GPU owners
+   are equal. GPU and CPU together were 1,468 MB, far from the joint limit of 4,295 MB.
 2. **Blocks.** On the CPU the roots come from a queue that was opened with the ranges of the base alone.
    The extension asked it for ranges that were never opened (`Cannot destructure property 'sourceId' of
    'range'`). Gallery never gets there, because its base stays on the GPU.
@@ -81,8 +116,17 @@ them shows that a separated result settles.
 ## Records
 
 `cp09a-runs.json` holds the 11 records of CP09A as they were, failures included, and
-`cp09b-hall-runs.json` the 10 Hall runs above, each with the SHA-256 of its file. The `room` and
-`reason` runs were made on the working tree before the freeze.
+`cp09b-hall-runs.json` the 12 Hall runs above, each with the SHA-256 of its file. The `room` and
+`reason` runs were made on the working tree before the first freeze, and the two `closure` runs at
+`e281cbb67`. A first closure control was overwritten by the separated run, which had the same file name,
+so that control was run again.
+
+## What Hall still owes
+
+- Say which GPU allocation makes the base-first peak larger than that of the production order, beyond the
+  pilot sums, and make it fit under the native limit.
+- Open the CPU's blocks for the ranges of an extension, or refuse the extension before it begins.
+- Publish no base-only plan as final after an extension has failed.
 
 ```bash
 npx --prefix apps/editor vitest run --root apps/editor --config vitest.fast.config.ts tests/lib/render/g4/gather-stages.test.ts tests/lib/render/g4/base-commitment.test.ts tests/lib/render/g4/cp3-scored-support.test.ts
