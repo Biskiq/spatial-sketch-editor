@@ -1,0 +1,199 @@
+light                 sensor                 forward     reverse     diff    ±95%   Holm p    rare set aside  verdict
+moon                  sun-floor           2.4946e-06  2.4697e-06   -1.00%   1.88%        1  28.16%    0.000%  open
+moon                  sun-wall            3.6003e-06  3.6692e-06    1.91%   1.82%        1  12.65%    0.000%  open
+moon                  amber-floor         1.7424e-06  1.7142e-06   -1.62%   3.61%        1 108.14%    0.000%  open
+moon                  amber-ceiling       1.6976e-06  1.7009e-06    0.19%   1.57%        1  10.54%    0.000%  open
+moon                  amber-plinth        4.1448e-06  4.2367e-06    2.22%   4.60%        1 105.77%    0.000%  open
+moon                  orb-floor           9.9926e-07  9.9461e-07   -0.47%   3.47%        1 112.58%    0.000%  open
+moon                  brass-floor         3.6109e-07  3.5462e-07   -1.79%   3.12%        1 128.74%    0.000%  open
+moon                  mirror-floor        0.00033708  0.00033719    0.03%   0.53%        1   0.28%    0.000%  agrees
+moon                  north-floor         5.1598e-07  5.1554e-07   -0.08%   5.12%        1 120.18%    0.000%  open
+moon                  print               9.7655e-07  9.4963e-07   -2.76%   3.96%        1 117.21%    0.000%  open
+moon                  sill                3.7337e-08   3.518e-08   -5.78%   5.62%        1 1057.56%    0.000%  open
+moon                  centre-ceiling      3.3447e-05  3.3528e-05    0.24%   1.05%        1  14.78%    0.000%  open
+moon                  west-floor          2.6032e-07  2.7063e-07    3.96%   7.21%        1 250.36%    0.000%  open
+moon                  west-far             3.545e-07   3.505e-07   -1.13%   9.23%        1 238.92%    0.000%  open
+moon                  west-corner         9.7529e-09  9.8013e-09    0.50%  28.54%        1 3636.06%    0.000%  open
+moon                  door-side           3.5422e-07  3.5048e-07   -1.06%   3.19%        1 213.26%    0.000%  open
+moon                  dark-sliver         1.7408e-05  1.8154e-05    4.28%   5.85%        1 151.17%    0.000%  open
+moon                  eye-print.matte     1.2893e-07  1.2584e-07   -2.39%   4.18%        1 119.82%    0.000%  open
+moon                  eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+moon                  eye-orb.matte       1.4198e-08  1.4308e-08    0.77%   2.21%        1 192.70%    0.000%  open
+moon                  eye-orb.gloss       8.5916e-09    8.67e-09    0.91%   4.27%        1 101.82%    0.000%  open
+moon                  eye-floor.matte     4.8707e-08  5.1034e-08    4.78%  13.38%        1 318.79%    0.000%  open
+moon                  eye-floor.gloss     4.4513e-08  4.5194e-08    1.53%   7.63%        1 103.04%    0.000%  open
+moon                  eye-ceiling.matte   2.8102e-09  2.8072e-09   -0.11%   1.43%        1  18.14%    0.000%  open
+moon                  eye-ceiling.gloss   1.1431e-08  1.1458e-08    0.23%   1.61%        1  10.83%    0.000%  open
+sun                   sun-floor                16246       16241   -0.03%   0.13%        1   0.18%    0.000%  agrees
+sun                   sun-wall                 18643       18627   -0.08%   0.18%        1   0.16%    0.000%  agrees
+sun                   amber-floor              11698       11664   -0.30%   0.66%        1   0.50%    0.000%  agrees
+sun                   amber-ceiling           41.221      40.991   -0.56%   1.91%        1  36.89%    0.000%  open
+sun                   amber-plinth             16336       16296   -0.24%   1.18%        1   1.44%    0.000%  open
+sun                   orb-floor               39.027      39.289    0.67%   1.43%        1 107.86%    0.000%  open
+sun                   brass-floor             74.342      73.983   -0.48%   1.50%        1  28.22%    0.000%  open
+sun                   mirror-floor            404.12       403.9   -0.05%   1.50%        1   4.49%    0.000%  open
+sun                   north-floor             319.01      320.11    0.34%   1.07%        1  15.20%    0.000%  open
+sun                   print                   96.633      97.485    0.88%   1.90%        1  68.30%    0.000%  open
+sun                   sill                    1076.7      1075.9   -0.07%   0.55%        1   3.25%    0.000%  open
+sun                   centre-ceiling           161.8       161.6   -0.12%   1.31%        1  43.40%    0.000%  open
+sun                   west-floor              57.626      55.919   -2.96%   3.62%        1 125.25%    0.000%  open
+sun                   west-far                77.984      76.198   -2.29%   2.90%        1 129.36%    0.000%  open
+sun                   west-corner             8.2484      8.2035   -0.55%   7.27%        1 245.68%    0.000%  open
+sun                   door-side               7.8448      7.7632   -1.04%   3.22%        1 196.37%    0.000%  open
+sun                   dark-sliver             50.315      50.178   -0.27%   3.04%        1 236.03%    0.000%  open
+sun                   eye-print.matte         12.841       12.91    0.54%   2.16%        1  69.40%    0.000%  open
+sun                   eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+sun                   eye-orb.matte          0.56249     0.57645    2.48%   2.51%        1 102.71%    0.000%  open
+sun                   eye-orb.gloss          0.53528     0.54385    1.60%   2.03%        1 101.77%    0.000%  open
+sun                   eye-floor.matte         10.809      10.837    0.26%   1.72%        1 159.07%    0.000%  open
+sun                   eye-floor.gloss         4.0328      3.9868   -1.14%   6.50%        1 103.23%    0.000%  open
+sun                   eye-ceiling.matte        0.068    0.071053    4.49%   2.36%     0.15  63.78%    0.000%  open
+sun                   eye-ceiling.gloss      0.37399     0.37522    0.33%   2.76%        1  40.50%    0.000%  open
+gallery-light-centre  sun-floor              0.12877     0.12837   -0.31%   1.22%        1   9.52%    0.000%  open
+gallery-light-centre  sun-wall              0.049681    0.049975    0.59%   2.05%        1  54.96%    0.000%  open
+gallery-light-centre  amber-floor              5.924      5.9351    0.19%   0.30%        1   0.37%    0.000%  agrees
+gallery-light-centre  amber-ceiling             2.91      2.9049   -0.17%   0.22%        1   0.48%    0.000%  agrees
+gallery-light-centre  amber-plinth           0.12807     0.12629   -1.39%   1.95%        1  27.62%    0.000%  open
+gallery-light-centre  orb-floor               6.5888      6.5891    0.00%   0.29%        1   0.24%    0.000%  agrees
+gallery-light-centre  brass-floor             1.8934      1.8893   -0.22%   0.52%        1   0.96%    0.000%  agrees
+gallery-light-centre  mirror-floor            0.2607      0.2613    0.23%   0.89%        1  11.12%    0.000%  open
+gallery-light-centre  north-floor             2.8993      2.9067    0.25%   0.29%        1   0.39%    0.000%  agrees
+gallery-light-centre  print                   6.1833      6.1798   -0.06%   0.33%        1   0.19%    0.000%  agrees
+gallery-light-centre  sill                   0.19004     0.19043    0.21%   1.37%        1   9.80%    0.000%  open
+gallery-light-centre  centre-ceiling          83.089      83.195    0.13%   0.19%        1   0.03%    0.000%  agrees
+gallery-light-centre  west-floor              1.7861      1.7829   -0.18%   0.56%        1   1.49%    0.000%  agrees
+gallery-light-centre  west-far               0.59288     0.59252   -0.06%   0.74%        1   4.44%    0.000%  open
+gallery-light-centre  west-corner           0.031725     0.03205    1.02%   1.35%        1 158.18%    0.000%  open
+gallery-light-centre  door-side               1.8208      1.8181   -0.15%   0.28%        1   1.42%    0.000%  agrees
+gallery-light-centre  dark-sliver          0.0068496   0.0066855   -2.40%   5.70%        1 404.25%    0.000%  open
+gallery-light-centre  eye-print.matte        0.80803     0.80752   -0.06%   0.32%        1   0.45%    0.000%  agrees
+gallery-light-centre  eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+gallery-light-centre  eye-orb.matte          0.10011     0.10011   -0.00%   0.26%        1   0.38%    0.000%  agrees
+gallery-light-centre  eye-orb.gloss         0.039848    0.039883    0.09%   0.27%        1   1.45%    0.000%  open
+gallery-light-centre  eye-floor.matte        0.34263      0.3431    0.14%   0.54%        1   1.85%    0.000%  agrees
+gallery-light-centre  eye-floor.gloss         0.1253     0.12525   -0.04%   0.92%        1  43.58%    0.000%  open
+gallery-light-centre  eye-ceiling.matte    0.0047238   0.0047175   -0.13%   0.22%        1   0.84%    0.000%  agrees
+gallery-light-centre  eye-ceiling.gloss     0.024535    0.024518   -0.07%   0.17%        1   2.79%    0.000%  open
+gallery-light-east    sun-floor               4.1822      4.1929    0.26%   0.32%        1   0.66%    0.000%  agrees
+gallery-light-east    sun-wall                3.2949      3.2967    0.06%   0.26%        1   0.94%    0.000%  agrees
+gallery-light-east    amber-floor             2.4759      2.4776    0.07%   0.49%        1   0.71%    0.000%  agrees
+gallery-light-east    amber-ceiling          0.05847    0.057127   -2.30%   1.45%     0.75  22.09%    0.000%  open
+gallery-light-east    amber-plinth            7.2551       7.259    0.05%   0.29%        1   0.47%    0.000%  agrees
+gallery-light-east    orb-floor              0.19016     0.19015   -0.01%   1.30%        1   8.33%    0.000%  open
+gallery-light-east    brass-floor           0.037467    0.036937   -1.41%   2.77%        1  36.48%    0.000%  open
+gallery-light-east    mirror-floor            16.791      16.804    0.08%   0.18%        1   0.29%    0.000%  agrees
+gallery-light-east    north-floor           0.040967    0.040019   -2.31%   2.18%        1  60.53%    0.000%  open
+gallery-light-east    print                  0.12181     0.12404    1.84%   1.88%        1  27.35%    0.000%  open
+gallery-light-east    sill                 0.0029853   0.0029585   -0.90%   8.64%        1 471.30%    0.000%  open
+gallery-light-east    centre-ceiling         0.29556     0.29459   -0.33%   2.36%        1   4.03%    0.000%  open
+gallery-light-east    west-floor            0.016828     0.01638   -2.66%   4.34%        1 181.44%    0.000%  open
+gallery-light-east    west-far              0.048381    0.049879    3.10%   3.98%        1 151.80%    0.000%  open
+gallery-light-east    west-corner         0.00069719  0.00069257   -0.66%  18.95%        1 1617.55%    0.000%  open
+gallery-light-east    door-side             0.011218     0.01103   -1.68%   3.34%        1 210.62%    0.000%  open
+gallery-light-east    dark-sliver            0.55005     0.55088    0.15%   1.93%        1   8.44%    0.000%  open
+gallery-light-east    eye-print.matte       0.015972    0.015961   -0.07%   2.24%        1  21.31%    0.000%  open
+gallery-light-east    eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+gallery-light-east    eye-orb.matte        0.0029194   0.0029185   -0.03%   1.25%        1  13.80%    0.000%  open
+gallery-light-east    eye-orb.gloss        0.0020556   0.0020613    0.28%   1.43%        1  23.22%    0.000%  open
+gallery-light-east    eye-floor.matte      0.0031985   0.0031123   -2.70%   4.73%        1 227.42%    0.000%  open
+gallery-light-east    eye-floor.gloss      0.0048374   0.0047436   -1.94%   7.87%        1 100.89%    0.000%  open
+gallery-light-east    eye-ceiling.matte   9.5936e-05  9.3224e-05   -2.83%   2.02%        1  43.37%    0.000%  open
+gallery-light-east    eye-ceiling.gloss   0.00042373  0.00041839   -1.26%   1.88%        1  56.08%    0.000%  open
+gallery-light-west    sun-floor            0.0054098   0.0055936    3.40%   4.70%        1 140.58%    0.000%  open
+gallery-light-west    sun-wall             0.0022533    0.002299    2.03%  10.82%        1 255.20%    0.000%  open
+gallery-light-west    amber-floor           0.052392    0.053438    2.00%   2.11%        1  40.79%    0.000%  open
+gallery-light-west    amber-ceiling          0.11901     0.11933    0.27%   1.17%        1   2.13%    0.000%  open
+gallery-light-west    amber-plinth          0.010964    0.010949   -0.14%   6.98%        1 115.10%    0.000%  open
+gallery-light-west    orb-floor              0.03678    0.036678   -0.28%   1.81%        1  41.47%    0.000%  open
+gallery-light-west    brass-floor           0.087459    0.087631    0.20%   1.42%        1   4.59%    0.000%  open
+gallery-light-west    mirror-floor          0.003419   0.0034284    0.27%  12.81%        1 151.86%    0.000%  open
+gallery-light-west    north-floor            0.24074     0.23757   -1.32%   2.04%        1   1.67%    0.000%  open
+gallery-light-west    print                  0.19882     0.20042    0.81%   1.88%        1   2.65%    0.000%  open
+gallery-light-west    sill                  0.011131    0.011221    0.81%   3.84%        1  88.66%    0.000%  open
+gallery-light-west    centre-ceiling         0.20444     0.20474    0.15%   1.18%        1  19.43%    0.000%  open
+gallery-light-west    west-floor              19.835      19.859    0.12%   0.33%        1   0.11%    0.000%  agrees
+gallery-light-west    west-far                23.451      23.439   -0.05%   0.18%        1   0.25%    0.000%  agrees
+gallery-light-west    west-corner             11.422      11.427    0.04%   0.16%        1   0.15%    0.000%  agrees
+gallery-light-west    door-side               2.5659      2.5644   -0.06%   0.25%        1   0.23%    0.000%  agrees
+gallery-light-west    dark-sliver         0.00021372   0.0002375   11.13%  16.97%        1 1578.05%    0.000%  open
+gallery-light-west    eye-print.matte       0.026351    0.026655    1.15%   2.71%        1  16.15%    0.000%  open
+gallery-light-west    eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+gallery-light-west    eye-orb.matte       0.00058274  0.00057614   -1.13%   1.27%        1  63.65%    0.000%  open
+gallery-light-west    eye-orb.gloss       0.00038083  0.00038368    0.75%   2.35%        1  60.24%    0.000%  open
+gallery-light-west    eye-floor.matte         3.9126      3.9197    0.18%   0.21%        1   0.13%    0.000%  agrees
+gallery-light-west    eye-floor.gloss        0.24577     0.24606    0.12%   0.43%        1   1.52%    0.000%  open
+gallery-light-west    eye-ceiling.matte   0.00019711  0.00019678   -0.17%   1.70%        1   3.65%    0.000%  open
+gallery-light-west    eye-ceiling.gloss   0.00092168  0.00092654    0.53%   1.10%        1   1.34%    0.000%  open
+sky                   sun-floor               335.61      335.25   -0.11%   0.76%        1  10.24%    0.000%  open
+sky                   sun-wall                595.88      596.07    0.03%   0.61%        1   7.19%    0.000%  open
+sky                   amber-floor             203.32      203.48    0.08%   0.61%        1  21.03%    0.000%  open
+sky                   amber-ceiling           28.179      28.434    0.90%   1.00%        1  37.54%    0.000%  open
+sky                   amber-plinth            517.71      512.88   -0.93%   1.70%        1  40.61%    0.000%  open
+sky                   orb-floor               159.73      159.55   -0.11%   0.45%        1  13.30%    0.000%  open
+sky                   brass-floor             136.83      137.09    0.19%   0.58%        1  16.48%    0.000%  open
+sky                   mirror-floor            365.64      366.18    0.15%   0.42%        1   7.86%    0.000%  open
+sky                   north-floor             338.12      338.62    0.15%   0.75%        1   6.53%    0.000%  open
+sky                   print                   191.97      191.78   -0.10%   0.88%        1  13.70%    0.000%  open
+sky                   sill                    267.23      266.05   -0.44%   0.57%        1   3.34%    0.000%  open
+sky                   centre-ceiling           197.2      196.13   -0.54%   1.01%        1  35.43%    0.000%  open
+sky                   west-floor              192.16      192.15   -0.00%   0.62%        1  34.51%    0.000%  open
+sky                   west-far                 547.6      548.41    0.15%   0.74%        1  31.19%    0.000%  open
+sky                   west-corner             40.626      40.917    0.72%   1.73%        1  45.61%    0.000%  open
+sky                   door-side               68.449      68.262   -0.27%   0.93%        1  14.83%    0.000%  open
+sky                   dark-sliver             29.855       30.06    0.69%   2.79%        1 183.00%    0.000%  open
+sky                   eye-print.matte         25.209      25.204   -0.02%   0.86%        1  13.63%    0.000%  open
+sky                   eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+sky                   eye-orb.matte           2.0117      2.0132    0.07%   0.61%        1  42.80%    0.000%  open
+sky                   eye-orb.gloss           2.3006      2.3276    1.17%   0.71%     0.65  20.62%    0.000%  open
+sky                   eye-floor.matte          34.89      34.822   -0.20%   0.69%        1  23.38%    0.000%  open
+sky                   eye-floor.gloss         9.6633      9.8545    1.98%   2.68%        1 102.12%    0.000%  open
+sky                   eye-ceiling.matte     0.047876    0.047853   -0.05%   2.11%        1 103.18%    0.000%  open
+sky                   eye-ceiling.gloss      0.24122     0.24354    0.96%   1.68%        1  33.36%    0.000%  open
+sky-ground            sun-floor               31.257      31.148   -0.35%   1.23%        1  65.88%    0.000%  open
+sky-ground            sun-wall                24.326      24.495    0.69%   1.86%        1  92.52%    0.000%  open
+sky-ground            amber-floor             30.278      30.434    0.51%   2.28%        1  45.14%    0.000%  open
+sky-ground            amber-ceiling           43.522      43.295   -0.52%   1.20%        1   6.98%    0.000%  open
+sky-ground            amber-plinth            58.844      58.412   -0.73%   1.47%        1  53.88%    0.000%  open
+sky-ground            orb-floor               22.985       23.38    1.72%   1.84%        1  60.27%    0.000%  open
+sky-ground            brass-floor             26.079      25.826   -0.97%   1.17%        1  48.03%    0.000%  open
+sky-ground            mirror-floor            74.446      74.456    0.01%   1.59%        1  28.11%    0.000%  open
+sky-ground            north-floor             89.966      90.065    0.11%   1.79%        1   4.35%    0.000%  open
+sky-ground            print                   47.587       47.89    0.64%   1.84%        1  29.84%    0.000%  open
+sky-ground            sill                    25.846      25.811   -0.13%   1.13%        1  13.06%    0.000%  open
+sky-ground            centre-ceiling          498.99      498.81   -0.04%   0.77%        1   2.56%    0.000%  open
+sky-ground            west-floor              45.776      45.842    0.15%   1.15%        1  71.31%    0.000%  open
+sky-ground            west-far                74.186      73.513   -0.91%   1.77%        1  32.12%    0.000%  open
+sky-ground            west-corner             8.3549      8.2796   -0.90%   2.92%        1 149.22%    0.000%  open
+sky-ground            door-side               11.102      11.022   -0.72%   2.34%        1  71.19%    0.000%  open
+sky-ground            dark-sliver             17.888      17.846   -0.23%   3.28%        1 149.18%    0.000%  open
+sky-ground            eye-print.matte         6.2543      6.2201   -0.55%   1.46%        1  34.92%    0.000%  open
+sky-ground            eye-print.gloss              0           0    0.00%   0.00%        1   0.00%    0.000%  dark
+sky-ground            eye-orb.matte          0.31818     0.31772   -0.15%   1.21%        1  61.81%    0.000%  open
+sky-ground            eye-orb.gloss          0.22217     0.22307    0.40%   1.39%        1  66.06%    0.000%  open
+sky-ground            eye-floor.matte         8.7884      8.8554    0.76%   2.32%        1 104.15%    0.000%  open
+sky-ground            eye-floor.gloss         3.2172      3.1434   -2.29%   3.73%        1 100.42%    0.000%  open
+sky-ground            eye-ceiling.matte     0.072395     0.07265    0.35%   1.30%        1  24.45%    0.000%  open
+sky-ground            eye-ceiling.gloss      0.57697     0.56834   -1.50%   2.05%        1   9.56%    0.000%  open
+{'agrees': 27, 'open': 141, 'DIFFERS': 0, 'dark': 7} interval holds zero 161/168
+exit 0
+
+Frozen all-sensor statistic (mixed units)
+moon                  returned light, reverse over forward  +1.00% ±1.06% (95%)
+sun                   returned light, reverse over forward  -0.07% ±0.33% (95%)
+gallery-light-centre  returned light, reverse over forward  +0.06% ±0.26% (95%)
+gallery-light-east    returned light, reverse over forward  +0.19% ±0.21% (95%)
+gallery-light-west    returned light, reverse over forward  +0.04% ±0.22% (95%)
+sky                   returned light, reverse over forward  +0.10% ±0.24% (95%)
+sky-ground            returned light, reverse over forward  -0.01% ±0.43% (95%)
+all lights alike      returned light, reverse over forward  +0.19% ±0.14% (95%)
+Incident flux only
+moon                  returned light, reverse over forward  +1.00% ±1.06% (95%)
+sun                   returned light, reverse over forward  -0.07% ±0.33% (95%)
+gallery-light-centre  returned light, reverse over forward  +0.06% ±0.26% (95%)
+gallery-light-east    returned light, reverse over forward  +0.19% ±0.21% (95%)
+gallery-light-west    returned light, reverse over forward  +0.02% ±0.24% (95%)
+sky                   returned light, reverse over forward  +0.10% ±0.24% (95%)
+sky-ground            returned light, reverse over forward  -0.01% ±0.42% (95%)
+all lights alike      returned light, reverse over forward  +0.18% ±0.14% (95%)
+exit 0
+

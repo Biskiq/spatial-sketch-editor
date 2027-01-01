@@ -65,3 +65,14 @@ histories. Run `./probe.sh <new folder>` with Apple clang and C++20 to regenerat
 before the changes, `ab2eb535c` after the spectral and root fixes, and current code for the separate
 finite-cone check. Only the day and forward sun streams are repeated for the latter. Reports compare by
 batch ID because threads finish in different orders. These seeds and inspected cuts are diagnostic only.
+
+## Evidence of `g4-cp05-v2`
+
+[`v2/`](./v2/manifest.txt) holds the formal run whole: `batches.tar.xz` (244 files: log, batches, histories, bounds, inputs), `manifest.txt` with their sha256, and the console with the times.
+It is apart from v1 and never mixed with it. How to replay it: [README](../README.md#result-of-g4-cp05-v2).
+
+| File | sha256 |
+| --- | --- |
+| `v2/batches.tar.xz` | `ff186be85e09b53bf786e1dd5d6b3850e89a63689c63ff43f8328cc4d9b233ed` |
+| `v2/manifest.txt` | `b5bc923ea431b67bf44548880a8b71b7120c369030ca40c2c179d560fe858d11` |
+| `v2/console.txt` | `8c940cd03036fc77736ae0101ab89ca8b74f4d4a616a56a41f0b84f9c7aa6007` |

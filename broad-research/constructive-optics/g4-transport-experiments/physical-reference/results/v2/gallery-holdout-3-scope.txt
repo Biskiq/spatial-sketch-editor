@@ -1,0 +1,6 @@
+agree: 12 of 105 totals. Diagnosis: this file alone qualifies nothing
+total light of this source at this sensor, within 3%. No component, no other place, no sum over sources, no map.
+share of the light in agreeing totals (diagnosis): {'direct': '56.3%', 'pane': '0.1%', 'glass': '0.0%', 'gloss': '2.0%', 'returned': '41.6%'}
+parted: gallery-light-centre k-10-eye.gloss gloss +0.04% of the total, which open
+exit 0
+

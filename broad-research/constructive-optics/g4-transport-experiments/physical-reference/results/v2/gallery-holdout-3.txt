@@ -1,0 +1,136 @@
+light                 sensor                 forward     reverse     diff    ±95%   Holm p    rare set aside  verdict
+moon                  k-1                 1.3197e-08  1.5568e-08   17.96%  21.68%        1 2755.73%    0.000%  open
+moon                  k-2                 1.1286e-08  1.0251e-08   -9.17%  20.81%        1 3013.32%    0.000%  open
+moon                  k-3                 1.6308e-06  1.6334e-06    0.16%   1.84%        1  54.29%    0.000%  open
+moon                  k-4                 5.4234e-07  5.4456e-07    0.41%   3.31%        1 120.32%    0.000%  open
+moon                  k-5                 1.6728e-08   2.073e-08   23.93%  67.06%        1 2210.12%    0.000%  open
+moon                  k-6                 3.2235e-06  3.2295e-06    0.19%   2.44%        1  12.95%    0.000%  open
+moon                  k-7                 1.5317e-05    1.54e-05    0.54%   1.15%        1   0.93%    0.000%  open
+moon                  k-8                 6.1317e-06  6.1115e-06   -0.33%   1.51%        1   9.80%    0.000%  open
+moon                  k-9                 2.7345e-06  2.7291e-06   -0.20%   1.65%        1   9.01%    0.000%  open
+moon                  k-10-eye.matte      1.5372e-09  1.7217e-09   12.00%  28.52%        1 5237.29%    0.000%  open
+moon                  k-10-eye.gloss      3.1258e-10  3.4653e-10   10.86%  55.38%        1 124.48%    0.000%  open
+moon                  k-11-eye.matte      1.6625e-08  1.6587e-08   -0.23%   2.84%        1 187.79%    0.000%  open
+moon                  k-11-eye.gloss      5.1926e-09   5.196e-09    0.07%   4.08%        1 101.59%    0.000%  open
+moon                  k-12-eye.matte      2.1083e-11   2.091e-11   -0.82%  25.02%        1 1166.49%    0.000%  open
+moon                  k-12-eye.gloss      9.1886e-11  9.3739e-11    2.02%  20.15%        1 105.99%    0.000%  open
+sun                   k-1                      9.376      9.2223   -1.64%   4.66%        1 192.05%    0.000%  open
+sun                   k-2                     6.2438      6.2966    0.85%   5.10%        1 222.24%    0.000%  open
+sun                   k-3                     16.603      16.426   -1.06%   2.83%        1 108.26%    0.000%  open
+sun                   k-4                      147.6      147.02   -0.39%   0.86%        1  10.87%    0.000%  open
+sun                   k-5                     13.561      13.491   -0.51%   2.65%        1 167.70%    0.000%  open
+sun                   k-6                     249.28      248.18   -0.44%   1.03%        1   3.44%    0.000%  open
+sun                   k-7                     23.607      23.911    1.29%   2.24%        1 110.65%    0.000%  open
+sun                   k-8                     260.36      261.38    0.39%   1.01%        1   6.83%    0.000%  open
+sun                   k-9                     224.34      223.59   -0.34%   0.84%        1   4.95%    0.000%  open
+sun                   k-10-eye.matte         0.99743      1.0048    0.74%   6.61%        1 313.26%    0.000%  open
+sun                   k-10-eye.gloss         0.22115     0.21875   -1.09%  12.56%        1 100.59%    0.000%  open
+sun                   k-11-eye.matte         0.24499     0.24458   -0.17%   2.86%        1 104.02%    0.000%  open
+sun                   k-11-eye.gloss        0.084939    0.086009    1.26%   2.91%        1 101.48%    0.000%  open
+sun                   k-12-eye.matte        0.025055    0.025382    1.31%   2.58%        1 201.37%    0.000%  open
+sun                   k-12-eye.gloss         0.12647     0.12726    0.63%   3.16%        1 100.87%    0.000%  open
+gallery-light-centre  k-1                   0.044677    0.044345   -0.74%   2.47%        1  84.39%    0.000%  open
+gallery-light-centre  k-2                   0.031326    0.031201   -0.40%   3.81%        1 133.51%    0.000%  open
+gallery-light-centre  k-3                     6.3453      6.3478    0.04%   0.32%        1   0.22%    0.000%  agrees
+gallery-light-centre  k-4                     1.1371      1.1366   -0.04%   0.45%        1   1.02%    0.000%  agrees
+gallery-light-centre  k-5                   0.057408    0.058315    1.58%   2.85%        1  55.01%    0.000%  open
+gallery-light-centre  k-6                    0.15279     0.15376    0.63%   1.39%        1  46.05%    0.000%  open
+gallery-light-centre  k-7                     8.8376      8.8287   -0.10%   0.16%        1   0.09%    0.000%  agrees
+gallery-light-centre  k-8                   0.059311    0.058412   -1.51%   2.50%        1  75.43%    0.000%  open
+gallery-light-centre  k-9                    0.02412     0.02434    0.91%   3.95%        1 114.86%    0.000%  open
+gallery-light-centre  k-10-eye.matte        0.004223   0.0041328   -2.13%   2.87%        1 212.96%    0.000%  open
+gallery-light-centre  k-10-eye.gloss      0.00092998  0.00089586   -3.67%   7.17%        1 102.72%    0.000%  open
+gallery-light-centre  k-11-eye.matte         0.12554     0.12531   -0.18%   0.26%        1   0.13%    0.000%  agrees
+gallery-light-centre  k-11-eye.gloss        0.030193    0.030207    0.05%   0.31%        1   0.07%    0.000%  open
+gallery-light-centre  k-12-eye.matte      0.00010422  0.00010359   -0.60%   2.03%        1  78.15%    0.000%  open
+gallery-light-centre  k-12-eye.gloss      0.00040085  0.00039691   -0.98%   1.82%        1 100.61%    0.000%  open
+gallery-light-east    k-1                  0.0010356  0.00096651   -6.68%  18.62%        1 1115.61%    0.000%  open
+gallery-light-east    k-2                 0.00091829    0.001012   10.20%  17.81%        1 1184.60%    0.000%  open
+gallery-light-east    k-3                   0.017045    0.017577    3.12%   4.00%        1 170.83%    0.000%  open
+gallery-light-east    k-4                   0.066228    0.066821    0.89%   2.86%        1  44.81%    0.000%  open
+gallery-light-east    k-5                  0.0012894   0.0013638    5.77%  12.27%        1 924.97%    0.000%  open
+gallery-light-east    k-6                     9.5348      9.5135   -0.22%   0.23%        1   0.33%    0.000%  agrees
+gallery-light-east    k-7                   0.063389    0.064578    1.88%   3.04%        1  66.20%    0.000%  open
+gallery-light-east    k-8                     11.993      12.009    0.13%   0.25%        1   0.66%    0.000%  agrees
+gallery-light-east    k-9                      1.888      1.8856   -0.12%   0.51%        1   1.02%    0.000%  agrees
+gallery-light-east    k-10-eye.matte      0.00011775  0.00012324    4.66%  20.98%        1 2137.88%    0.000%  open
+gallery-light-east    k-10-eye.gloss      2.6777e-05  2.0285e-05  -24.25%  40.34%        1 106.16%    0.000%  open
+gallery-light-east    k-11-eye.matte       0.0073776   0.0073384   -0.53%   0.76%        1  19.64%    0.000%  open
+gallery-light-east    k-11-eye.gloss        0.002396   0.0024026    0.28%   0.81%        1  16.56%    0.000%  open
+gallery-light-east    k-12-eye.matte      1.2278e-06   1.266e-06    3.11%  23.48%        1 702.61%    0.000%  open
+gallery-light-east    k-12-eye.gloss      5.7781e-06  6.1274e-06    6.05%  22.72%        1 116.38%    0.000%  open
+gallery-light-west    k-1                     7.9052       7.927    0.28%   0.48%        1   0.30%    0.000%  agrees
+gallery-light-west    k-2                     7.4546      7.4758    0.28%   0.43%        1   0.41%    0.000%  agrees
+gallery-light-west    k-3                   0.054096     0.05452    0.78%   4.71%        1 127.82%    0.000%  open
+gallery-light-west    k-4                   0.095182    0.095109   -0.08%   2.99%        1  38.56%    0.000%  open
+gallery-light-west    k-5                       13.1      13.099   -0.00%   0.36%        1   0.20%    0.000%  agrees
+gallery-light-west    k-6                 0.00085398  0.00076789  -10.08%  23.33%        1 719.38%    0.000%  open
+gallery-light-west    k-7                   0.031163    0.029653   -4.85%   4.57%        1  95.95%    0.000%  open
+gallery-light-west    k-8                  0.0020893   0.0023615   13.02%  16.62%        1 606.99%    0.000%  open
+gallery-light-west    k-9                  0.0011373   0.0010544   -7.29%  14.85%        1 570.73%    0.000%  open
+gallery-light-west    k-10-eye.matte          1.8293       1.829   -0.02%   0.41%        1   0.30%    0.000%  agrees
+gallery-light-west    k-10-eye.gloss         0.19884     0.19845   -0.20%   0.87%        1   2.18%    0.000%  open
+gallery-light-west    k-11-eye.matte      0.00046999  0.00045745   -2.67%   4.38%        1 175.64%    0.000%  open
+gallery-light-west    k-11-eye.gloss      0.00015804  0.00015725   -0.50%   5.88%        1 101.47%    0.000%  open
+gallery-light-west    k-12-eye.matte       0.0033833   0.0033914    0.24%   0.71%        1   1.18%    0.000%  agrees
+gallery-light-west    k-12-eye.gloss        0.017984    0.017922   -0.34%   0.49%        1   2.66%    0.000%  open
+sky                   k-1                     63.604      63.422   -0.29%   0.75%        1  24.98%    0.000%  open
+sky                   k-2                     25.283      25.203   -0.32%   1.20%        1  43.93%    0.000%  open
+sky                   k-3                     26.168      26.266    0.37%   1.47%        1  45.61%    0.000%  open
+sky                   k-4                     37.298       36.85   -1.20%   1.52%        1  31.05%    0.000%  open
+sky                   k-5                      83.11      83.276    0.20%   0.80%        1  23.88%    0.000%  open
+sky                   k-6                     183.28      182.85   -0.23%   0.82%        1   5.26%    0.000%  open
+sky                   k-7                     50.018      49.773   -0.49%   1.91%        1  11.70%    0.000%  open
+sky                   k-8                     339.67      338.12   -0.46%   0.65%        1   5.06%    0.000%  open
+sky                   k-9                     97.742      98.479    0.75%   0.85%        1  12.11%    0.000%  open
+sky                   k-10-eye.matte          4.6614       4.674    0.27%   2.02%        1  90.05%    0.000%  open
+sky                   k-10-eye.gloss          1.1891      1.1947    0.47%   4.44%        1 101.50%    0.000%  open
+sky                   k-11-eye.matte         0.81154     0.81124   -0.04%   0.49%        1  22.34%    0.000%  open
+sky                   k-11-eye.gloss         0.32963     0.32765   -0.60%   1.52%        1  28.85%    0.000%  open
+sky                   k-12-eye.matte        0.028986     0.02939    1.40%   1.85%        1 180.67%    0.000%  open
+sky                   k-12-eye.gloss         0.12433     0.12568    1.09%   1.95%        1 101.97%    0.000%  open
+sky-ground            k-1                      7.522      7.4198   -1.36%   2.08%        1 152.11%    0.000%  open
+sky-ground            k-2                     6.9232      6.9254    0.03%   2.35%        1  84.79%    0.000%  open
+sky-ground            k-3                     51.622      51.676    0.10%   0.74%        1  13.85%    0.000%  open
+sky-ground            k-4                     69.446       69.23   -0.31%   0.97%        1   5.79%    0.000%  open
+sky-ground            k-5                     17.539      17.498   -0.23%   1.64%        1  75.28%    0.000%  open
+sky-ground            k-6                     48.809      48.404   -0.83%   1.02%        1  14.33%    0.000%  open
+sky-ground            k-7                     170.42      170.12   -0.18%   0.73%        1   2.36%    0.000%  open
+sky-ground            k-8                     131.13      131.04   -0.07%   0.74%        1  11.85%    0.000%  open
+sky-ground            k-9                     24.684      24.824    0.57%   1.69%        1  24.48%    0.000%  open
+sky-ground            k-10-eye.matte          1.1695      1.2084    3.32%   2.27%     0.84 120.78%    0.000%  open
+sky-ground            k-10-eye.gloss         0.18745     0.19143    2.12%   8.88%        1 104.26%    0.000%  open
+sky-ground            k-11-eye.matte          0.2851     0.28555    0.16%   1.35%        1  65.59%    0.000%  open
+sky-ground            k-11-eye.gloss        0.090129    0.089451   -0.75%   3.02%        1  68.87%    0.000%  open
+sky-ground            k-12-eye.matte        0.028446    0.028643    0.69%   1.49%        1  47.46%    0.000%  open
+sky-ground            k-12-eye.gloss         0.15199     0.15243    0.29%   1.52%        1  55.62%    0.000%  open
+{'agrees': 12, 'open': 93, 'DIFFERS': 0, 'dark': 0} interval holds zero 103/105
+exit 0
+
+Frozen all-sensor statistic (mixed units)
+moon                  returned light, reverse over forward  +0.24% ±0.75% (95%)
+sun                   returned light, reverse over forward  -0.19% ±0.41% (95%)
+gallery-light-centre  returned light, reverse over forward  -0.10% ±0.34% (95%)
+gallery-light-east    returned light, reverse over forward  -0.11% ±0.37% (95%)
+gallery-light-west    returned light, reverse over forward  +0.29% ±0.44% (95%)
+sky                   returned light, reverse over forward  -0.15% ±0.42% (95%)
+sky-ground            returned light, reverse over forward  -0.24% ±0.67% (95%)
+all lights alike      returned light, reverse over forward  -0.04% ±0.22% (95%)
+Incident flux only
+moon                  returned light, reverse over forward  +0.24% ±0.75% (95%)
+sun                   returned light, reverse over forward  -0.19% ±0.41% (95%)
+gallery-light-centre  returned light, reverse over forward  -0.09% ±0.34% (95%)
+gallery-light-east    returned light, reverse over forward  -0.11% ±0.37% (95%)
+gallery-light-west    returned light, reverse over forward  +0.33% ±0.50% (95%)
+sky                   returned light, reverse over forward  -0.16% ±0.41% (95%)
+sky-ground            returned light, reverse over forward  -0.27% ±0.68% (95%)
+all lights alike      returned light, reverse over forward  -0.04% ±0.22% (95%)
+exit 0
+
+planted +0%: {'agrees': 17, 'open': 88, 'DIFFERS': 0, 'dark': 0}
+planted +4%: {'agrees': 0, 'open': 45, 'DIFFERS': 60, 'dark': 0}
+planted -4%: {'agrees': 0, 'open': 49, 'DIFFERS': 56, 'dark': 0}
+planted +10%: {'agrees': 0, 'open': 22, 'DIFFERS': 83, 'dark': 0}
+planted -10%: {'agrees': 0, 'open': 20, 'DIFFERS': 85, 'dark': 0}
+exit 0
+

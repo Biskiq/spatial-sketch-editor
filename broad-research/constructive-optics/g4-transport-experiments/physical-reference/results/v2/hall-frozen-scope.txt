@@ -1,0 +1,6 @@
+agree: 11 of 160 totals. Diagnosis: this file alone qualifies nothing
+total light of this source at this sensor, within 3%. No component, no other place, no sum over sources, no map.
+share of the light in agreeing totals (diagnosis): {'direct': '0.2%', 'pane': '93.8%', 'glass': '1.1%', 'gloss': '0.1%', 'returned': '4.8%'}
+met by reverse alone: moon marble-wall gloss +0.13% of the total, which open
+exit 0
+

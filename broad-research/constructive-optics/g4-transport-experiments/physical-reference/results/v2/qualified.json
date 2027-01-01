@@ -1,0 +1,11 @@
+{
+ "name": "g4-cp05-v2",
+ "manifest": "787e34e29d556dca2a8ba11a57645c4e916ca205b611e685870d4d0d4c386c4c",
+ "log": "1f6dabddfc900a5942ff26e65fb7e11a85abb82ab2f22940a23eb5c0bc6571db",
+ "scopes": {
+  "gallery-frozen": "3e4a227fb6610d241a2db27c1437a1c428cd65e531a78f1080d5be3adf03cdf2",
+  "hall-holdout-3": "1d6165d6ec9dfc3a3944ee46adbacaf659e90ba04fe5d58bf115af9f29290007",
+  "gallery-holdout-3": "9598a9728349ccfc2b604a7df5bf165df75732f2ef4f20a0d4e1208d30962afd",
+  "hall-frozen": "6b65ed428d57e42c144c3f681a2593e2f8b2a043b74772f0fac22b1bca8d9e51"
+ }
+}

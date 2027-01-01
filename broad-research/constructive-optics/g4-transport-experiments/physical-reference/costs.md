@@ -44,3 +44,8 @@ Hall holdout runs first, so no holdout would be seen early. It is not in the fro
 the sensor files, so it needs a new review and rehearsal. In the Gallery the same is not allowed: its frozen sensors must pass before the holdout is traced.
 For later checkpoints: put every sensor that may be needed into one forward run; keep the light of each batch raw, so that a new bound can be read from old batches; and find
 out at a tenth of the light whether the gates can pass at all.
+
+## The formal run
+
+17:04:39 to 19:23:27 on 31 December 2026: 139 minutes, against 145 to 155 forecast. 8,136 s of that is tracing, the rest checks and readers. The machine was kept for it.
+Each line's time is in [`console.txt`](./raw/v2/console.txt) and, to a tenth of a second, in [`log.jsonl`](./results/v2/log.jsonl).

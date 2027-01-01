@@ -6,7 +6,47 @@ follows paths from frozen sensors back to the lights through hand-written one-si
 sheet, glass, gloss, spectrum and light joining. They share only `inputs/<room>.txt`: the numbers of
 lights, sky and materials that `capture.mjs` read out of the mounted Worlds.
 
-## Qualification protocol `g4-cp05-v2`, set before it runs
+## Result of `g4-cp05-v2`
+
+**The one formal run passed every gate. It qualifies 62 totals of 553, and nothing else.** [The 62](./results/qualified-v2.md), [all reports](./results/v2/summary.txt),
+[raw evidence](./raw/v2/manifest.txt). Run once from `106cd5763` with manifest `787e34e2…4c386c4c` on 31 December 2026, with no interruption, no repeat and no change to the design.
+
+| Stage | agree | open | differ | interval holds zero | Where they agree | Tracing |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Gallery, frozen | 27 of 168 | 141 | 0 | 161 | 23 lamp, 3 sun, 1 moon | 2,686 s |
+| Hall, third holdout | 12 of 120 | 108 | 0 | 118 | 12 lamp | 2,793 s |
+| Gallery, third holdout | 12 of 105 | 93 | 0 | 103 | 12 lamp | 1,342 s |
+| Hall, frozen | 11 of 160 | 149 | 0 | 157 | 7 lamp, 4 sun | 1,315 s |
+
+| Gate | Outcome |
+| --- | --- |
+| Returned light, pooled over the holdout | all sensors: Hall −0.04% ±0.24%, Gallery −0.04% ±0.22%. Incident flux alone: −0.05% ±0.25% and −0.04% ±0.22% |
+| Planted ±4%, ±10% | never `agrees`. With none planted nothing differs; 14 (Hall) and 17 (Gallery) agree |
+| Controls | 5 of 5, 1 of 1, 29 of 29; the untouched and the impossible nowhere. Weakest is again the west lamp at `sill`: −10.77% ±3.36%, Holm p = .0016 |
+
+**What it does not show.**
+- **No sky total is qualified, in either room**, nor any sun or moon total on a holdout. 54 of the 62 are lamps, 7 sun, 1 moon.
+- The 491 open pairs are unresolved. Open is not a pass: it says the light was too rare or too noisy to tell, not that the references agree.
+- The table of permitted uses and the exclusions below stand as they were frozen. The 244 open pairs and the 159 Hall tiles of v1 stay unresolved.
+- Light through two separate glass bodies is in forward alone and has no bound. What both references take from the same inputs, and a path that forward lacks and reverse never met, would go unseen.
+
+**Seen beside the gates, and not explained.** These have no gate and change no verdict.
+- In the frozen Gallery the pooled returned light is +0.19% ±0.14%, so its interval misses zero. It is far inside 1%, but the gate reads the holdouts only.
+- Of 53 [families of rare light](./results/v2/histories.txt) with any light, five differ by more than two standard errors where two or three are to be expected. The largest is the moon behind the flat panel in the
+  Gallery holdout, −3.5. No moon total is qualified there.
+- `direct-twice` also shows at two gloss sensors where it was not demanded.
+
+**Replay.** The archive was unpacked in a fresh checkout of the frozen commit and read again with programs built there. Every report came out the same to the last byte as from the
+original folder. That was the same machine and author: it is no independent review, which is still to come. `report` accepts only the pinned versions of compiler, Python, NumPy, SciPy and Pillow.
+
+```
+git checkout 106cd5763 && python3 qualify.py check <raw/v2 of this branch> <new folder>      # 244 of 244 files as recorded
+python3 qualify.py report <that folder> <another new folder>                                 # some 3 minutes, exits 0
+diff -r <that other folder> <results/v2 of this branch>                                      # no difference
+```
+
+## Qualification protocol `g4-cp05-v2`, as set before it ran
+
 
 [`qualification.json`](./qualification.json) pins every program, reader, input and sensor by sha256, with all seeds, counts and gates, the compiler with
 its flags, and the versions of what runs it. `qualify.py` works out the whole manifest again and refuses it unless it is the same to the last byte. It runs each line once and logs it. The gates are those of v1. None is relaxed.
@@ -39,7 +79,7 @@ its flags, and the versions of what runs it. `qualify.py` works out the whole ma
   textures, without the capture. All are as authored.
 
 **Holdout.** `sensors/<room>-holdout-3.txt`: twelve places a room, drawn by lot (`places.py … draw`), bare in both programs and clear of all older
-sensors. No light has been computed there. Rehearsals use the second holdout, whose light is known.
+sensors. No light had been computed there before the run. Rehearsals use the second holdout, whose light is known.
 
 | Gate | Must hold |
 | --- | --- |

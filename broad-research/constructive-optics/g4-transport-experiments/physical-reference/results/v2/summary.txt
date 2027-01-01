@@ -1,0 +1,18 @@
+g4-cp05-v2 
+QUALIFIED: totals of agreeing pairs, by scope.total
+passed materials
+passed places gallery
+passed places hall
+passed judge gallery-frozen
+passed controls
+passed judge hall-holdout-3
+passed returned hall-holdout-3
+passed planted hall-holdout-3
+passed judge gallery-holdout-3
+passed returned gallery-holdout-3
+passed planted gallery-holdout-3
+passed judge hall-frozen
+gallery-frozen {'agrees': 27, 'open': 141, 'DIFFERS': 0, 'dark': 7} interval holds zero 161/168
+hall-holdout-3 {'agrees': 12, 'open': 108, 'DIFFERS': 0, 'dark': 0} interval holds zero 118/120
+gallery-holdout-3 {'agrees': 12, 'open': 93, 'DIFFERS': 0, 'dark': 0} interval holds zero 103/105
+hall-frozen {'agrees': 11, 'open': 149, 'DIFFERS': 0, 'dark': 0} interval holds zero 157/160
