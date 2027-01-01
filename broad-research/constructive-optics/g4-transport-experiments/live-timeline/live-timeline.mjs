@@ -402,7 +402,10 @@ if (DIGEST)
 				const own = (digests[query.get('solve') - 1] ??= { lists: {} });
 				if (query.has('name')) {
 					const list = (own.lists[query.get('name')] ??= { count: +query.get('count'), hash: createHash('sha256') });
-					for await (const part of request) list.hash.update(part);
+					const parts = await Array.fromAsync(request);
+					for (const part of parts) list.hash.update(part);
+					// What is short is kept, so that a difference can be read.
+					if (list.count === 1 && parts.length === 1 && parts[0].length < 20000) list.value = JSON.parse(parts[0])[0];
 				} else {
 					for (const list of Object.values(own.lists)) list.sha256 = list.hash.digest('hex'), delete list.hash;
 					if (query.has('done')) own.done = true;
