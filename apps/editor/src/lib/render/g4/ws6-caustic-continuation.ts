@@ -4546,8 +4546,10 @@ async function runProductionSession(
 			// Kept light brings the verdict on its goals along, and nothing is traced to count anew.
 			if (kind !== 'continuation' || relightMode || !plan?.terminalTargets) return null;
 			const from = performance.now();
-			const targets = await openTargets(plan.terminalTargets);
+			const sealed = plan.terminalTargets;
+			const targets = await openTargets(sealed);
 			const opened = targets && {
+				sealed,
 				targets,
 				/** Of the sources that the CPU traces; made with the first of their roots. */
 				roots: null as Ws6ScoredRoots | null,
@@ -5350,7 +5352,10 @@ async function runProductionSession(
 				}
 				const terminalTargets =
 					kind === 'continuation' && !holdScratch && plan?.terminalTargets
-						? await openTargets(plan.terminalTargets)
+						? // What the roots were scored by is open already.
+							scoring?.sealed === plan.terminalTargets
+							? scoring.targets
+							: await openTargets(plan.terminalTargets)
 						: null;
 				if (halted()) return cancelled();
 				if (staying) {
