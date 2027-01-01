@@ -42,6 +42,9 @@ export type PackedReceiverPlaces = {
 	readonly leafCount: number;
 };
 
+/** Charts that are laid out between two pauses. */
+const BINDING_STEP = 64;
+
 type Point = readonly [number, number];
 type Box = { uMin: number; uMax: number; vMin: number; vMax: number };
 
@@ -201,10 +204,13 @@ export function* packReceiverPlacesSteps(input: {
 	const bindingIndexByPatch = new Map<string, number>();
 	for (let b = 0; b < bindings.length; b++) bindingIndexByPatch.set(bindings[b]!.patchKey, b);
 
-	const charts = bindings.map((binding) => {
+	yield;
+	const charts: { triangles: Float64Array; box: Box }[] = [];
+	for (const [b, binding] of bindings.entries()) {
+		if (b % BINDING_STEP === BINDING_STEP - 1) yield;
 		const triangles = chartTriangles(binding);
-		return { triangles, box: boundsOf(triangles) };
-	});
+		charts.push({ triangles, box: boundsOf(triangles) });
+	}
 	const byKey = new Map<string, number[]>();
 	bindings.forEach(({ path, chartKey }, b) => {
 		const k = `${path}\n${chartKey}`;
@@ -314,6 +320,7 @@ export function* packReceiverPlacesSteps(input: {
 
 			// Cell lookup record (`PLACE_ROWS = 3`)
 			const placeRow = rows.add(PLACE_ROWS);
+			yield;
 			const grid = gridOf(own, box);
 			const writeAxis = (
 				rowOffset: number,

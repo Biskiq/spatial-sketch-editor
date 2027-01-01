@@ -11,6 +11,7 @@ import type { Ws6FieldNoise } from './ws6-field-noise';
 import { freezeContract } from './contract';
 import { WS6_REPLICATE_COUNT, type Ws6RegionKind } from './ws6-allocation';
 import { ValueHasher } from './value-hasher';
+import { drainSteps } from '../optics/cooperative';
 
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
 export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
@@ -593,12 +594,12 @@ export function* ws6TerminalMomentsSteps(
  * Compare the combined linear standard error of every frozen objective with
  * its target. Sources are independent, so gain-squared variances add.
  */
-export function evaluateWs6TerminalChecks(
+export function* evaluateWs6TerminalChecksSteps(
 	targets: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	/** Current gains relative to the radiometry of `evidence`; `targets` are already current. */
 	gains: Readonly<Record<string, number>> = {},
-): Ws6TerminalReport {
+): Generator<void, Ws6TerminalReport, void> {
 	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
 	const groups = new Map<
 		string,
@@ -613,6 +614,7 @@ export function evaluateWs6TerminalChecks(
 		);
 	let slotBase = 0;
 	for (const [index, objective] of targets.objectives.entries()) {
+		if (index % SEAL_STEP_OBJECTIVES === SEAL_STEP_OBJECTIVES - 1) yield;
 		const slots = slotCount(objective);
 		let variance = 0;
 		for (let slot = 0; slot < slots; slot++) {
@@ -670,6 +672,10 @@ export function evaluateWs6TerminalChecks(
 		...fieldNoiseUnder(evidence.fieldNoise, squared),
 	});
 }
+
+export const evaluateWs6TerminalChecks = (
+	...given: Parameters<typeof evaluateWs6TerminalChecksSteps>
+): Ws6TerminalReport => drainSteps(evaluateWs6TerminalChecksSteps(...given));
 
 /** Whether a source that still shines cannot vouch for the objective by its roots. */
 export const ws6Unproven = (

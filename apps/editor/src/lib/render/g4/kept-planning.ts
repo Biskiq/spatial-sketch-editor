@@ -60,18 +60,27 @@ function chartRevisionsOf(directory: ResidentPageDirectory): Map<string, number>
  * Unchanged charts reuse their immutable footprint arrays in O(1) without visiting their leaves.
  * Output set and per-footprint fields are identical to `fixedWs6DisplayFootprintSteps`.
  */
-export function incrementalDisplayFootprints(
-	directory: ResidentPageDirectory,
-	edgeM: number,
-	previous: KeptPlanningState | null,
-): {
+type KeptFootprints = {
 	readonly footprints: readonly Ws6DisplayFootprint[];
 	readonly footprintsByChart: Map<string, readonly Ws6DisplayFootprint[]>;
 	readonly chartRevision: Map<string, number>;
 	readonly reusedCharts: number;
 	readonly rebuiltCharts: number;
 	readonly visitedLeaves: number;
-} {
+};
+
+/** Leaves that are put into their footprints between two pauses. */
+const FOOTPRINT_STEP = 1024;
+
+export const incrementalDisplayFootprints = (
+	...given: Parameters<typeof incrementalDisplayFootprintsSteps>
+): KeptFootprints => drainSteps(incrementalDisplayFootprintsSteps(...given));
+
+export function* incrementalDisplayFootprintsSteps(
+	directory: ResidentPageDirectory,
+	edgeM: number,
+	previous: KeptPlanningState | null,
+): Generator<void, KeptFootprints, void> {
 	const chartRevision = chartRevisionsOf(directory);
 	const footprintsByChart = new Map<string, readonly Ws6DisplayFootprint[]>();
 	if (!(Number.isFinite(edgeM) && edgeM > 0)) {
@@ -125,7 +134,7 @@ export function incrementalDisplayFootprints(
 			const page = directory.pages[pageIds[pk]!]!;
 			for (let lk = page.leafStart; lk < page.leafEnd; lk++) {
 				const li = directory.pageLeaves[lk]!;
-				visitedLeaves++;
+				if (++visitedLeaves % FOOTPRINT_STEP === 0) yield;
 				const u = directory.leafCentroids[2 * li]!;
 				const v = directory.leafCentroids[2 * li + 1]!;
 				const i = Math.floor(u / edgeM);

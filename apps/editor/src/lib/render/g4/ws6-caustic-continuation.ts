@@ -150,7 +150,7 @@ import { runResidentPilots, type PilotVerdict } from './resident-pilots';
 import type { PilotSession } from './solve-help';
 import { relocateWs6PilotStreamSteps, runWs6DesignPilot, WS6_PILOT_WAVE_ROOTS } from './ws6-pilots';
 import {
-	evaluateWs6TerminalChecks,
+	evaluateWs6TerminalChecksSteps,
 	screenGatheredSheets,
 	ws6TerminalMomentsSteps,
 	ws6TerminalVarianceSteps,
@@ -348,7 +348,7 @@ import {
 } from './resident-pages';
 import {
 	buildObjectiveIncidence,
-	incrementalDisplayFootprints,
+	incrementalDisplayFootprintsSteps,
 	incrementalObjectiveIncidenceSteps,
 } from './kept-planning';
 import {
@@ -913,7 +913,7 @@ async function runProductionSession(
 	);
 	const pilotIdentities: PilotIdentity[] = [];
 	let endEarlyPilots: (() => void) | undefined;
-	let endPilotSums: (() => Promise<void>) | undefined;
+	let endPilotSums: (() => void) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -3440,11 +3440,17 @@ async function runProductionSession(
 				if (!paged) return failOpen(stoppedOutcome());
 				const activePlanningDir = paged.value;
 				const prevPlanning = designs?.planning() ?? null;
-				const fpInc = incrementalDisplayFootprints(
-					activePlanningDir,
-					WS6_DISPLAY_FOOTPRINT_M,
-					prevPlanning,
+				const footprinted = await runCooperativeSteps(
+					incrementalDisplayFootprintsSteps(
+						activePlanningDir,
+						WS6_DISPLAY_FOOTPRINT_M,
+						prevPlanning,
+					),
+					sliceClock,
+					designStopped,
 				);
+				if (!footprinted) return failOpen(stoppedOutcome());
+				const fpInc = footprinted.value;
 				const displayFootprints = fpInc.footprints;
 				await pause();
 				sliceClock.beginUnit('ws6-validation-variance');
@@ -3781,7 +3787,13 @@ async function runProductionSession(
 					const dirNow = buildResidentPageDirectory(activeMesh);
 					const kept = designs.planning();
 					if (kept?.directory !== dirNow) {
-						const fpNow = incrementalDisplayFootprints(dirNow, WS6_DISPLAY_FOOTPRINT_M, kept);
+						const footprinted = await runCooperativeSteps(
+							incrementalDisplayFootprintsSteps(dirNow, WS6_DISPLAY_FOOTPRINT_M, kept),
+							sliceClock,
+							halted,
+						);
+						if (!footprinted) return failOpen(cancelled());
+						const fpNow = footprinted.value;
 						const emptyIncidence = buildObjectiveIncidence([]);
 						designs.keepPlanning({
 							directory: dirNow,
@@ -5358,7 +5370,15 @@ async function runProductionSession(
 					const targets = plan?.terminalTargets
 						? openedTargets
 						: scaleWs6TerminalTargets(openedTargets, gainsForRelight);
-					terminalReport = evaluateWs6TerminalChecks(targets, retainedEvidence, gainsForRelight);
+					const checked = await runCooperativeSteps(
+						evaluateWs6TerminalChecksSteps(targets, retainedEvidence, gainsForRelight),
+						sliceClock,
+						halted,
+					);
+					if (!checked) return cancelled();
+					terminalReport = checked.value;
+					await pause();
+					if (halted()) return cancelled();
 					accountForAccuracy(targets, retainedEvidence, terminalReport, {
 						gains: gainsForRelight,
 						// Its streams keep the names they were drawn under, whatever lights it now.
@@ -5891,7 +5911,15 @@ async function runProductionSession(
 					if (terminalEvidence && noise)
 						terminalEvidence = { ...terminalEvidence, fieldNoise: noise };
 					if (terminalEvidence) {
-						terminalReport = evaluateWs6TerminalChecks(targets, terminalEvidence);
+						const checked = await runCooperativeSteps(
+							evaluateWs6TerminalChecksSteps(targets, terminalEvidence),
+							sliceClock,
+							halted,
+						);
+						if (!checked) return cancelled();
+						terminalReport = checked.value;
+						await pause();
+						if (halted()) return cancelled();
 						accountForAccuracy(targets, terminalEvidence, terminalReport, {
 							gains: {},
 							designEpoch: productionDesignEpoch,
@@ -6609,19 +6637,9 @@ async function runProductionSession(
 		throw error;
 	} finally {
 		endEarlyPilots?.();
-		const freed = endPilotSums?.();
+		endPilotSums?.();
 		sliceClock.endUnit();
-		// The solve that comes next starts beside nothing of this one, unless the GPU never answers.
-		if (freed && halted()) await within(freed, RETIRE_WAIT_MS);
 	}
-}
-
-/** How long a stopped solve waits for the GPU to let go of its memory, which stays charged until it does. */
-const RETIRE_WAIT_MS = 250;
-async function within(work: Promise<void>, ms: number): Promise<void> {
-	let timer!: ReturnType<typeof setTimeout>;
-	await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
-	clearTimeout(timer);
 }
 
 /** A solve whose light is on the GPU, and what came back of it. */
