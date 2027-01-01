@@ -5,10 +5,11 @@
  * name each objective cost a row of objects per objective to make and to send. They are made only
  * for an observer that asked, and this summary says whether they were.
  */
+import { drainSteps } from '../optics/cooperative';
 import type { Ws6ProductionStrataReport } from './ws6-coverage-accounting';
 import { ws6ProvenDark, type Ws6DarkProofs } from './ws6-dark-support';
 import {
-	ws6ObjectiveNumbers,
+	ws6ObjectiveNumbersSteps,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalReport,
 	type Ws6TerminalTargets,
@@ -38,7 +39,10 @@ export type Ws6AccuracySummary = {
 	readonly tables: 'complete' | 'not-requested';
 };
 
-export function summarizeWs6Accuracy(
+/** Objectives looked at between two pauses. */
+const STEP = 512;
+
+export function* summarizeWs6AccuracySteps(
 	targets: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	report: Ws6TerminalReport,
@@ -46,11 +50,12 @@ export function summarizeWs6Accuracy(
 	tables: Ws6AccuracySummary['tables'],
 	gains: Readonly<Record<string, number>> = {},
 	darkProofs?: Ws6DarkProofs,
-): Ws6AccuracySummary {
+): Generator<void, Ws6AccuracySummary, void> {
 	const limitedByFamily: Record<string, number> = {};
 	let limited = 0;
-	const { target, se } = ws6ObjectiveNumbers(targets, evidence, gains);
+	const { target, se } = yield* ws6ObjectiveNumbersSteps(targets, evidence, gains);
 	for (const [index, { objectiveId, kind, regionKind }] of targets.objectives.entries()) {
+		if (index % STEP === STEP - 1) yield;
 		if (target[index] !== 0 || se[index] !== 0) continue;
 		if (ws6ProvenDark(objectiveId, targets.sourceIds, gains, darkProofs)) continue;
 		const family = `${kind}:${regionKind}`;
@@ -82,3 +87,7 @@ export function summarizeWs6Accuracy(
 		tables,
 	};
 }
+
+export const summarizeWs6Accuracy = (
+	...input: Parameters<typeof summarizeWs6AccuracySteps>
+): Ws6AccuracySummary => drainSteps(summarizeWs6AccuracySteps(...input));

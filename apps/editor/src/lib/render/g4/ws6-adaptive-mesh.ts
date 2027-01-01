@@ -13,7 +13,7 @@ import type { ChartBox } from './chart-geometry';
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
 import type { Point2 } from './chart-geometry';
-import type { SliceClock } from '../optics/cooperative';
+import { sortedSteps, type SliceClock } from '../optics/cooperative';
 import {
 	leafPatchKeyOf,
 	refineReceiverMesh,
@@ -937,14 +937,22 @@ export function* ws6ValidationRegionsSteps(
 		yield;
 		regionGrid.set(chartKey, createChartBoxIndex(list.map((region) => boxOf(region.bounds!))));
 	}
-	const regions = [...regionMap.values()].sort((a, b) => compareCodeUnits(a.regionId, b.regionId));
+	const sorting = sortedSteps([...regionMap.values()], (a, b) =>
+		compareCodeUnits(a.regionId, b.regionId),
+	);
+	let order = sorting.next();
+	for (; !order.done; order = sorting.next()) yield;
+	const regions = order.value;
 	yield;
 	const componentRegionByLeaf = new Map<string, string>();
 	const baseRegionByBaseId = new Map<string, string>();
 	const patchRegionByPatchKey = new Map<string, string>();
 	let sorted = 0;
 	for (const region of regions) {
-		if (++sorted % 1024 === 0) yield;
+		if ((sorted += 1 + region.leafIds.length) > 4096) {
+			sorted = 0;
+			yield;
+		}
 		if (region.regionKind === 'chart-component') {
 			for (const leafId of region.leafIds) componentRegionByLeaf.set(leafId, region.regionId);
 		} else if (region.regionKind === 'base-tile') {

@@ -176,7 +176,7 @@ import {
 	type Ws6SourceTechniques,
 	type Ws6TechniqueEvidence,
 } from './ws6-baseline-inventory';
-import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-summary';
+import { summarizeWs6AccuracySteps, type Ws6AccuracySummary } from './ws6-accuracy-summary';
 import { Ws6ScoredRoots } from './ws6-scored-roots';
 import {
 	ws6GoalNamesSteps,
@@ -4237,7 +4237,7 @@ async function runProductionSession(
 		);
 		let terminalEvidence: Ws6TerminalEvidence | null = null;
 		/** What the report says of its goals; the tables by objective only when somebody asked. */
-		const accountForAccuracy = (
+		const accountForAccuracySteps = function* (
 			targets: Ws6TerminalTargets,
 			evidence: Ws6TerminalEvidence,
 			gate: Ws6TerminalReport,
@@ -4247,7 +4247,7 @@ async function runProductionSession(
 				readonly replicates: number;
 				readonly techniques: readonly (Ws6SourceTechniques | null)[];
 			},
-		) => {
+		): Generator<void, void, void> {
 			const from = performance.now();
 			const { gains, designEpoch, replicates } = measured;
 			const strata = buildWs6ProductionStrata({
@@ -4255,7 +4255,8 @@ async function runProductionSession(
 				evidence,
 				allocation: allocationReport,
 			});
-			accuracySummary = summarizeWs6Accuracy(
+			yield;
+			accuracySummary = yield* summarizeWs6AccuracySteps(
 				targets,
 				evidence,
 				gate,
@@ -4266,6 +4267,7 @@ async function runProductionSession(
 			if (wantsTables) {
 				terminalStrata = strata;
 				terminalReconciliation = reconcileWs6TerminalChecks({ targets, evidence, gains });
+				yield;
 				terminalInventory = buildWs6BaselineInventory({
 					targets,
 					evidence,
@@ -5423,13 +5425,18 @@ async function runProductionSession(
 					terminalReport = checked.value;
 					await pause();
 					if (halted()) return cancelled();
-					accountForAccuracy(targets, retainedEvidence, terminalReport, {
-						gains: gainsForRelight,
-						// Its streams keep the names they were drawn under, whatever lights it now.
-						designEpoch: retained.ws6Design?.designEpoch ?? null,
-						replicates: retained.replicates,
-						techniques: [],
-					});
+					const accounted = await runCooperativeSteps(
+						accountForAccuracySteps(targets, retainedEvidence, terminalReport, {
+							gains: gainsForRelight,
+							// Its streams keep the names they were drawn under, whatever lights it now.
+							designEpoch: retained.ws6Design?.designEpoch ?? null,
+							replicates: retained.replicates,
+							techniques: [],
+						}),
+						sliceClock,
+						halted,
+					);
+					if (!accounted) return cancelled();
 				}
 				retainedStatistics = retained.statistics;
 				uStoreOutcome = retained.uStoreOutcome;
@@ -5966,12 +5973,17 @@ async function runProductionSession(
 						terminalReport = checked.value;
 						await pause();
 						if (halted()) return cancelled();
-						accountForAccuracy(targets, terminalEvidence, terminalReport, {
-							gains: {},
-							designEpoch: productionDesignEpoch,
-							replicates: plan.replicateCount,
-							techniques: measuredTechniques,
-						});
+						const accounted = await runCooperativeSteps(
+							accountForAccuracySteps(targets, terminalEvidence, terminalReport, {
+								gains: {},
+								designEpoch: productionDesignEpoch,
+								replicates: plan.replicateCount,
+								techniques: measuredTechniques,
+							}),
+							sliceClock,
+							halted,
+						);
+						if (!accounted) return cancelled();
 					}
 					sliceClock.beginUnit(SESSION_PHASE);
 				}

@@ -724,12 +724,15 @@ export type Ws6ObjectiveNumbers = {
 	readonly slot: Uint32Array;
 };
 
-export function ws6ObjectiveNumbers(
+/** Objectives told of between two pauses. */
+const NUMBERS_STEP = 512;
+
+export function* ws6ObjectiveNumbersSteps(
 	targets: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	/** As for `evaluateWs6TerminalChecks`: `targets` are already current. */
 	gains: Readonly<Record<string, number>> = {},
-): Ws6ObjectiveNumbers {
+): Generator<void, Ws6ObjectiveNumbers, void> {
 	const own = targets.sourceIds.map((id) => gains[id] ?? 1);
 	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 	const count = targets.objectives.length;
@@ -740,6 +743,7 @@ export function ws6ObjectiveNumbers(
 	};
 	let at = 0;
 	for (const [index, objective] of targets.objectives.entries()) {
+		if (index % NUMBERS_STEP === NUMBERS_STEP - 1) yield;
 		let variance = 0;
 		out.slot[index] = at;
 		for (const end = at + slotCount(objective); at < end; at++) {
@@ -762,6 +766,10 @@ export function ws6ObjectiveNumbers(
 	}
 	return out;
 }
+
+export const ws6ObjectiveNumbers = (
+	...input: Parameters<typeof ws6ObjectiveNumbersSteps>
+): Ws6ObjectiveNumbers => drainSteps(ws6ObjectiveNumbersSteps(...input));
 
 /** Streaming sparse-screen tallies of one source's casters over production roots. */
 export class Ws6CasterScreenTally {
