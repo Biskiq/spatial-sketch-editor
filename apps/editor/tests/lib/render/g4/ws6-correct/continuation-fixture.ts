@@ -1,0 +1,184 @@
+/** A WS6 continuation of the real scene host, with a stand-in for the GPU that answers as it is told. */
+import { expect, vi } from 'vitest';
+import type { ResidentPhotonLight, ResidentPhotonSession, SolveHelp } from '$lib/render/g4/solve-help';
+import { createWs6ProductionPlan, WS6_BASE_ROOTS } from '$lib/render/g4/ws6-allocation';
+import {
+	allocateCausticProductionPlan,
+	beginCausticLook,
+	openCausticContinuation,
+} from '$lib/render/g4/ws6-caustic-continuation';
+import { openWs6TerminalTargetsSteps } from '$lib/render/g4/ws6-terminal-checks';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { drainSteps } from '$lib/render/optics/cooperative';
+import { mirrorScene } from '../stage-6a-fixtures';
+import { residentLightOf } from './resident-light-fixture';
+
+type Asked = Parameters<typeof residentLightOf>[0];
+export type Behaviour = {
+	/** Told before it answers; `null` gives nothing, an error fails. */
+	readonly answer?: (asked: Asked, call: number) => 'light' | 'nothing' | 'fault';
+	readonly onAsk?: (asked: Asked) => void;
+	/** The light stays where it was traced until somebody asks for it. */
+	readonly stays?: boolean;
+	/** Owners that get no room. */
+	readonly refuse?: RegExp;
+	/** Whether this one gets no room, counted from the first that the continuation asks for. */
+	readonly refuseAt?: (call: number, owner: string) => boolean;
+};
+
+/** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
+function resident({ answer, onAsk, stays }: Behaviour) {
+	const asked: Asked[] = [];
+	const state = { ended: 0, tracing: 0, together: 0, kept: 0, counted: [] as string[] };
+	const help: SolveHelp = {
+		beginSolve: () => ({
+			refused: () => null,
+			gather: () => {},
+			trace: () => {},
+			gatherers: () => [],
+			tracers: () => [],
+			smoothers: () => [],
+			end: () => {},
+			...(stays ? { lightSolver: async () => null } : {}),
+			residentPhotons: ({ mesh, replicates }) => {
+				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, scored, stopped }) => {
+					const own = { sourceId, rootsPerReplicate, firstOrdinal };
+					asked.push(own);
+					if (scored) state.counted.push(`${sourceId}|${firstOrdinal}`);
+					onAsk?.(own);
+					state.together = Math.max(state.together, ++state.tracing);
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					state.tracing--;
+					const kind = answer?.(own, asked.length) ?? 'light';
+					if (kind === 'fault') throw new Error('device-lost');
+					if (kind === 'nothing' || stopped()) return null;
+					return {
+						...residentLightOf(own, mesh, replicates),
+						...(scored
+							? { scored: { key: scored.key, lit: [], counts: new Uint32Array(), notes: null, stride: 0, loose: new Uint32Array(), cellIds: scored.cellIds } }
+							: {}),
+					};
+				};
+				return {
+					ready: Promise.resolve(true),
+					accepts: () => true,
+					traceSource,
+					...(stays
+						? {
+								async traceLight(input: Parameters<typeof traceSource>[0]) {
+									const light = await traceSource(input);
+									if (!light) return null;
+									state.kept++;
+									let held = true;
+									const letGo = () => {
+										if (held) state.kept--;
+										held = false;
+									};
+									return { ...light, kept: { letGo }, mirror: async () => light } as unknown as ResidentPhotonLight;
+								},
+							}
+						: {}),
+					end: () => void state.ended++,
+				};
+			},
+		}),
+	};
+	return { help, asked, state };
+}
+
+/** As `open`, and tells an opening that failed instead of throwing. */
+export async function tryOpen(behaviour: Behaviour, stopped = () => false, early?: 'fits' | 'other-aims') {
+	const fixture = await mirrorScene({ twoSources: true });
+	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+	const epoch = fixture.epoch();
+	const capacity = createOpticalCapacity();
+	const charged = new Set<string>();
+	const reserve = capacity.reserve;
+	let calls = 0;
+	capacity.reserve = (owner, ...rest) => {
+		calls++;
+		if (behaviour.refuse?.test(owner) || behaviour.refuseAt?.(calls, owner)) return null;
+		charged.add(owner);
+		return reserve(owner, ...rest);
+	};
+	const common = {
+		scene: fixture.world.scene,
+		d1: fixture.host,
+		epoch,
+		job: fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true }),
+	};
+	const planned = await allocateCausticProductionPlan({ ...common, id: 2, stopped: () => false });
+	if (!planned.ok) throw new Error(JSON.stringify(planned));
+	const { sources, replicateCount, partitionRefinement, terminalTargets } = planned.plan;
+	const again = createWs6ProductionPlan({
+		sources,
+		replicateCount,
+		twoLooks: true,
+		...(partitionRefinement ? { partitionRefinement } : {}),
+		...(terminalTargets ? { terminalTargets: drainSteps(openWs6TerminalTargetsSteps(terminalTargets))! } : {}),
+	});
+	if (!again.ok) throw new Error(again.message);
+	const gpu = resident(behaviour);
+	const opening = {
+		...common,
+		id: 3,
+		stopped,
+		observers: { helpers: gpu.help, capacity },
+		continuationId: 'ahead',
+		plan: again.plan,
+		physicalKey: 'physical',
+		realizationKey: 'realization',
+		epochKey: `${epoch.project}:${epoch.source}:${epoch.assets}:${epoch.acceptance}`,
+		captureKey: 'capture',
+	};
+	const look = createWs6ProductionPlan({
+		sources: sources.map(({ sourceId, aims }) => ({
+			sourceId,
+			targetRoots: WS6_BASE_ROOTS,
+			exponent: 0,
+			...(aims && early !== 'other-aims' ? { aims } : {}),
+		})),
+		replicateCount,
+		oneLook: true,
+		...(partitionRefinement ? { partitionRefinement } : {}),
+	});
+	if (!look.ok) throw new Error(look.message);
+	const begun = early && beginCausticLook({ ...opening, plan: look.plan });
+	// All of the first look is asked for before anybody has the plan.
+	if (begun) await vi.waitFor(() => expect(gpu.asked).toHaveLength(sources.length), 20_000);
+	const adopted = begun ? await begun.adopt(opening) : null;
+	if (begun && !adopted) await begun.end();
+	const opened = adopted ?? (await openCausticContinuation(opening));
+	const [first, final] = again.plan.milestones;
+	const told = { gpu, adopted: adopted !== null, capacity, charged, calls: () => calls };
+	if (!opened.ok) return { ok: false as const, outcome: opened.outcome, ...told };
+	expect(capacity.stats().used.cpu).toBeGreaterThan(0);
+	const { continuation } = opened;
+	return {
+		ok: true as const,
+		...told,
+		continuation,
+		first: () => continuation.runStep({ step: 0, ranges: first!.ranges, finalSeal: false }),
+		final: () => continuation.runStep({ step: 1, ranges: final!.ranges, finalSeal: true }),
+	};
+}
+
+export async function open(...asked: Parameters<typeof tryOpen>) {
+	const run = await tryOpen(...asked);
+	if (!run.ok) throw new Error(JSON.stringify(run.outcome));
+	return run;
+}
+
+export const fieldOf = (outcome: Awaited<ReturnType<Awaited<ReturnType<typeof open>>['final']>>) => {
+	if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+	return outcome.candidate.field;
+};
+
+export async function solve(behaviour: Behaviour, early?: 'fits' | 'other-aims') {
+	const run = await open(behaviour, undefined, early);
+	const first = fieldOf(await run.first());
+	const asked = run.gpu.asked.length;
+	const final = fieldOf(await run.final());
+	run.continuation.release('disposed');
+	return { ...run, first, final, askedByFirst: asked };
+}

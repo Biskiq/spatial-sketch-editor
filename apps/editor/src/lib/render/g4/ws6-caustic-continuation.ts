@@ -4708,6 +4708,8 @@ async function runProductionSession(
 				const traced = aheadDone.then(async () => {
 					if (over() || !residentSources.has(sourceId)) return null;
 					const clock = createSliceClock({ yieldTask: yieldBehind });
+					// It runs only while this thread works: the photons are the GPU's, and waiting is no slice.
+					clock.endUnit();
 					const from = performance.now();
 					const res: Traced | null = await traceOf(session)({
 						sourceId,
