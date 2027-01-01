@@ -174,22 +174,28 @@ describe('pilots that are ended while they are opened', () => {
 		expect(scratch().cpu).toBe(0);
 	}, 20_000);
 
-	it('do not keep a stopped plan waiting for what the GPU has yet to answer', async () => {
+	it.each(['room', 'pace', 'answer'] as const)('do not keep a stopped plan waiting for what the GPU has yet to say: %s', async (kind) => {
 		const { real, own, scratch, plan } = await opening();
 		const make = real.device.createBuffer.bind(real.device);
 		let asked = 0;
-		const maps: (() => void)[] = [];
+		const never = () => (asked++, new Promise<never>(() => {}));
 		(real.device as { createBuffer: unknown }).createBuffer = (descriptor: Parameters<typeof make>[0]) => {
 			const buffer = make(descriptor);
-			if (descriptor.label === 'gpu-pilot-sums:read')
-				(buffer as { mapAsync: unknown }).mapAsync = () => (asked++, new Promise<void>((resolve) => maps.push(resolve)));
+			const { label } = descriptor;
+			if (kind === 'answer' && label === 'gpu-pilot-sums:read') (buffer as { mapAsync: unknown }).mapAsync = never;
+			// The first step has made what it asks the roots with.
+			if (kind === 'room' && label === 'gpu-pilot-sums:asked') (real.device as { popErrorScope: unknown }).popErrorScope = never;
+			if (kind === 'pace' && label === 'gpu-pilot-sums:asked')
+				(real.device.queue as { onSubmittedWorkDone: unknown }).onSubmittedWorkDone = never;
 			return buffer;
 		};
-		// Stopped only once it waits for an answer, which does not come.
-		const planned = await plan(own.pilots, () => asked > 0);
-		expect(asked).toBe(1);
+		// Stopped only once it waits for what does not come. Of its pieces it sends one ahead.
+		const enough = kind === 'pace' ? 2 : 1;
+		const planned = await plan(own.pilots, () => asked >= enough);
+		expect(asked).toBeGreaterThanOrEqual(enough);
 		expect(planned.ok).toBe(false);
 		expect(scratch().cpu).toBe(0);
+		if (kind === 'pace') expect(scratch().gpu).toBeGreaterThan(0);
 	}, 20_000);
 
 	it('do not wait for that until the GPU has said whether it has room', async () => {

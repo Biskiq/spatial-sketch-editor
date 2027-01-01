@@ -404,7 +404,10 @@ export function createGpuPilotSums(options: {
 			else refuse('optical-budget');
 			return fits;
 		};
-		/** Buffers that last as long as the session; `null` without room for them. */
+		let endWaits!: (came: false) => void;
+		/** What the GPU owes an answer is not waited for once the session ends. */
+		const ending = new Promise<false>((resolve) => (endWaits = resolve));
+		/** Buffers that last as long as the session; `null` without room for them, or when it ends meanwhile. */
 		async function make<Name extends string>(
 			sizes: Readonly<Record<Name, number>>,
 			usage: number = USAGE.storage | USAGE.from | USAGE.to,
@@ -418,7 +421,7 @@ export function createGpuPilotSums(options: {
 			if (capacity && !lease) return refuse('optical-budget');
 			if (lease) own.leases.push(lease);
 			const made = {} as Record<Name, GpuBuffer>;
-			const room = await hasRoom(device!, () => {
+			const answer = hasRoom(device!, () => {
 				for (const [name, size] of all) {
 					made[name] = device!.createBuffer({
 						size: Math.max(16, size),
@@ -428,6 +431,8 @@ export function createGpuPilotSums(options: {
 					own.buffers.push(made[name]);
 				}
 			}).catch(() => false);
+			const room = await Promise.race([answer, ending]);
+			if (done) return null;
 			if (room) return made;
 			capacity?.noteShortage();
 			return refuse('out-of-memory');
@@ -438,8 +443,6 @@ export function createGpuPilotSums(options: {
 			own.buffers = own.buffers.filter((buffer) => !gone.has(buffer));
 			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases), hostGone: true });
 		};
-		let endWaits!: (came: false) => void;
-		const ending = new Promise<false>((resolve) => (endWaits = resolve));
 		/** Copies parts of buffers to the CPU in one go; `null` also when the session ends meanwhile. */
 		async function read(
 			parts: readonly { readonly from: GpuBuffer; readonly at?: number; readonly bytes: number }[],
@@ -1244,7 +1247,8 @@ export function createGpuPilotSums(options: {
 								i++;
 							} while (i < parts.length && units + parts[i]!.count <= pace.units);
 							pass.end();
-							await pacer.submit(encoder.finish(), Math.max(1, units));
+							await Promise.race([pacer.submit(encoder.finish(), Math.max(1, units)), ending]);
+							if (done) return null;
 						}
 						const headBytes = 4 * (PILOT_HEAD_BASE + headWords * lights.length);
 						const found = await read([
