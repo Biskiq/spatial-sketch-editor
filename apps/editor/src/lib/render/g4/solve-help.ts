@@ -138,8 +138,8 @@ export type ResidentPhotonLight = PhotonSummary & {
 	readonly kept: KeptLight;
 	/** `[slot, low, high, 0]` of the roots that the CPU had to finish, to add to the rows of cells. */
 	readonly settled: Uint32Array | null;
-	/** What its roots are counted by, for the goals that they lit. */
-	readonly scored: ScoredOfLight;
+	/** What its roots are counted by, for the goals that they lit; gone once they are counted. */
+	readonly scored?: ScoredOfLight | undefined;
 	/** Brings it to the CPU, for whoever cannot read it where it is. */
 	mirror(stopped?: () => boolean): Promise<ResidentPhotonSourceResult | null>;
 };

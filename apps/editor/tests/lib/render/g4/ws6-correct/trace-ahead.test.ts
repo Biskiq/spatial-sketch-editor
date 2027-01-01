@@ -20,6 +20,8 @@ type Behaviour = {
 	readonly onAsk?: (asked: Asked) => void;
 	/** The light stays where it was traced until somebody asks for it. */
 	readonly stays?: boolean;
+	/** Owners that get no room. */
+	readonly refuse?: RegExp;
 };
 
 /** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
@@ -48,7 +50,12 @@ function resident({ answer, onAsk, stays }: Behaviour) {
 					const kind = answer?.(own, asked.length) ?? 'light';
 					if (kind === 'fault') throw new Error('device-lost');
 					if (kind === 'nothing' || stopped()) return null;
-					return residentLightOf(own, mesh, replicates);
+					return {
+						...residentLightOf(own, mesh, replicates),
+						...(scored
+							? { scored: { key: scored.key, lit: [], counts: new Uint32Array(), notes: null, stride: 0, loose: new Uint32Array(), cellIds: scored.cellIds } }
+							: {}),
+					};
 				};
 				return {
 					ready: Promise.resolve(true),
@@ -82,6 +89,13 @@ async function open(behaviour: Behaviour, stopped = () => false, early?: 'fits' 
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
 	const capacity = createOpticalCapacity();
+	const charged = new Set<string>();
+	const reserve = capacity.reserve;
+	capacity.reserve = (owner, ...rest) => {
+		if (behaviour.refuse?.test(owner)) return null;
+		charged.add(owner);
+		return reserve(owner, ...rest);
+	};
 	const common = {
 		scene: fixture.world.scene,
 		d1: fixture.host,
@@ -138,6 +152,7 @@ async function open(behaviour: Behaviour, stopped = () => false, early?: 'fits' 
 		gpu,
 		adopted: adopted !== null,
 		capacity,
+		charged,
 		continuation,
 		first: () => continuation.runStep({ step: 0, ranges: first!.ranges, finalSeal: false }),
 		final: () => continuation.runStep({ step: 1, ranges: final!.ranges, finalSeal: true }),
@@ -207,6 +222,38 @@ describe('the next look, traced ahead', () => {
 		run.continuation.release('disposed');
 		expect(run.capacity.stats().used.cpu).toBe(0);
 	}, 60_000);
+});
+
+describe('the roots that lit each goal', () => {
+	const unproven = (outcome: Awaited<ReturnType<Awaited<ReturnType<typeof open>>['final']>>) =>
+		JSON.stringify('report' in outcome ? outcome.report.labels : []).includes('scored-roots-capacity-refused');
+
+	it('are charged while they are counted, and given back with the solve', async () => {
+		const run = await open({ stays: true });
+		await run.first();
+		const final = await run.final();
+		expect(unproven(final)).toBe(false);
+		expect([...run.charged]).toEqual(expect.arrayContaining(['g4-scored-table', 'g4-scored-roots']));
+		run.continuation.release('disposed');
+		expect(run.capacity.stats().used.cpu).toBe(0);
+	}, 60_000);
+
+	it.each([/g4-scored-table/, /g4-scored-roots/])(
+		'are not counted without room (%s): the light is the same, and says so',
+		async (refuse) => {
+			const [full, short] = [await open({ stays: true }), await open({ stays: true, refuse })];
+			await full.first();
+			await short.first();
+			const [own, other] = [await full.final(), await short.final()];
+			expect(fieldOf(other)).toEqual(fieldOf(own));
+			expect(unproven(other)).toBe(true);
+			for (const run of [full, short]) {
+				run.continuation.release('disposed');
+				expect(run.capacity.stats().used.cpu).toBe(0);
+			}
+		},
+		60_000,
+	);
 });
 
 describe('the first look, begun before the plan is made', () => {

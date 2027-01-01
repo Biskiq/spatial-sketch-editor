@@ -55,8 +55,8 @@ import type {
 } from '../g4/solve-help';
 import { ws6PilotDepositScores } from '../g4/ws6-pilots';
 import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
-import { openScoring, readBack, type ScoringBuffers } from './scored-buffers';
-import { litCounts } from './scored-counts';
+import { openScoring, readScored, type ScoringBuffers } from './scored-buffers';
+import { scoredLightBytes } from './scored-counts';
 import { NOTE_LEAF_BITS } from './wgsl/scored-counts';
 import {
 	COMPUTE,
@@ -602,15 +602,11 @@ export function createGpuResidentPhotons(options: {
 		{ exactKey, launchKey, world }: Pick<UndoEntry, 'exactKey' | 'launchKey' | 'world'>,
 		light: Omit<ResidentPhotonLight, 'elapsedMs'>,
 	) => {
-		const { lit, counts, notes, loose } = light.scored;
 		const bytes =
 			4096 +
 			(light.settled?.byteLength ?? 0) +
 			512 * light.undecidedDeposits.length +
-			counts.byteLength +
-			8 * lit.length +
-			(notes?.byteLength ?? 0) +
-			loose.byteLength;
+			(light.scored ? scoredLightBytes(light.scored) : 0);
 		let list = undoBySlot.get(slotKey);
 		if (!list) undoBySlot.set(slotKey, (list = []));
 		const drop = (at: number) => {
@@ -2016,6 +2012,7 @@ export function createGpuResidentPhotons(options: {
 					return null;
 				}
 				let handed = false;
+				let read: Awaited<ReturnType<typeof readScored>> = null;
 				try {
 					if (noted) await keepForRepair(kept);
 
@@ -2196,23 +2193,24 @@ export function createGpuResidentPhotons(options: {
 						(name, bit) => name !== '' && ((ledgerAcc.labelBits >>> bit) & 1) !== 0,
 					);
 					const totalRoots = replicates * rootsPerReplicate;
+					// The kernel counted every root only where it knew the goals and traced them all.
+					const wantsNotes = noted && (!scoring || usedGpuRepair);
+					read = await readScored({
+						device,
+						capacity,
+						scoring: scoring ? { buffers: scoring, table: scored! } : null,
+						notes: wantsNotes ? { from: notesOut, bytes: notesBytes } : null,
+						replicates,
+						ended: () => stopped() || done || Boolean(fault()),
+					});
+					if (!read) return null;
 					const light: Omit<ResidentPhotonLight, 'elapsedMs'> = {
 						sourceId,
 						rootsPerReplicate,
 						kept,
 						settled: settledRoots,
 						scored: {
-							...(scoring
-								? {
-										key: scored!.key,
-										...litCounts(scored!, await scoring.readCounts(), replicates),
-									}
-								: { key: null, lit: [], counts: new Uint32Array() }),
-							// The kernel counted every root only where it knew the goals and traced them all.
-							notes:
-								noted && (!scoring || usedGpuRepair)
-									? await readBack(device, notesOut, 0, notesBytes)
-									: null,
+							...read.found,
 							stride: noteStride,
 							loose: Uint32Array.from(loose),
 							cellIds: places.leafIds,
@@ -2245,6 +2243,7 @@ export function createGpuResidentPhotons(options: {
 					handed = true;
 					return { ...light, elapsedMs: performance.now() - t0 };
 				} finally {
+					read?.release();
 					if (!handed) kept.letGo();
 				}
 			};
@@ -2451,7 +2450,7 @@ export function createGpuResidentPhotons(options: {
 
 			return {
 				sourceId,
-				scored: light.scored,
+				...(light.scored ? { scored: light.scored } : {}),
 				replicateSums: {
 					roots: new Array<number>(replicates).fill(rootsPerReplicate),
 					dimension: 3,

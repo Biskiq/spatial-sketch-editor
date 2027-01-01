@@ -92,6 +92,20 @@ export function litCounts(
 	return { lit: lit.map((goal) => table.names[goal]!), counts };
 }
 
+/** Host bytes of a table: its numbers, and a word for each name, whose text others hold too. */
+export const scoredTableBytes = ({ offsets, list, names }: ScoredTable): number =>
+	offsets.byteLength + list.byteLength + 8 * names.length;
+
+/** Host bytes of what `noScoredRoots` makes for one source, and what `addScoredRoots` needs beside it. */
+export const scoredRootsBytes = ({ goals }: ScoredTable, replicates: number) => ({
+	counts: 4 * goals * replicates,
+	scratch: 4 * goals * (replicates + 1),
+});
+
+/** Host bytes of what one trace says of its roots. */
+export const scoredLightBytes = ({ lit, counts, notes, loose }: ScoredOfLight): number =>
+	counts.byteLength + 8 * lit.length + (notes?.byteLength ?? 0) + loose.byteLength;
+
 /**
  * Roots of one source that lit each goal of a table in each replicate, `[goal * replicates + replicate]`.
  * Numbers in one piece: a World has hundreds of thousands of goals, and an object for each of them and

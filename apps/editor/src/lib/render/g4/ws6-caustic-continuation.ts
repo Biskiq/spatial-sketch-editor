@@ -181,6 +181,10 @@ import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-sc
 import {
 	addScoredRoots,
 	noScoredRoots,
+	scoredRootsBytes,
+	scoredTableBytes,
+	type ScoredOfLight,
+	type ScoredTable,
 	scoredTable,
 	type ScoredRoots,
 } from '../gpu-photons/scored-counts';
@@ -4568,9 +4572,14 @@ async function runProductionSession(
 		let scoring = await openScoringOfPlan();
 		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
 		const residentScored = new Map<string, ScoredRoots | null>();
+		/** Sources whose roots had no room to be counted: their goals are unproven, never met. */
+		const uncounted = new Set<string>();
 		dropTables = () => {
 			scoring = null;
 			residentScored.clear();
+			uncounted.clear();
+			for (const key of [...numericHoldings.keys()])
+				if (key.startsWith('scored')) releaseNumericHolding(key);
 			terminalEvidence = null;
 			planarFields = null;
 		};
@@ -4638,6 +4647,44 @@ async function runProductionSession(
 			releaseNumericHolding(key);
 			numericHoldings.set(key, { lease, handle });
 			return true;
+		};
+		/** Without room for the table no root is counted, and every goal says so. */
+		const chargeScoring = (): void => {
+			const bytes = scoring ? scoredTableBytes(scoring.table) : 0;
+			if (admitNumericBuffer('scored-table', bytes, 'g4-scored-table')) return;
+			scoring = null;
+			labels.add('scored-roots-capacity-refused');
+		};
+		chargeScoring();
+		/** Whether the counts of a source are charged; they stay so until the tables are dropped. */
+		const admitCounts = (sourceId: string, bytes: number): boolean => {
+			if (uncounted.has(sourceId)) return false;
+			if (numericHoldings.has(`scored:${sourceId}`)) return true;
+			if (admitNumericBuffer(`scored:${sourceId}`, bytes, 'g4-scored-roots')) return true;
+			uncounted.add(sourceId);
+			labels.add('scored-roots-capacity-refused');
+			return false;
+		};
+		/** Adds what one trace of the GPU counted; `null` where that cannot be known. */
+		const countTraced = (
+			table: ScoredTable,
+			sourceId: string,
+			own: ScoredOfLight | undefined,
+			replicates: number,
+		): ScoredRoots | null => {
+			const { counts, scratch } = scoredRootsBytes(table, replicates);
+			if (!own || !admitCounts(sourceId, counts)) return null;
+			const tallies = own.notes || own.loose.length ? scratch : 0;
+			if (!admitNumericBuffer('scored-scratch', tallies, 'g4-scored-roots')) {
+				labels.add('scored-roots-capacity-refused');
+				return null;
+			}
+			try {
+				const counted = residentScored.get(sourceId) ?? noScoredRoots(table, replicates);
+				return addScoredRoots(counted, own, table, replicates) ? counted : null;
+			} finally {
+				releaseNumericHolding('scored-scratch');
+			}
 		};
 		/** Roots of the next milestone, traced while this one is reconstructed. Nothing reads them before. */
 		type Traced = ResidentPhotonSourceResult | ResidentPhotonLight;
@@ -4760,7 +4807,8 @@ async function runProductionSession(
 				if (staying) {
 					const own = keptLights.get(sourceId) ?? [];
 					keptLights.set(sourceId, own);
-					own.push(traced);
+					// Its roots are counted below, once; what they are counted by need not stay with the light.
+					own.push({ ...traced, scored: undefined });
 				} else {
 					// It was traced before the light had to come here.
 					const { kept } = traced;
@@ -4774,11 +4822,10 @@ async function runProductionSession(
 			const res = traced;
 			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
-			const before = residentScored.get(sourceId);
-			if (scoring && before !== null) {
-				const counted = before ?? noScoredRoots(scoring.table, replicates);
-				const said = !!res.scored && addScoredRoots(counted, res.scored, scoring.table, replicates);
-				residentScored.set(sourceId, said ? counted : null);
+			if (scoring && residentScored.get(sourceId) !== null) {
+				const counted = countTraced(scoring.table, sourceId, res.scored, replicates);
+				residentScored.set(sourceId, counted);
+				if (!counted) releaseNumericHolding(`scored:${sourceId}`);
 			}
 			if (uCollector?.active && res.undecidedDeposits.length > 0) {
 				uCollector.collect({ closedRoot: { deposits: res.undecidedDeposits } });
@@ -4831,6 +4878,8 @@ async function runProductionSession(
 			}
 			residentFields.delete(sourceId);
 			residentScored.delete(sourceId);
+			uncounted.delete(sourceId);
+			releaseNumericHolding(`scored:${sourceId}`);
 			for (const { kept } of keptLights.get(sourceId) ?? []) kept.letGo();
 			keptLights.delete(sourceId);
 			delete residentCommitted[sourceId];
@@ -4912,12 +4961,14 @@ async function runProductionSession(
 					};
 				}
 				if (uCollector?.active) uCollector.collect({ closedRoot: { deposits: depositsOf(block) } });
-				if (block.prepared.ok && scoring)
-					(scoring.roots ??= new Ws6ScoredRoots(scoring.targets, sortedLeafIds)).add(
-						context.source.sourceId,
-						Number(replicateId.slice(1)),
-						block.prepared.value,
-					);
+				if (block.prepared.ok && scoring) {
+					const { sourceId } = context.source;
+					const onCpu = (scoring.roots ??= new Ws6ScoredRoots(scoring.targets, sortedLeafIds));
+					const replicates = plan?.replicateCount ?? budget.replicates;
+					// One block left out is enough for `read` to say that not every root was counted.
+					if (admitCounts(sourceId, onCpu.bytesOfSource(replicates)))
+						onCpu.add(sourceId, Number(replicateId.slice(1)), block.prepared.value);
+				}
 				if (kind === 'continuation') {
 					const tally = casterScreens.get(context.source.sourceId)!;
 					const replicate = Number(replicateId.slice(1));
@@ -6270,6 +6321,7 @@ async function runProductionSession(
 			if (refused) return failOpen(refused);
 			// A look has no goals; what it traced is counted from the notes of its roots.
 			scoring = await openScoringOfPlan();
+			chargeScoring();
 			if (
 				!startsWithLook(plan!, look) ||
 				causticDesignKey(scene, identity.job) !== causticDesignKey(scene, job)
