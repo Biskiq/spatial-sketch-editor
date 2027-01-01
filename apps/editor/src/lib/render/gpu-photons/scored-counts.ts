@@ -4,8 +4,8 @@
  *
  * The photon kernel counts the roots that it traces while the goals are known. Roots traced before
  * that (the first look), and roots that a repair kept, are counted here from what is noted of them.
- * A noted root that lit more cells than a note names is left out where the kernel could not count
- * it: a count is then too low, never too high.
+ * A noted root that lit more cells than a note names is left out of the notes' count. The kernel
+ * counts it where it knows the goals, and elsewhere the CPU traces it again and hands it on as `loose`.
  *
  * Dense numbers of goals and cells are those of one trace only. Everything that leaves it names the
  * goal (its objective, and the cell of a peak) or the cell, so that counts can be asked for by
@@ -180,6 +180,17 @@ export function* addScoredRootsSteps(
 			into[own * replicates + r]! += dense[r * table.goals + own]!;
 	}
 	return true;
+}
+
+/** Noted roots that lit more cells than a note names: `at` is the place among those of its replicate. */
+export function* unnamedNotes(
+	notes: Uint32Array,
+	stride: number,
+	replicates: number,
+): Generator<{ readonly replicate: number; readonly at: number }, void> {
+	for (let replicate = 0; replicate < replicates; replicate++)
+		for (let at = 0; at < stride; at++)
+			if (notes[8 * (replicate * stride + at) + 4] === NOTE_MANY_LEAVES) yield { replicate, at };
 }
 
 /** Counts roots one at a time into `counts[replicate * goals + goal]`. */

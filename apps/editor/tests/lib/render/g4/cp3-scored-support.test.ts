@@ -5,6 +5,7 @@ import {
 	litCounts,
 	noScoredRoots,
 	scoredTable,
+	unnamedNotes,
 	ScoredTally,
 } from '$lib/render/gpu-photons/scored-counts';
 import { NOTE_LEAF_BITS } from '$lib/render/gpu-photons/wgsl/scored-counts';
@@ -132,6 +133,39 @@ describe('WS6 scored roots', () => {
 		// Counts of other goals say nothing of these.
 		expect(addScoredRoots(noScoredRoots(table, R), { ...own, key: 'other' }, table, R)).toBe(false);
 		expect(addScoredRoots(noScoredRoots(table, R), { ...own, key: null, notes: null }, table, R)).toBe(false);
+	});
+
+	it('counts the same where the goals came too late for the kernel', () => {
+		const table = tableOf();
+		const roots = Array.from({ length: R }, () => rootsOf(200));
+		const words = (root: [number, number][]) =>
+			root.map(([cell, mask]) => (cell | (mask << NOTE_LEAF_BITS)) >>> 0);
+		const notes = new Uint32Array(R * 200 * 8);
+		const kernel = new ScoredTally(table, new Uint32Array(R * table.goals));
+		for (const [r, own] of roots.entries())
+			for (const [i, root] of own.entries()) {
+				const at = 8 * (r * 200 + i) + 4;
+				notes.fill(NOTE_NO_LEAF, at, at + 4);
+				if (root.length > 4) notes[at] = NOTE_MANY_LEAVES;
+				else notes.set(words(root), at);
+				kernel.root();
+				for (const [cell, mask] of root) kernel.lit(r, cell, mask);
+			}
+		const count = (own: object) => {
+			const into = noScoredRoots(table, R);
+			const none = { key: null, lit: [], counts: new Uint32Array(), notes: null, loose: new Uint32Array() };
+			expect(addScoredRoots(into, { ...none, stride: 200, cellIds: CELLS, ...own }, table, R)).toBe(true);
+			return into;
+		};
+		const unnamed = [...unnamedNotes(notes, 200, R)];
+		expect(unnamed.length).toBe(roots.flat().filter((root) => root.length > 4).length);
+		const loose = unnamed.flatMap(({ replicate, at }) => {
+			const root = roots[replicate]![at]!;
+			return [replicate, root.length, ...words(root)];
+		});
+		const early = count({ key: table.key, ...litCounts(table, kernel.counts, R) });
+		expect(count({ notes, loose: Uint32Array.from(loose) })).toEqual(early);
+		expect(count({ notes })).not.toEqual(early);
 	});
 
 	it('finds cells by their names where a trace numbered them otherwise', () => {

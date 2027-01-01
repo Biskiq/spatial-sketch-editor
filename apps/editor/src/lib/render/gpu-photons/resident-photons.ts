@@ -56,7 +56,7 @@ import type {
 import { ws6PilotDepositScores } from '../g4/ws6-pilots';
 import { createPacer, UNIFORM_STRIDE, type Pace } from '../gpu-view/batches';
 import { openScoring, readScored, type ScoringBuffers } from './scored-buffers';
-import { scoredLightBytes } from './scored-counts';
+import { scoredLightBytes, unnamedNotes } from './scored-counts';
 import { NOTE_LEAF_BITS } from './wgsl/scored-counts';
 import {
 	COMPUTE,
@@ -479,6 +479,20 @@ type Kernels = {
 	readonly layout: unknown;
 	readonly ops: ResidentFieldGpuOps;
 };
+
+/** One root that the CPU finished, as `ScoredOfLight.loose` has it. */
+function addLoose(
+	loose: number[],
+	replicate: number,
+	cells: readonly number[],
+	light: readonly (readonly number[])[],
+): void {
+	loose.push(replicate, cells.length);
+	for (const [i, cell] of cells.entries()) {
+		const mask = light.reduce((bits, lane, channel) => bits | (lane[i] ? 1 << channel : 0), 0);
+		loose.push((cell | (mask << NOTE_LEAF_BITS)) >>> 0);
+	}
+}
 
 export function createGpuResidentPhotons(options: {
 	readonly capacity?: OpticalCapacity;
@@ -1251,6 +1265,8 @@ export function createGpuResidentPhotons(options: {
 				};
 
 				const slicePlacesByRep: { firstOrd: number; places: Uint32Array }[][] = [];
+				/** The same of every noted root, where a repair traced only some of them. */
+				let notedPlacesByRep = slicePlacesByRep;
 				const pacer = createPacer(device, pace, (ms) => {
 					status = {
 						...status,
@@ -1561,10 +1577,15 @@ export function createGpuResidentPhotons(options: {
 								await flush();
 								return true;
 							};
+							notedPlacesByRep = [];
 							try {
 								for (const part of parts) {
 									if (stopped() || done || fault()) return null;
 									const { r, built, dirty } = part;
+									(notedPlacesByRep[r] ??= []).push({
+										firstOrd: part.firstOrd,
+										places: built.places,
+									});
 									// Map Pass B compacted dirty indices back to original root ordinals!
 									const dirtyPlaces = new Uint32Array(dirty.length);
 									for (let i = 0; i < dirty.length; i++) {
@@ -1712,6 +1733,7 @@ export function createGpuResidentPhotons(options: {
 								// Fail closed cleanly: reset state and fall through to exact fresh trace!
 								decline('repair-failed');
 								slicePlacesByRep.length = 0;
+								notedPlacesByRep = slicePlacesByRep;
 								ledgerAcc.missed = 0;
 								preReadMeta = null;
 							}
@@ -2099,14 +2121,7 @@ export function createGpuResidentPhotons(options: {
 									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 								}
 								if (depLeafIdx.length > 0) {
-									loose.push(replicateIndex, depLeafIdx.length);
-									for (const [i, leaf] of depLeafIdx.entries()) {
-										const mask = depVals.reduce(
-											(bits, lane, channel) => bits | (lane[i] ? 1 << channel : 0),
-											0,
-										);
-										loose.push((leaf | (mask << NOTE_LEAF_BITS)) >>> 0);
-									}
+									addLoose(loose, replicateIndex, depLeafIdx, depVals);
 									undecidedLeafDeltas.push({
 										rep: replicateIndex,
 										randomizationId: launchKey,
@@ -2204,6 +2219,43 @@ export function createGpuResidentPhotons(options: {
 						ended: () => stopped() || done || Boolean(fault()),
 					});
 					if (!read) return null;
+					// Who counts by goals is not always here before the first roots are. What was lit must not
+					// depend on it, so the few roots that lit more cells than a note names are looked up.
+					if (!scoring && read.found.notes) {
+						const { notes } = read.found;
+						const lookUp = function* (): Generator<void, void> {
+							const bindings = new Map<number, ReturnType<typeof validateForwardProducerBinding>>();
+							for (const { replicate, at } of unnamedNotes(notes, noteStride, replicates)) {
+								yield;
+								const slice = notedPlacesByRep[replicate]?.[Math.floor(at / SLICE_ROOTS)];
+								const place = slice?.places[at % SLICE_ROOTS];
+								if (!slice || place === undefined) continue;
+								const repId = `r${replicate}`;
+								const binding =
+									bindings.get(replicate) ??
+									validateForwardProducerBinding(ctx, repId, firstOrdinal, rootsPerReplicate);
+								bindings.set(replicate, binding);
+								if (!binding.ok) continue;
+								const res = traceForwardRoot(ctx, repId, slice.firstOrd + place, binding);
+								// One that the CPU cannot finish stays uncounted: too low, never too high.
+								if (res.stats.unresolvedReason !== null) continue;
+								const cells: number[] = [];
+								const light: [number[], number[], number[]] = [[], [], []];
+								for (const { leafId, payload } of res.closedRoot?.deposits ?? []) {
+									const cell = leafIndexById.get(leafId);
+									if (payload.kind !== 'spectral-bundle' || cell === undefined) continue;
+									cells.push(cell);
+									for (const [lane, value] of projectSpectralBundle(payload).entries())
+										light[lane]!.push(value);
+								}
+								addLoose(loose, replicate, cells, light);
+							}
+						};
+						clock.beginUnit();
+						const looked = await runCooperativeSteps(lookUp(), clock, () => stopped() || done);
+						clock.endUnit();
+						if (!looked) return null;
+					}
 					const light: Omit<ResidentPhotonLight, 'elapsedMs'> = {
 						sourceId,
 						rootsPerReplicate,
