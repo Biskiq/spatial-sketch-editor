@@ -18,7 +18,7 @@ On fixed v1 surfaces, production is 7.50% and 8.20% below forward in Gallery and
 <a id="returned-light-transfer"></a>
 **Returned light: CP08 leaves the deficit as it is and hands its repair to CP17.** CP08 moves the exchange to the device at fixed physics, and a repair changes the operator, so an equal result is the proof that CP08 owes and a smaller deficit would be a fault in it. CP08 claims no accuracy of returned light. The [measured causes](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md) interact and do not add up: light that ends at panes (−13.18% Gallery, −10.19% Hall, each alone), light that leaves from anywhere on a patch that a pane divides (+6.90%, +0.91%), glass bodies passed straight, gloss, and the flat first bounce.
 
-CP17 closes this when all of the following hold, for the independent reviewer of CP08 to confirm or change:
+**Approved in the CP08 review (Assignment 3B):** CP17 owns the repair, and these are its closure criteria. It closes this when all of the following hold:
 
 | Criterion | Today |
 | --- | --- |

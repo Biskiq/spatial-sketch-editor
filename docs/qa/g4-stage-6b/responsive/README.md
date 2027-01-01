@@ -2,9 +2,106 @@
 
 Diagnostic evidence for independent review. Nothing here is a formal qualification. Base Apple M2, 16 GB, headless Chromium, observed WebGPU.
 
+## Assignment 3B
+
+Targeted corrections to the reviewed candidate `bb1da443b`, which stays the frozen comparison point. Comparator `c1c6ec307`. Rows are in [`runs-3b.json`](./runs-3b.json). Where this section and [Assignment 3A](#assignment-3a) differ, this one holds.
+
+### The two responsiveness regressions
+
+- **Hall edits: not confirmed.** The earlier measure left out gaps that began before an input window, which hid most of the comparator's. Counting every gap that overlaps one, pooled over the runs (386 and 547 gaps), comparator → candidate: p50 129 → 116, p95 163 → 168, p99 275 → 245, maximum 335 → 266 ms. Gaps with two edits occur at the start of a burst in both arms. Holding worker work that nobody waits for did not help and was not adopted.
+- **Gallery cold: confirmed, one-off, cause found.** The first caustic light makes Three rebuild its materials twice. The comparator does so in two frames (133 and 233 ms). The candidate's frame pacer leaves out the tick between, so both fall in one block of about 367 ms, in 4 of 4 runs. Without the pacer the block splits again, in 2 of 2. Input p95 over the cold load was 97–228 ms in the comparator and 228–275 ms in the candidate, with equal medians. **Left as it is:** the same pacing takes Gallery orbit input from 160–198 to 72–78 ms. This is a trade-off for review.
+
+### Hall live caustics, controls only
+
+Two runs each at `bb1da443b`, in the order current, alternate, off, off, alternate, current. Orbit, ms.
+
+| | Gap p50 | p95 | p99 | Input p50 | p95 | p99 | Caustic age p95 | Eye behind p95 | Exact after rest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current | 41 | 48 | 65–69 | 97 | 128–129 | 143–146 | 0.1 | 0 | 14–17 |
+| Alternate frames | 32 | 44–45 | 52 | 83 | 111–114 | 125–141 | 34 | 0.28–0.30 m | 25–45 |
+| Off | 20 | 26 | 35–40 | 47 | 68 | 78 | – | – | – |
+
+Alternating keeps every photon and leaves edits exact: they are followed in every frame. Edit gaps show no gain in any mode (p95 156–166, 169–195 and 162–182). Frames that do cast still set the p95, which stays over 33.3 ms. **Not adopted.**
+
+### Worker tasks over 32 ms, Hall cold, one run each
+
+Every dedicated worker, named by its script. Count, total and longest in ms.
+
+| Worker | Comparator | `bb1da443b` | After the splits |
+| --- | ---: | ---: | ---: |
+| Optical scene | 87, 7,980, 773 | 39, 1,781, 96 | 41, 1,879, 83 |
+| Two tile helpers | 14, 2,876, 357 | 3, 123, 44 | 4, 163, 49 |
+| Surface | 4, 14,509, 4,788 | 5, 11,050, 3,602 | 4, 15,064, 4,984 |
+| Geographic sky | 6, 2,155, 1,899 | 4, 1,580, 1,404 | 6, 1,969, 1,683 |
+| Aerial | 1, 1,972, 1,972 | 2, 1,298, 1,263 | 1, 1,674, 1,674 |
+| Atlas | 3, 591, 290 | 3, 506, 255 | 3, 700, 355 |
+
+The optical worker is no regression against the comparator. The long tasks of the last four are start-up work in all arms. Packing of patch references and the slots of the accuracy checks now pause. One run each shows **no clear gain** from that. The zero-breach target is **not met**. An earlier trace also counted tasks of 120–250 ms in the tile helpers every 2 s. Those came from its own profiler.
+
+### Cancellation by prepared swap
+
+- **The approved WS5 gate has no result, and cannot give one now.** In its scene the relightable store answers a swap in 0.15–0.3 s, and the gate cancels up to 28 s later. It also wants no CPU scratch in the whole worker at exit, where the display tile keeps 65,552 bytes. Of 40 trials one armed and none was confirmed. The gate and its limit are unchanged.
+- **Diagnostic with the same trigger**, reuse switched off in a scratch copy: 40 of 40 swaps stopped a running solve. From swap to worker exit p50 4.2, nearest-rank **p95 28.0**, maximum 50.2 ms. Three exits still held a readback of 2.7–4.4 KB of the solve. A strict reading of the gate would not confirm those. The comparator has no numbers: it did not finish within the time allowed.
+- The stages measured under 3A (preparation of the edit, dispatch, CPU release, GPU retirement) stand as separate measurements.
+
+### Fixed on the way: no caustics without a sky
+
+On the `studio-no-d1` route the host read the light before it was brought from the GPU, and withheld it as `worker-caustic-error`. The comparator withholds with the same status in the same scene, without a detail that proves the same cause. The light is now brought first, and the scene publishes. No unit test covers it. The mounted WS5 scene does.
+
+### Support by ID
+
+The whole decision was replayed over 275,421 objectives of all eight Hall sources. No light value changed. Counts changed in 2,175 objectives. Partly lit objectives go from 260,763 to 260,760: six leave, three enter.
+
+| | Objectives |
+| --- | --- |
+| Leave | The three channels of the west cross-wall `flux:display-footprint` (0.25, −63, −3), and the three `flux:base-tile` channels of its cell `v1-cell-dfce07c6hzgkhnx689fd17`, all of `hall-west-fixture` |
+| Enter | The three `flux:base-tile` channels of `v1-cell-c3208d3ahxz3i90h24a1aa`, of `hall-lamp-west` |
+
+Only the verdict of `flux:display-footprint` moves: unsupported 101,168 → 101,165. `flux:base-tile` keeps 4,881 missed and 120,997 unsupported.
+
+### Decisions
+
+- **CP17** owns returned light. The transfer and its [closure criteria](../../../plans/t2-light-and-form/g4-ledger.md#returned-light-transfer) are approved.
+- **C24** stays deferred and unchanged.
+
+### Remaining, and who should own it
+
+| Limit | Origin | Proposed owner |
+| --- | --- | --- |
+| Hall orbit and edit gap p95 over 33.3 ms, and orbit over 110% of G4 off | Inherited | Live caustics, a decision for review |
+| Edits hold the page about 110 ms, mostly in Layout | Inherited | Layout |
+| Start-up tasks of 1–5 s in the surface, sky and aerial workers | Inherited | Sky and surface preparation |
+| Optical worker tasks over 32 ms | Inherited, reduced | CP09 |
+| An edit drops the old light 14–19 s before the new is ready | Inherited | CP09 |
+| One block of 367 ms in a Gallery cold load | Candidate | A decision for review |
+| WS5 cancellation gate no longer measures | Inherited from reuse and the resident display | Owner of the gate. A change needs approval |
+| Small readback still held at 3 of 40 exits | Comparator not measured | CP08 |
+
+### Acceptance at `df4ac4147`
+
+One matched run each, clean checkouts on AC power, comparator → candidate, ms. Inputs are timed to GPU done.
+
+| Step | Input p50 | Input p95 | Gap p50 | Gap p95 | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hall orbit | 222 → 96 | 251 → 126 | 41 → 41 | 48 → 47 | 104 → 68 |
+| Hall edit | 481 → 410 | 592 → 576 | 121 → 130 | 171 → 162 | 245 → 298 |
+| Hall cold | 22 → 25 | 38 → 64 | 17 → 17 | 26 → 26 | 1084 → 1035 |
+| Gallery orbit | 163 → 72 | 180 → 90 | 30 → 29 | 35 → 34 | 263 → 334 |
+| Gallery edit | 267 → 111 | 299 → 137 | 31 → 30 | 69 → 57 | 132 → 88 |
+| Gallery cold | 23 → 24 | 231 → 239 | 17 → 17 | 22 → 22 | 1180 → 1186 |
+
+Caustic light is shown after 52.0 → 43.3 s in Hall and 28.7 → 26.5 s in Gallery. Single runs: the longest gaps and the Hall edit differences are within what runs differ by. The Gallery cold p95 came out level here, and was worse in most of the earlier runs.
+
+- **Fixed design** (`ccb7cfba5`, which differs from the candidate in type annotations alone): Gallery cold and move, Hall cold. Against the comparator only `planKey` and `forward/slots` differ, as under 3A. All terminal evidence and final draws are present.
+- **GPU parity**, partial (same commit): `certify,balance,retain,resident,display,light` over samples and Gallery pass.
+- **Mounted** preview, epoch and interaction: 105 of 105, diagnostic, from a clean checkout. Witnesses 10 of 10.
+- Types, lint, harness, build, architecture, and fast 10,088 pass.
+
+Earlier acceptance runs of this batch are discarded: the comparator's checkout still held a scratch edit that switched reuse off, and part of them ran on battery.
+
 ## Assignment 3A
 
-The corrected candidate, for independent review. Everything from [First submission](#first-submission) on describes the head that review rejected, and is kept as corrected by that review.
+The candidate that review rated 7.5/10. [Assignment 3B](#assignment-3b) replaces what it says of edit gaps, the Gallery cold load, worker tasks, support by ID and CP17. Everything from [First submission](#first-submission) on describes the head that review rejected, and is kept as corrected by that review.
 
 - **Comparator:** `c1c6ec307`. **Frozen candidate:** `bb1da443b`. Evidence and documents alone follow it.
 - **Rows:** [`runs-3a.json`](./runs-3a.json). Rows name their own commit where it is earlier than the frozen one.
@@ -19,7 +116,7 @@ Reuse and repair off, every step complete with a final draw and terminal evidenc
 | Gallery, move | 35 | `planKey`, `forward/slots` of three lamps | 1821 / 6391 / 130164, same |
 | Hall, cold | 37 | `planKey`, `forward/slots` of five sources | 12185 → **12188** / 12596 / 250535 → **250532** |
 
-`forward/slots` counts the distinct roots that lit each goal in each replicate. The comparator counted too few when a goal arrived after its roots had been scored (`d9e167dd5`). Independent review compared all eight Hall forward slot files from the two cold runs. Values, slot numbers and objective IDs agree. Counts increased in 2,262 source slots and decreased in none. The unsupported count fell only in `flux:display-footprint`. Only the three channels of the west cross-wall footprint (0.25, −63, −3) lost their last partial-replicate flag in that family. For `hall-west-fixture` the counts changed from [3,4,5,1,2,2,0,5] to [3,4,5,1,2,2,1,5]. This accounts for the net change at the family level. A counterfactual replay of the complete decision by ID remains outstanding.
+`forward/slots` counts the distinct roots that lit each goal in each replicate. The comparator counted too few when a goal arrived after its roots had been scored (`d9e167dd5`). Independent review compared all eight Hall forward slot files from the two cold runs. Values, slot numbers and objective IDs agree. Counts increased in 2,262 source slots and decreased in none. The unsupported count fell only in `flux:display-footprint`. Only the three channels of the west cross-wall footprint (0.25, −63, −3) lost their last partial-replicate flag in that family. For `hall-west-fixture` the counts changed from [3,4,5,1,2,2,0,5] to [3,4,5,1,2,2,1,5]. This accounts for the net change at the family level. The [replay by ID](#support-by-id) was done under 3B.
 
 All 11 resident reports have zero early-versus-late count differences and zero single-root replay differences. The CPU comparison of root signatures uses a multiset per replicate and allows numerical differences. The final Gallery run has two unmatched signatures for sun and eight for the centre lamp. The 33 repair reports compare repaired with fresh counts. Removing overflow handling fails a negative control.
 
@@ -56,7 +153,7 @@ Matched Hall orbit controls at `9266d934a`, one run each without live caustics a
 | Intermediate `c425cf695` | 62 | 4,701 | 449 |
 | Candidate | 33 | 1,519 | 69 |
 
-The table selects the dedicated thread with the most long tasks in each trace. The earlier trace (`hq-cand`) is not the comparator. Across all dedicated threads the frozen trace (`hq8-cand`) contains 69 tasks over 32 ms, including two other threads with 13 each and maxima of 201 and 211 ms. Attribute these tasks to workers and phases before applying the optical watchdog. A matched comparator trace is missing. The zero-breach target is **not met**. Four of the 33 are mostly garbage collection. The display update mutates light after it begins and has no safe place to pause yet. The rest are many small causes.
+The table selects the dedicated thread with the most long tasks in each trace. The earlier trace (`hq-cand`) is not the comparator. Across all dedicated threads the frozen trace (`hq8-cand`) contains 69 tasks over 32 ms, including two other threads with 13 each and maxima of 201 and 211 ms. Attribute these tasks to workers and phases before applying the optical watchdog. The [matched comparator](#worker-tasks-over-32-ms-hall-cold-one-run-each) was traced under 3B. The zero-breach target is **not met**. Four of the 33 are mostly garbage collection. The display update mutates light after it begins and has no safe place to pause yet. The rest are many small causes.
 
 ### Recovery and ownership
 
@@ -67,19 +164,21 @@ The table selects the dedicated thread with the most long tasks in each trace. T
 ### Inherited residuals
 
 1. Hall orbit and edit p95 gaps exceed 33.3 ms. Only orbit was slower than 110% of the recorded G4-off control. The single G4-off edit p95 was 356.6 ms after merging. Neither comparison establishes formal qualification.
-2. Worker tasks over 32 ms remain open. Their status relative to the comparator is unverified.
+2. Worker tasks over 32 ms remain open. The comparator has more of them, as 3B measured.
 3. The old light goes before the new one is ready after an edit.
 4. An edit holds the page for about 110 ms in Hall, most of it in the Layout compiler.
 5. Mapped bytes and peak GPU memory in Hall are about the same: 170.5 and 177.5 MB mapped in the two arms, and a peak of 1,565 MB in both.
 
-### Possible candidate regressions
+### Possible candidate regressions, as submitted
+
+Both were [examined under 3B](#the-two-responsiveness-regressions).
 
 1. Hall edits: present gap p95 was worse in two runs of three (176 and 181 against 149–155 ms). Each rests on about 55 gaps, and three or four of them decide it. The median is better in all three.
 2. Gallery cold: input p95 was worse in both runs (237–243 against 117–129 ms). Both arms have the same stalls of about 0.4 and 1.2 s. More inputs fell in waits over 100 ms in the candidate (88 and 59, against 53 and 29). Cause not established.
 
 ### Proposed transfers
 
-- **Returned light to CP17.** Approved in principle on condition of fixed-physics parity. The [closure criteria](../../../plans/t2-light-and-form/g4-ledger.md#returned-light-transfer) are still proposed.
+- **Returned light to CP17.** Approved in principle on condition of fixed-physics parity. The [closure criteria](../../../plans/t2-light-and-form/g4-ledger.md#returned-light-transfer) were approved after this review.
 - **C24** is unchanged and its experiment is deferred.
 
 ### Checks

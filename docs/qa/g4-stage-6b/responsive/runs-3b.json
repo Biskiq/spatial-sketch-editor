@@ -1,0 +1,564 @@
+{
+  "note": "Diagnostic. Nearest-rank percentiles. ms unless named.",
+  "live": [
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "on-1",
+      "step": "orbit",
+      "gaps": 184,
+      "gapP50": 40.6,
+      "gapP95": 48.4,
+      "gapP99": 65.0,
+      "gapMax": 65.6,
+      "inputP50": 97.3,
+      "inputP95": 128.7,
+      "inputP99": 145.7,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 17
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "on-1",
+      "step": "edit",
+      "gaps": 58,
+      "gapP50": 125.0,
+      "gapP95": 165.6,
+      "gapP99": 258.2,
+      "gapMax": 258.2,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 1
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "on-2",
+      "step": "orbit",
+      "gaps": 183,
+      "gapP50": 40.7,
+      "gapP95": 48.2,
+      "gapP99": 69.2,
+      "gapMax": 69.3,
+      "inputP50": 97.1,
+      "inputP95": 128,
+      "inputP99": 143,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 14
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "on-2",
+      "step": "edit",
+      "gaps": 58,
+      "gapP50": 126.4,
+      "gapP95": 155.8,
+      "gapP99": 280.5,
+      "gapMax": 280.5,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 1
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "alternate-1",
+      "step": "orbit",
+      "gaps": 220,
+      "gapP50": 31.9,
+      "gapP95": 44.9,
+      "gapP99": 52.3,
+      "gapMax": 55.3,
+      "inputP50": 82.6,
+      "inputP95": 111.1,
+      "inputP99": 124.5,
+      "causticAgeP95": 34.3,
+      "causticEyeLagP95Mm": 300.2,
+      "exactAfterRest": 25
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "alternate-1",
+      "step": "edit",
+      "gaps": 58,
+      "gapP50": 123.4,
+      "gapP95": 195.3,
+      "gapP99": 250.1,
+      "gapMax": 250.1,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 4
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "alternate-2",
+      "step": "orbit",
+      "gaps": 222,
+      "gapP50": 31.5,
+      "gapP95": 44.0,
+      "gapP99": 52.4,
+      "gapMax": 56.3,
+      "inputP50": 82.8,
+      "inputP95": 114.2,
+      "inputP99": 141.3,
+      "causticAgeP95": 34,
+      "causticEyeLagP95Mm": 275.3,
+      "exactAfterRest": 45
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "alternate-2",
+      "step": "edit",
+      "gaps": 57,
+      "gapP50": 124.4,
+      "gapP95": 168.5,
+      "gapP99": 298.3,
+      "gapMax": 298.3,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": 0.1,
+      "causticEyeLagP95Mm": 0,
+      "exactAfterRest": 1
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "off-1",
+      "step": "orbit",
+      "gaps": 357,
+      "gapP50": 20.3,
+      "gapP95": 25.8,
+      "gapP99": 39.9,
+      "gapMax": 81.6,
+      "inputP50": 46.5,
+      "inputP95": 67.6,
+      "inputP99": 78.3,
+      "causticAgeP95": null,
+      "causticEyeLagP95Mm": null,
+      "exactAfterRest": null
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "off-1",
+      "step": "edit",
+      "gaps": 56,
+      "gapP50": 123.0,
+      "gapP95": 181.9,
+      "gapP99": 591.1,
+      "gapMax": 591.1,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": null,
+      "causticEyeLagP95Mm": null,
+      "exactAfterRest": null
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "off-2",
+      "step": "orbit",
+      "gaps": 358,
+      "gapP50": 20.3,
+      "gapP95": 25.7,
+      "gapP99": 34.8,
+      "gapMax": 499.4,
+      "inputP50": 46.5,
+      "inputP95": 68.1,
+      "inputP99": 77.5,
+      "causticAgeP95": null,
+      "causticEyeLagP95Mm": null,
+      "exactAfterRest": null
+    },
+    {
+      "commit": "bb1da443b",
+      "world": "hall",
+      "live": "off-2",
+      "step": "edit",
+      "gaps": 57,
+      "gapP50": 123.9,
+      "gapP95": 162.2,
+      "gapP99": 614.6,
+      "gapMax": 614.6,
+      "inputP50": null,
+      "inputP95": null,
+      "inputP99": null,
+      "causticAgeP95": null,
+      "causticEyeLagP95Mm": null,
+      "exactAfterRest": null
+    }
+  ],
+  "workerTasksOver32ms": {
+    "c1c6ec307": {
+      "geographic-sky.worker": {
+        "count": 6,
+        "totalMs": 2155,
+        "longestMs": 1899
+      },
+      "scene.worker": {
+        "count": 87,
+        "totalMs": 7980,
+        "longestMs": 773
+      },
+      "surface.worker": {
+        "count": 4,
+        "totalMs": 14509,
+        "longestMs": 4788
+      },
+      "geographic-aerial.worker": {
+        "count": 1,
+        "totalMs": 1972,
+        "longestMs": 1972
+      },
+      "atlas.worker": {
+        "count": 3,
+        "totalMs": 591,
+        "longestMs": 290
+      },
+      "tile.worker": {
+        "count": 14,
+        "totalMs": 2876,
+        "longestMs": 357
+      }
+    },
+    "bb1da443b": {
+      "geographic-sky.worker": {
+        "count": 4,
+        "totalMs": 1580,
+        "longestMs": 1404
+      },
+      "geographic-aerial.worker": {
+        "count": 2,
+        "totalMs": 1298,
+        "longestMs": 1263
+      },
+      "surface.worker": {
+        "count": 5,
+        "totalMs": 11050,
+        "longestMs": 3602
+      },
+      "scene.worker": {
+        "count": 39,
+        "totalMs": 1781,
+        "longestMs": 96
+      },
+      "atlas.worker": {
+        "count": 3,
+        "totalMs": 506,
+        "longestMs": 255
+      },
+      "tile.worker": {
+        "count": 3,
+        "totalMs": 123,
+        "longestMs": 44
+      }
+    },
+    "ccb7cfba5 (same source)": {
+      "geographic-sky.worker": {
+        "count": 6,
+        "totalMs": 1969,
+        "longestMs": 1683
+      },
+      "scene.worker": {
+        "count": 41,
+        "totalMs": 1879,
+        "longestMs": 83
+      },
+      "surface.worker": {
+        "count": 4,
+        "totalMs": 15064,
+        "longestMs": 4984
+      },
+      "geographic-aerial.worker": {
+        "count": 1,
+        "totalMs": 1674,
+        "longestMs": 1674
+      },
+      "atlas.worker": {
+        "count": 3,
+        "totalMs": 700,
+        "longestMs": 355
+      },
+      "tile.worker": {
+        "count": 4,
+        "totalMs": 163,
+        "longestMs": 49
+      }
+    }
+  },
+  "cancel": {
+    "trigger": "prepared swap, reuse off in a scratch copy",
+    "trials": 40,
+    "aborted": 40,
+    "exitP50": 4.2,
+    "exitP95": 28.0,
+    "exitMax": 50.2,
+    "exitMs": [
+      8.2, 4.4, 3.5, 3.7, 50.2, 3.6, 5.1, 4.8, 4.2, 3.7, 4.2, 3.6, 43.1, 28.0,
+      4.3, 4.3, 3.6, 3.9, 3.5, 4.1, 5.0, 3.6, 4.4, 5.2, 4.7, 4.1, 4.7, 2.4, 3.9,
+      3.8, 3.5, 4.1, 3.6, 4.2, 5.2, 4.5, 3.4, 4.3, 3.6, 4.4
+    ],
+    "solveCpuLeftAtExit": [
+      0, 0, 0, 0, 2692, 0, 0, 0, 0, 0, 0, 0, 4380, 4380, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ],
+    "displayTileCpuAtExit": 65552
+  },
+  "hallEditGapsPooledMs": {
+    "note": "every present gap that overlaps an edit window, runs pooled",
+    "c1c6ec307": {
+      "gaps": 386,
+      "p50": 129,
+      "p90": 143,
+      "p95": 163,
+      "p99": 275,
+      "max": 335,
+      "over150": 0.067,
+      "over200": 0.031
+    },
+    "bb1da443b": {
+      "gaps": 547,
+      "p50": 116,
+      "p90": 136,
+      "p95": 168,
+      "p99": 245,
+      "max": 266,
+      "over150": 0.075,
+      "over200": 0.026
+    }
+  },
+  "galleryColdInputToDoneP95Ms": {
+    "c1c6ec307": [228, 97, 219, 113],
+    "bb1da443b": [244, 245, 275, 228],
+    "pacer off": [129, 82],
+    "orphans held": [263, 191]
+  },
+  "galleryColdMaterialRebuildMs": {
+    "c1c6ec307": "133 + 233, a frame between, 4 of 4",
+    "bb1da443b": "367 in one block, 4 of 4",
+    "pacer off": "split, 2 of 2"
+  },
+  "supportReplayHall": {
+    "objectives": 275421,
+    "sources": 8,
+    "valuesChanged": 0,
+    "objectivesWithChangedCounts": 2175,
+    "partlyLit": [260763, 260760],
+    "leave": [
+      "flux:display-footprint west cross-wall (0.25,-63,-3) c0-c2",
+      "flux:base-tile v1-cell-dfce07c6hzgkhnx689fd17 c0-c2, hall-west-fixture"
+    ],
+    "enter": [
+      "flux:base-tile v1-cell-c3208d3ahxz3i90h24a1aa c0-c2, hall-lamp-west"
+    ],
+    "unsupportedDisplayFootprint": [101168, 101165]
+  },
+  "acceptancePairs": [
+    {
+      "world": "hall",
+      "commit": "c1c6ec307",
+      "step": "cold",
+      "gapP50": 16.6,
+      "gapP95": 26.5,
+      "gapMost": 1083.8,
+      "input": {
+        "count": 674,
+        "p50": 21.5,
+        "p95": 37.8,
+        "p99": 128,
+        "most": 1091.5
+      },
+      "lit": 51.98,
+      "settled": 60.33
+    },
+    {
+      "world": "hall",
+      "commit": "c1c6ec307",
+      "step": "edit",
+      "gapP50": 121.2,
+      "gapP95": 170.6,
+      "gapMost": 244.9,
+      "input": {
+        "count": 60,
+        "p50": 481.4,
+        "p95": 592.2,
+        "p99": 693.6,
+        "most": 693.6
+      }
+    },
+    {
+      "world": "hall",
+      "commit": "c1c6ec307",
+      "step": "orbit",
+      "gapP50": 40.8,
+      "gapP95": 48.0,
+      "gapMost": 103.6,
+      "input": {
+        "count": 720,
+        "p50": 221.5,
+        "p95": 251.1,
+        "p99": 276.4,
+        "most": 288.4
+      }
+    },
+    {
+      "world": "hall",
+      "commit": "df4ac4147",
+      "step": "cold",
+      "gapP50": 17.0,
+      "gapP95": 25.6,
+      "gapMost": 1034.7,
+      "input": {
+        "count": 593,
+        "p50": 24.8,
+        "p95": 64.5,
+        "p99": 229.4,
+        "most": 1042
+      },
+      "lit": 43.27,
+      "settled": 51.2
+    },
+    {
+      "world": "hall",
+      "commit": "df4ac4147",
+      "step": "edit",
+      "gapP50": 130.2,
+      "gapP95": 162.1,
+      "gapMost": 297.8,
+      "input": {
+        "count": 56,
+        "p50": 410.1,
+        "p95": 576.5,
+        "p99": 615.2,
+        "most": 615.2
+      }
+    },
+    {
+      "world": "hall",
+      "commit": "df4ac4147",
+      "step": "orbit",
+      "gapP50": 41.0,
+      "gapP95": 46.6,
+      "gapMost": 68.4,
+      "input": {
+        "count": 773,
+        "p50": 96.1,
+        "p95": 126.5,
+        "p99": 135.6,
+        "most": 147.2
+      }
+    },
+    {
+      "world": "gallery",
+      "commit": "c1c6ec307",
+      "step": "cold",
+      "gapP50": 16.6,
+      "gapP95": 21.8,
+      "gapMost": 1179.8,
+      "input": {
+        "count": 602,
+        "p50": 22.9,
+        "p95": 230.6,
+        "p99": 423.3,
+        "most": 1180.2
+      },
+      "lit": 28.65,
+      "settled": 33.15
+    },
+    {
+      "world": "gallery",
+      "commit": "c1c6ec307",
+      "step": "edit",
+      "gapP50": 31.3,
+      "gapP95": 69.2,
+      "gapMost": 131.5,
+      "input": {
+        "count": 188,
+        "p50": 267.2,
+        "p95": 298.8,
+        "p99": 309.5,
+        "most": 322.2
+      }
+    },
+    {
+      "world": "gallery",
+      "commit": "c1c6ec307",
+      "step": "orbit",
+      "gapP50": 29.8,
+      "gapP95": 35.1,
+      "gapMost": 262.8,
+      "input": {
+        "count": 791,
+        "p50": 162.9,
+        "p95": 180.4,
+        "p99": 191.4,
+        "most": 202.1
+      }
+    },
+    {
+      "world": "gallery",
+      "commit": "df4ac4147",
+      "step": "cold",
+      "gapP50": 16.7,
+      "gapP95": 21.9,
+      "gapMost": 1186.3,
+      "input": {
+        "count": 636,
+        "p50": 24.3,
+        "p95": 238.8,
+        "p99": 242.5,
+        "most": 1203.1
+      },
+      "lit": 26.46,
+      "settled": 30.73
+    },
+    {
+      "world": "gallery",
+      "commit": "df4ac4147",
+      "step": "edit",
+      "gapP50": 30.2,
+      "gapP95": 57.0,
+      "gapMost": 87.5,
+      "input": {
+        "count": 184,
+        "p50": 110.7,
+        "p95": 137.4,
+        "p99": 184,
+        "most": 188.1
+      }
+    },
+    {
+      "world": "gallery",
+      "commit": "df4ac4147",
+      "step": "orbit",
+      "gapP50": 28.8,
+      "gapP95": 33.9,
+      "gapMost": 334.2,
+      "input": {
+        "count": 782,
+        "p50": 72.1,
+        "p95": 89.9,
+        "p99": 94.8,
+        "most": 107.4
+      }
+    }
+  ]
+}
