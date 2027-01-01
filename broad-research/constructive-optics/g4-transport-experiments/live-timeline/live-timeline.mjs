@@ -404,8 +404,12 @@ if (DIGEST)
 					const list = (own.lists[query.get('name')] ??= { count: +query.get('count'), hash: createHash('sha256') });
 					const parts = await Array.fromAsync(request);
 					for (const part of parts) list.hash.update(part);
-					// What is short is kept, so that a difference can be read.
-					if (list.count === 1 && parts.length === 1 && parts[0].length < 20000) list.value = JSON.parse(parts[0])[0];
+					// A single value is kept, so that a difference can be read: a long one in a file of its own.
+					if (list.count === 1) {
+						const text = Buffer.concat(parts).toString();
+						if (text.length < 20000) list.value = JSON.parse(text)[0];
+						else if (text.length < 2 ** 24) writeFileSync(`${dir}/digest-${query.get('solve')}-${query.get('name').replace(/\W/g, '-')}.json`, text);
+					}
 				} else {
 					for (const list of Object.values(own.lists)) list.sha256 = list.hash.digest('hex'), delete list.hash;
 					if (query.has('done')) own.done = true;

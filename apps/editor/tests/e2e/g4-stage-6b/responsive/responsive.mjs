@@ -1,13 +1,26 @@
 // How the mounted editor answers a hand while its light is solved: real pointer input on the Stage and
-// on the detached Preview, during a cold solve, an object drag, its reversal and the change of view.
+// on the detached Preview, during a cold solve, while an object is dragged, while the view is turned
+// after that, when an edit is taken back and when the view changes.
 //
-//   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [WORLD=gallery|hall] [STEPS=cold,drag,reverse,preview,stage]
-//   [SECONDS=8] [BURST=<ms moving>,<ms resting>] [LIMIT=150] [RAW=1] [HEAPS=1] node responsive.mjs <tag>
+//   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [LIVE=off] [WORLD=gallery|hall]
+//   [STEPS=cold,edit,orbit,reverse,preview,stage,cancel] [SETTLE=cold,orbit,…] [SECONDS=8] [BURST=<ms moving>,<ms resting>]
+//   [LIMIT=150] [GPU=1] [PROFILE=1] [HEAPS=1] [RAW=1] node responsive.mjs <tag>
 //
-// Every pointer event is followed to the frame that shows it, and that frame until the GPU says it is done:
-// what is told is `input → done`, not the time on the page's thread. `G4=off` is the same editor without
-// focused light, for the 10% rule. `HEAPS=1` adds what each thread holds and where it comes from, and
-// slows them all: its times are not to be told. Runs on a busy machine say so in `load`, and prove nothing.
+// What is told of a hand is `input → done`: from the event of the pointer to when the GPU is done with
+// the first frame that was drawn from the place which that event asked for, on the surface that it was
+// made on. Of an edit it is the first frame of the World which that edit made. `edit` only edits and
+// `orbit` only turns the view, right after the last edit. Light is `lit` and `settled` by what was
+// drawn: a pass of this World with its caustic light, and its final pass with terminal evidence.
+//
+// `cancel` stops a solve at different times and tells how long after that its worker had let go of its
+// scratch, by the worker's own clock.
+//
+// `G4=off` is the same editor without focused light, for the 10% rule; `LIVE=off` only without the
+// caustic light that is found while the settled one is on its way. `GPU=1` puts the GPU's own clocks
+// around every pass. Without it no time on the GPU is told: the page hears that work is done only when
+// it gets to it. `PROFILE=1` tells what the page's thread did during input, and `HEAPS=1` what each
+// thread holds; both slow the page, so that their latencies are not to be told. Runs on a busy machine
+// say so in `load`, and prove nothing.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -16,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { watchHeaps } from './heaps.mjs';
 
 const own = fileURLToPath(new URL('../../../..', import.meta.url)).replace(/\/$/, '');
-const { OUT, ED = own, G4 = 'on', WORLD = 'gallery', STEPS = 'cold,drag,reverse,preview,stage', SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW, HEAPS } = process.env;
+const { OUT, ED = own, G4 = 'on', LIVE = 'on', WORLD = 'gallery', STEPS = 'cold,edit,orbit,reverse,preview,stage', SETTLE = STEPS.replace('edit,', ''), SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW, HEAPS, GPU, PROFILE, TRIALS = '10' } = process.env;
 const [tag] = process.argv.slice(2);
 const [MOVE, REST] = BURST.split(',').map(Number);
 if (!OUT || !tag) throw new Error('OUT and a tag are needed.');
@@ -26,19 +39,24 @@ const req = createRequire(ED + '/package.json');
 const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const { chromium } = req('playwright');
 
-const off = {
-	name: 'without-focused-light',
+/** Changes one place of one module, or says that it is not there any more. */
+const changed = (name, wanted, file, at, to) => ({
+	name,
 	enforce: 'pre',
 	transform(code, id) {
-		if (G4 !== 'off' || !id.split('?')[0].endsWith('/skylight/world-skylight.svelte.ts')) return;
-		const at = 'optical && !caustic && optical.caustic && optical.dependencyKey';
-		if (!code.includes(at)) throw new Error('world-skylight no longer makes its controller the same way.');
-		return code.replace(at, () => `false && ${at}`);
+		if (!wanted || !id.split('?')[0].endsWith(file)) return;
+		if (code.split(at).length !== 2) throw new Error(`${file} no longer reads "${at}" once.`);
+		return code.replace(at, () => to);
 	},
-};
+});
+const focused = 'optical && !caustic && optical.caustic && optical.dependencyKey';
+const plugins = [
+	changed('without-focused-light', G4 === 'off', '/skylight/world-skylight.svelte.ts', focused, `false && ${focused}`),
+	changed('without-live-caustics', LIVE === 'off', '/live-light/stage.ts', 'if (!view || !caustics.any()) {', 'if (!view || view) {'),
+];
 const server = await createServer({
 	root: ED,
-	plugins: [off],
+	plugins,
 	configFile: ED + '/tests/e2e/g4-stage-6b/vite.config.ts',
 	server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
 	logLevel: 'error',
@@ -49,16 +67,16 @@ const browser = await chromium.launch({
 	args: [...(HEAPS ? [`--remote-debugging-port=${PORT}`] : []), '--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 });
 const out = {
-	tag, G4, WORLD, sha: git('rev-parse', 'HEAD'), dirty: git('status', '--short', '--', 'src') !== '',
+	tag, G4, LIVE, WORLD, gpu: !!GPU, profile: !!PROFILE, sha: git('rev-parse', 'HEAD'), dirty: git('status', '--short', '--', 'src') !== '',
 	browser: browser.version(), load: [loadavg()], steps: [], errors: [],
 };
 const save = () => writeFileSync(`${OUT}/${tag}.json`, JSON.stringify(out, null, '\t'));
 
-/** Runs in the page before anything else: what is asked of the GPU, and when it is done. */
-function watch() {
-	const seen = (window.seen = { inputs: [], frames: [], work: [], gaps: [] });
+/** Runs in the page before anything else: what is asked of the GPU, when it is done, and what was drawn. */
+function watch({ timed, off }) {
+	const seen = (window.seen = { inputs: [], edits: [], frames: [], work: [], gaps: [], light: [], passes: [], probeMs: 0 });
 	Error.stackTraceLimit = 40;
-	let [waiting, draws, last] = [null, false, 0];
+	let [drawn, last] = [null, 0];
 	const raf = window.requestAnimationFrame.bind(window);
 	const beat = (now) => {
 		if (last) seen.gaps.push([now, now - last]);
@@ -66,41 +84,159 @@ function watch() {
 		raf(beat);
 	};
 	raf(beat);
+	const worldOf = (which) => window.__biskiqWorldQualification?.[which]?.snapshot() ?? null;
+
 	const { getCurrentTexture } = GPUCanvasContext.prototype;
 	GPUCanvasContext.prototype.getCurrentTexture = function () {
-		draws = true;
+		const before = performance.now();
+		const which = this.canvas.closest?.('[data-pane]')?.dataset.pane ?? null;
+		if (which && !drawn) {
+			const view = window.__biskiqCanvasView?.(which);
+			drawn = { which, eye: view?.position ?? null, epoch: worldOf(which)?.epochKey ?? null };
+		}
+		seen.probeMs += performance.now() - before;
 		return getCurrentTexture.call(this);
 	};
+
+	/** Passes get two clocks each, from sets that are read once all that used them has been sent. */
+	const passesOf = new WeakMap();
+	const clocks = new Map();
+	const COUNT = 2048;
+	if (timed) {
+		const { requestDevice } = GPUAdapter.prototype;
+		GPUAdapter.prototype.requestDevice = async function (wanted = {}) {
+			if (!this.features.has('timestamp-query')) throw new Error('This GPU has no clocks.');
+			const features = new Set([...(wanted.requiredFeatures ?? []), 'timestamp-query']);
+			return requestDevice.call(this, { ...wanted, requiredFeatures: [...features] });
+		};
+		const { createCommandEncoder } = GPUDevice.prototype;
+		const deviceOf = new WeakMap();
+		GPUDevice.prototype.createCommandEncoder = function (...args) {
+			const encoder = createCommandEncoder.apply(this, args);
+			deviceOf.set(encoder, this);
+			return encoder;
+		};
+		const openSet = (device) => ({ set: device.createQuerySet({ type: 'timestamp', count: COUNT }), used: 0, waiting: 0, closed: false, rows: [] });
+		const readSet = async (device, own) => {
+			const size = own.used * 8;
+			if (!size) return;
+			const from = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+			const to = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			const encoder = createCommandEncoder.call(device);
+			encoder.resolveQuerySet(own.set, 0, own.used, from, 0);
+			encoder.copyBufferToBuffer(from, 0, to, 0, size);
+			submit.call(device.queue, [encoder.finish()]);
+			await to.mapAsync(GPUMapMode.READ);
+			const times = new BigUint64Array(to.getMappedRange().slice(0));
+			for (const { k, label, kind, at } of own.rows)
+				if (times[k] && times[k + 1] >= times[k]) seen.passes.push([at, kind, label, Number(times[k]) / 1e6, Number(times[k + 1]) / 1e6]);
+			for (const buffer of [from, to]) buffer.destroy();
+			own.set.destroy();
+		};
+		window.readClocks = async () => {
+			await Promise.all([...clocks].map(async ([device, own]) => {
+				clocks.delete(device);
+				own.closed = true;
+				if (!own.waiting) await readSet(device, own);
+			}));
+		};
+		for (const name of ['beginComputePass', 'beginRenderPass']) {
+			const begin = GPUCommandEncoder.prototype[name];
+			GPUCommandEncoder.prototype[name] = function (wanted = {}) {
+				const device = deviceOf.get(this);
+				if (!device || wanted.timestampWrites) return begin.call(this, wanted);
+				let own = clocks.get(device);
+				if (!own || own.used + 2 > COUNT) {
+					if (own) own.closed = true;
+					clocks.set(device, (own = openSet(device)));
+				}
+				const row = { k: own.used, label: wanted.label || name, own };
+				own.used += 2;
+				own.waiting++;
+				const mine = passesOf.get(this) ?? [];
+				mine.push(row);
+				passesOf.set(this, mine);
+				return begin.call(this, { ...wanted, timestampWrites: { querySet: own.set, beginningOfPassWriteIndex: row.k, endOfPassWriteIndex: row.k + 1 } });
+			};
+		}
+		const { finish } = GPUCommandEncoder.prototype;
+		GPUCommandEncoder.prototype.finish = function (...args) {
+			const commands = finish.apply(this, args);
+			if (passesOf.has(this)) passesOf.set(commands, passesOf.get(this));
+			return commands;
+		};
+		window.sentClocks = (queueDevice, commands, kind, at) => {
+			for (const command of commands)
+				for (const { k, label, own } of passesOf.get(command) ?? []) {
+					own.rows.push({ k, label, kind, at });
+					if (--own.waiting === 0 && own.closed) void readSet(queueDevice, own);
+				}
+		};
+		const queues = new WeakMap();
+		const { queue } = Object.getOwnPropertyDescriptors(GPUDevice.prototype);
+		Object.defineProperty(GPUDevice.prototype, 'queue', {
+			...queue,
+			get() {
+				const own = queue.get.call(this);
+				queues.set(own, this);
+				return own;
+			},
+		});
+		window.deviceOfQueue = (own) => queues.get(own);
+	}
+
 	const { submit } = GPUQueue.prototype;
 	GPUQueue.prototype.submit = function (commands) {
-		submit.call(this, commands);
+		const own = [...commands];
+		submit.call(this, own);
 		const at = performance.now();
 		// By who sends it: a frame that is made up for is drawn outside the turn of the screen.
-		const kind = draws ? 'frame' : /\/optics\/device-service\.ts/.test(new Error().stack) ? 'optical' : 'page';
-		const row = { kind, at, input: null, done: null };
-		if (draws) {
-			row.input = waiting;
-			waiting = null;
-			seen.frames.push(row);
-		}
-		draws = false;
+		const stack = drawn ? '' : new Error().stack;
+		const kind = drawn ? 'frame' : /\/optics\/device-service\.ts/.test(stack) ? 'optical' : /\/live-light\//.test(stack) ? 'live' : 'page';
+		const row = { kind, at, done: null, ...drawn };
+		if (drawn) seen.frames.push(row);
+		drawn = null;
 		seen.work.push(row);
+		if (timed) window.sentClocks(window.deviceOfQueue(this), own, kind, at);
 		this.onSubmittedWorkDone().then(
 			() => (row.done = performance.now()),
 			() => (row.done = NaN),
 		);
 	};
-	window.addEventListener(
-		'pointermove',
-		(event) => {
-			seen.inputs.push(event.timeStamp);
-			waiting ??= event.timeStamp;
-		},
-		true,
-	);
+
+	/** What light the last draw showed: told by the stage that drew it, not by what has been solved. */
+	setInterval(() => {
+		for (const which of ['stage', 'preview']) {
+			const before = performance.now();
+			const v = worldOf(which);
+			if (!v) continue;
+			const [g, c] = [v.g3 ?? {}, v.caustic];
+			const current = !!g.shown && g.shownEpoch === v.epochKey;
+			const report = c?.lastReport;
+			const final = current && !!g.last?.final && g.last.spp >= 64;
+			const row = {
+				which,
+				epoch: v.epochKey,
+				generation: c?.generationId ?? null,
+				lit: current && (off || !!g.drawnCaustic),
+				final,
+				spp: current ? (g.last?.spp ?? 0) : 0,
+				terminal: off || (!!report?.terminal && !!report.accuracy && !!c.generationId && !!g.drawnCaustic && !c.running),
+				reason: c?.lastReason ?? null,
+				drawnAt: g.lastPresentedAt ?? null,
+			};
+			seen.probeMs += performance.now() - before;
+			const same = seen.light.findLast((own) => own.which === which);
+			const key = ({ drawnAt: _, ...rest }) => JSON.stringify(rest);
+			if (!same || key(same) !== key(row)) seen.light.push({ at: performance.now(), ...row });
+		}
+	}, 50);
 }
 
-/** Neither view of this harness has a camera of its own to drag, so a hand on one turns its eye here. */
+/**
+ * Neither view of this harness has a camera of its own to drag, so a hand on one turns its eye here, and
+ * says which eye it asked for. In `edit` it moves the thing, by accepted edits as fast as they are taken.
+ */
 function handOnView() {
 	const home = {};
 	let held = null;
@@ -109,6 +245,21 @@ function handOnView() {
 		if (which === 'stage') window.g4Exhibition.setPose(pose);
 		else window.__biskiqCanvasView('preview', { position: pose.eye, target: pose.target, fov: pose.fov });
 	};
+	window.editWith = (make) => (window.edits = make && { make, next: null, busy: null });
+	const edit = async (own) => {
+		while (own.next) {
+			const { at, by } = own.next;
+			own.next = null;
+			const row = { input: at, from: performance.now(), taken: null, epoch: null };
+			await window.g4Exhibition.load(own.make(by));
+			row.taken = performance.now();
+			// The World takes the source up in the turn after this one.
+			await new Promise((done) => setTimeout(done));
+			row.epoch = window.__biskiqWorldQualification?.stage?.snapshot()?.epochKey ?? null;
+			window.seen.edits.push(row);
+		}
+		own.busy = null;
+	};
 	window.addEventListener('pointerdown', (event) => {
 		const which = event.clientX < 960 ? 'stage' : 'preview';
 		if (home[which]) held = { which, x: event.clientX, y: event.clientY, home: home[which] };
@@ -116,11 +267,20 @@ function handOnView() {
 	window.addEventListener('pointerup', () => (held = null), true);
 	window.addEventListener('pointermove', (event) => {
 		if (!held) return;
+		const input = { at: event.timeStamp, which: held.which, eye: null };
+		window.seen.inputs.push(input);
+		const own = window.edits;
+		if (own) {
+			own.next = { at: event.timeStamp, by: (event.clientX - held.x) * 0.004 };
+			own.busy ??= edit(own);
+			return;
+		}
 		const { eye, target, fov } = held.home;
 		const [turn, lift] = [(event.clientX - held.x) * 0.002, (event.clientY - held.y) * 0.002];
 		const [dx, dz] = [eye[0] - target[0], eye[2] - target[2]];
 		const [c, s] = [Math.cos(turn), Math.sin(turn)];
 		const pose = { target, fov, eye: [target[0] + c * dx - s * dz, eye[1] + lift, target[2] + s * dx + c * dz] };
+		input.eye = pose.eye;
 		if (held.which === 'stage') window.g4Exhibition.setPose(pose);
 		else window.__biskiqCanvasView('preview', { position: pose.eye, target: pose.target, fov: pose.fov });
 	}, true);
@@ -134,40 +294,118 @@ const spread = (values) => ({
 	count: values.length, p50: quantile(values, 0.5), p95: quantile(values, 0.95), p99: quantile(values, 0.99), most: quantile(values, 1),
 });
 
-/** What the GPU did between two times; one piece begins when the one before it is done. */
-function service(work, from, to) {
-	const sums = { frame: 0, page: 0, optical: 0 };
-	const pieces = [];
-	let free = 0;
-	for (const { kind, at, done } of work) {
-		if (!Number.isFinite(done)) continue;
-		const took = Math.max(0, done - Math.max(free, at));
-		free = Math.max(free, done);
-		if (at < from || at > to) continue;
-		sums[kind] += took;
-		if (kind === 'optical') pieces.push(took);
+const among = (spans) => (at) => spans.some(([a, b]) => at >= a && at <= b);
+
+/** For each input the first frame that was drawn from its place or from that of a later one. */
+function shownInputs(inputs, frames) {
+	const shown = [];
+	const asked = inputs.filter(({ eye }) => eye);
+	let next = 0;
+	let unmatched = 0;
+	for (const frame of frames) {
+		if (!frame.eye) continue;
+		let found = -1;
+		for (let i = asked.length - 1; i >= 0; i--) {
+			const { eye, which, at } = asked[i];
+			if (at > frame.at || which !== frame.which) continue;
+			if (Math.hypot(...eye.map((v, k) => v - frame.eye[k])) < 1e-4) {
+				found = i;
+				break;
+			}
+		}
+		if (found < 0) unmatched++;
+		// Places come back when a hand turns round, but never one from before what was shown already.
+		for (; next <= found; next++) shown.push({ input: asked[next].at, at: frame.at, done: frame.done, own: next === found });
 	}
-	return { ms: Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, Math.round(v)])), piece: spread(pieces) };
+	return { shown, unmatched, unseen: asked.length - next };
 }
 
-function told({ frames, work, gaps, inputs }, spans, from, to) {
-	const moving = (at) => spans.some(([a, b]) => at >= a && at <= b);
-	const shown = frames.filter((f) => Number.isFinite(f.done) && f.input !== null && moving(f.input));
+/** What the GPU's clocks say of the work that was sent between these times. */
+function onGpu(passes, moving) {
+	const own = passes.filter(([at]) => moving(at));
+	const labels = {};
+	for (const [, kind, label, from, to] of own) {
+		const name = `${kind}:${label.replace(/[0-9]+/g, '#').slice(0, 60)}`;
+		labels[name] = (labels[name] ?? 0) + to - from;
+	}
+	// Passes run side by side, so what they took is the time that any of them ran.
+	const busy = (rows) => {
+		let [sum, until] = [0, 0];
+		for (const [, , , from, to] of rows.toSorted((a, b) => a[3] - b[3])) {
+			sum += Math.max(0, to - Math.max(from, until));
+			until = Math.max(until, to);
+		}
+		return sum;
+	};
+	const sums = Object.entries(Object.groupBy(own, (row) => row[1])).map(([kind, rows]) => [kind, busy(rows)]);
+	const top = Object.entries(labels).toSorted((a, b) => b[1] - a[1]).slice(0, 12);
+	const round = (rows) => Object.fromEntries(rows.map(([k, v]) => [k, +v.toFixed(1)]));
+	const longest = (kind) => +Math.max(0, ...own.filter((row) => row[1] === kind).map((row) => row[4] - row[3])).toFixed(1);
+	return { passes: own.length, busyMs: Math.round(busy(own)), ms: round(sums), longestPass: { optical: longest('optical'), live: longest('live'), frame: longest('frame') }, top: round(top) };
+}
+
+function told({ frames, work, gaps, inputs, edits, passes, probeMs }, spans, which, from, to) {
+	const moving = among(spans);
+	const own = frames.filter((f) => f.which === which && Number.isFinite(f.done));
+	const { shown, unmatched, unseen } = shownInputs(inputs, own);
+	const held = shown.filter(({ input }) => moving(input));
 	const between = [];
 	for (const [a, b] of spans) {
-		const within = frames.filter((f) => f.done >= a && f.done <= b);
-		for (let i = 1; i < within.length; i++) between.push(within[i].done - within[i - 1].done);
+		const within = own.filter((f) => f.done >= a && f.done <= b);
+		for (let i = 1; i < within.length; i++) between.push([within[i - 1].done, within[i].done]);
 	}
+	const made = edits.map((edit) => ({ ...edit, frame: own.find((f) => f.epoch === edit.epoch && f.at >= edit.from) })).filter(({ frame }) => frame);
+	const sent = (kind, a, b) => work.filter((w) => w.kind === kind && w.at >= a && w.at <= b).length;
 	return {
 		seconds: +((to - from) / 1000).toFixed(1),
-		inputs: inputs.filter(moving).length,
-		inputToDone: spread(shown.map((f) => f.done - f.input)),
-		inputToSubmit: spread(shown.map((f) => f.at - f.input)),
-		presentGap: spread(between),
+		moved: +(spans.reduce((sum, [a, b]) => sum + b - a, 0) / 1000).toFixed(1),
+		inputs: inputs.filter(({ at }) => moving(at)).length,
+		frames: own.filter((f) => moving(f.at)).length,
+		/** Frames from a place that nobody asked for, and places that were never drawn. */
+		unmatched, unseen,
+		inputToDone: spread(held.map((f) => f.done - f.input)),
+		inputToSubmit: spread(held.map((f) => f.at - f.input)),
+		/** Only of the inputs that a frame was drawn for, not of those that were passed over. */
+		shownToDone: spread(held.filter((f) => f.own).map((f) => f.done - f.input)),
+		...(edits.length ? { edits: { made: edits.length, drawn: made.length, taking: spread(edits.map((e) => e.taken - e.from)), inputToDone: spread(made.map((e) => e.frame.done - e.input)) } } : {}),
+		presentGap: spread(between.map(([a, b]) => b - a)),
+		worstGaps: between.toSorted((a, b) => b[1] - b[0] - a[1] + a[0]).slice(0, 4).map(([a, b]) => ({
+			at: Math.round(a - from), ms: Math.round(b - a),
+			pageGap: Math.round(Math.max(0, ...gaps.filter(([at]) => at >= a && at <= b + 20).map(([, ms]) => ms))),
+			sent: Object.fromEntries(['frame', 'live', 'page', 'optical'].map((kind) => [kind, sent(kind, a, b)])),
+		})),
 		pageGap: spread(gaps.filter(([at]) => moving(at)).map(([, ms]) => ms)),
-		moving: spans.map(([a, b]) => service(work, a, b)).reduce((sum, { ms }) => ({ frame: sum.frame + ms.frame, page: sum.page + ms.page, optical: sum.optical + ms.optical }), { frame: 0, page: 0, optical: 0 }),
-		all: service(work, from, to),
+		sent: Object.fromEntries(['frame', 'live', 'page', 'optical'].map((kind) => [kind, work.filter((w) => w.kind === kind && moving(w.at)).length])),
+		...(GPU ? { gpu: onGpu(passes, moving) } : {}),
+		probeMs: Math.round(probeMs),
 	};
+}
+
+/** Time of the page's thread by what it was for: the nearest of these that is on the stack. */
+const PARTS = [[/\/live-light\//, 'live-light'], [/\/optics\//, 'optics'], [/\/transport\//, 'transport'], [/\/skylight\//, 'skylight'], [/\/g4\/|\/gpu-photons\//, 'g4'], [/\/render\//, 'render'], [/three/, 'three'], [/svelte/, 'svelte'], [/\/src\/|packages\//, 'editor']];
+function byPart({ nodes, samples, timeDeltas }) {
+	const own = new Map(nodes.map((node) => [node.id, node]));
+	for (const node of nodes) for (const child of node.children ?? []) own.get(child).above = node;
+	const [sums, whole, names] = [{}, {}, {}];
+	samples.forEach((id, i) => {
+		const ms = timeDeltas[i] / 1000;
+		const leaf = own.get(id);
+		if (leaf.callFrame.functionName === '(idle)') return;
+		let part = null;
+		const [within, seenHere] = [new Set(), new Set()];
+		for (let node = leaf; node; node = node.above) {
+			const { url, functionName, lineNumber } = node.callFrame;
+			const found = PARTS.find(([way]) => way.test(url))?.[1];
+			if (found) part ??= found, within.add(found);
+			if (found && found !== 'three' && found !== 'svelte') seenHere.add(`${functionName || '·'}@${url.split('?')[0].split('/').at(-1)}:${lineNumber + 1}`);
+		}
+		part ??= leaf.callFrame.functionName.startsWith('(') ? leaf.callFrame.functionName : 'other';
+		sums[part] = (sums[part] ?? 0) + ms;
+		for (const name of within) whole[name] = (whole[name] ?? 0) + ms;
+		for (const name of seenHere) names[name] = (names[name] ?? 0) + ms;
+	});
+	const top = (rows, n) => Object.fromEntries(Object.entries(rows).toSorted((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, Math.round(v)]));
+	return { nearest: top(sums, 12), within: top(whole, 9), functions: top(names, 40) };
 }
 
 const heaps = HEAPS ? await watchHeaps(PORT) : null;
@@ -175,7 +413,12 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
 	page.on('console', (m) => (m.type() === 'error' || /destroy|validation|invalid/i.test(m.text())) && out.errors.push(m.text().slice(0, 500)));
 	page.on('pageerror', (error) => out.errors.push(String(error).slice(0, 500)));
-	await page.addInitScript(watch);
+	await page.addInitScript(watch, { timed: !!GPU, off: G4 === 'off' });
+	const profiler = PROFILE ? await page.context().newCDPSession(page) : null;
+	if (profiler) {
+		await profiler.send('Profiler.enable');
+		await profiler.send('Profiler.setSamplingInterval', { interval: 1000 });
+	}
 	await page.goto(server.resolvedUrls.local[0] + 'tests/e2e/g4-stage-6b/mounted.html?backend=webgpu');
 	await page.waitForFunction(() => window.g4Exhibition?.load, null, { timeout: 60000 });
 	await page.evaluate(handOnView);
@@ -189,22 +432,21 @@ try {
 	const look = (which) => page.evaluate(([which, pose]) => window.lookFrom(which, pose), [which, pose]);
 	const now = () => page.evaluate(() => performance.now());
 	const state = (which) =>
-		page.evaluate(([which, off]) => {
+		page.evaluate((which) => {
 			const v = window.__biskiqWorldQualification?.[which]?.snapshot();
 			if (!v) return null;
-			const [c, g] = [v.caustic, v.g3 ?? {}];
 			return {
 				epoch: v.epochKey,
-				generation: c?.generationId ?? null,
-				lit: off ? !!v.skylight?.bounce?.fine : !!c?.generationId,
-				settled: off ? !!v.skylight?.bounce?.fine && !!g.shown && !g.running : c?.lastStatus === 'published' && !c.running && !!g.shown,
-				wrong: g.wrongEpochPresentations ?? 0,
-				reason: c?.lastReason ?? null,
+				generation: v.caustic?.generationId ?? null,
+				wrong: v.g3?.wrongEpochPresentations ?? 0,
+				reason: v.caustic?.lastReason ?? null,
+				live: v.skylight?.live ?? null,
+				slices: v.caustic?.lastReport?.sliceTelemetry ?? null,
 				device: v.device ?? null,
 				coordinator: v.coordinator ?? null,
 				capacity: v.capacity ? { ...v.capacity } : null,
 			};
-		}, [which, G4 === 'off']);
+		}, which);
 
 	/** A hand that moves for `seconds` at the rate of a mouse, `MOVE` ms at a time with `REST` ms between. */
 	async function hand(left, seconds) {
@@ -229,40 +471,52 @@ try {
 		}
 		return spans;
 	}
+	/** When light was first drawn for the World as it is now, and when its final pass was. */
 	async function settle(which, from) {
-		const clocks = {};
 		for (;;) {
-			const s = await state(which);
-			const at = +(((await now()) - from) / 1000).toFixed(2);
-			if (s?.lit) clocks.lit ??= at;
-			if (s?.settled) return { ...clocks, settled: at };
-			if (at > +LIMIT) return { ...clocks, settled: null, reason: s?.reason ?? null };
-			await page.waitForTimeout(100);
+			const [light, frames, at] = await page.evaluate((which) => [window.seen.light.filter((row) => row.which === which), window.seen.frames.filter((f) => f.which === which).map((f) => [f.at, f.done]), performance.now()], which);
+			const epoch = light.at(-1)?.epoch;
+			const own = light.filter((row) => row.epoch === epoch && row.at >= from);
+			const shown = (row) => {
+				if (!row) return undefined;
+				// The frame that was being written down when the stage said that it draws this.
+				const frame = frames.find(([sent, done]) => sent >= (row.drawnAt ?? row.at) - 1 && Number.isFinite(done) && done);
+				return frame && +((frame[1] - from) / 1000).toFixed(2);
+			};
+			const clocks = { lit: shown(own.find((row) => row.lit)) ?? null, settled: shown(own.find((row) => row.final && row.terminal)) ?? null, spp: own.at(-1)?.spp ?? null };
+			if (clocks.settled !== null) return clocks;
+			if (at - from > 1000 * LIMIT) return { ...clocks, reason: own.at(-1)?.reason ?? 'no light was drawn' };
+			await page.waitForTimeout(250);
 		}
 	}
 
 	for (const name of STEPS.split(',')) {
 		const which = name === 'preview' ? 'preview' : 'stage';
 		const left = which === 'preview' ? 960 : 0;
-		await page.evaluate(() => Object.values(window.seen).forEach((list) => (list.length = 0)));
+		await page.evaluate(() => Object.values(window.seen).forEach((list) => Array.isArray(list) && (list.length = 0)));
+		await page.evaluate(() => (window.seen.probeMs = 0));
+		await profiler?.send('Profiler.start');
 		const from = await now();
 		let spans = [];
+		let cancelled = null;
 		if (name === 'cold') {
 			await page.evaluate(() => window.g4Exhibition.setTurn('stage'));
 			await load({});
 			await look('stage');
 			spans = await hand(left, +SECONDS);
-		} else if (name === 'drag') {
-			// The thing follows the hand by accepted edits, as fast as they are taken.
-			let dragging = true;
-			const edits = (async () => {
-				for (let i = 0; dragging; i++) await load({ edit: true, moved: { id: thing, by: [0.5 * Math.sin(i / 6), 0, 0] } });
-			})();
-			spans = await hand(left, Math.min(4, +SECONDS));
-			dragging = false;
-			await edits;
+		} else if (name === 'edit') {
+			await page.evaluate(([world, thing]) => {
+				let serial = 0;
+				window.editWith((by) => ({ ...world, preview: false, edit: true, revisionId: `g4-stage-6b-edit-${serial++}`, moved: { id: thing, by: [by, 0, 0] } }));
+			}, [world, thing]);
+			spans = await hand(left, +SECONDS);
+			await page.evaluate(async () => {
+				await window.edits.busy;
+				window.editWith(null);
+			});
+		} else if (name === 'orbit') {
 			await load({ edit: true, moved: { id: thing, by: [0.5, 0, 0] } });
-			spans.push(...(await hand(left, +SECONDS)));
+			spans = await hand(left, +SECONDS);
 		} else if (name === 'reverse') {
 			await load({ edit: true, moved: { id: thing, by: [0.3, 0, 0] } });
 			await page.waitForTimeout(3000);
@@ -274,20 +528,46 @@ try {
 			await page.waitForFunction((which) => window.__biskiqCanvasView?.(which), name, { timeout: 60000 });
 			await look(name);
 			spans = await hand(left, +SECONDS);
+		} else if (name === 'cancel') {
+			cancelled = [];
+			for (let trial = 0; trial < +TRIALS; trial++) {
+				await load({ edit: true, moved: { id: thing, by: [0.1 * (trial + 1), 0, 0] } });
+				await page.waitForTimeout(300 + (trial * 9000) / +TRIALS);
+				cancelled.push(await page.evaluate(async () => {
+					const { measureWorkerCancellation } = await import('/tests/e2e/g4-stage-6b-ws5/cancellation-latency.ts');
+					const { stage } = window.__biskiqWorldQualification;
+					const during = stage.snapshot().caustic?.ws6Progress ?? null;
+					const result = await measureWorkerCancellation({
+						now: () => performance.now(),
+						epochNow: () => performance.timeOrigin + performance.now(),
+						sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+						queryStatus: () => stage.causticWorkerStatus(),
+						trigger: () => stage.setCausticEnabled(false),
+					}, { armTimeoutMs: 30000 });
+					const exit = (await stage.causticWorkerStatus())?.recentExits.find((own) => own.tokenId === result.tokenId);
+					stage.setCausticEnabled(true);
+					return { ...result, during, left: exit?.jobScratchAtExit ?? null };
+				}));
+			}
 		} else throw new Error(`Unknown step ${name}.`);
-		const clocks = await settle(which, from);
-		await page.waitForTimeout(300);
+		const profile = profiler && byPart((await profiler.send('Profiler.stop')).profile);
+		const wanted = name !== 'cancel' && SETTLE.split(',').includes(name);
+		const clocks = wanted ? await settle(which, from) : {};
+		// Light that follows edits is made ready once the settled light is on screen.
+		if (wanted && name === 'cold') await page.waitForFunction(() => { const live = window.__biskiqWorldQualification?.stage?.snapshot()?.skylight?.live; return !live || live.ready || live.refused; }, null, { timeout: 30000 }).catch(() => out.errors.push('no live light within 30 s'));
+		await page.waitForTimeout(400);
+		if (GPU) await page.evaluate(async () => (await window.readClocks(), await new Promise((done) => setTimeout(done, 200))));
 		const to = await now();
 		const seen = await page.evaluate(() => structuredClone(window.seen));
-		const row = { name, ...clocks, ...told(seen, spans, from, to), state: await state(which) };
+		const row = { name, ...clocks, ...told(seen, spans, which, from, to), ...(profile ? { profile } : {}), ...(cancelled ? { cancelled: { released: spread(cancelled.filter((c) => c.confirmed).map((c) => c.workerReportedMs)), observed: spread(cancelled.filter((c) => c.confirmed && c.stopObservedMs !== null).map((c) => c.stopObservedMs)), trials: cancelled } } : {}), light: seen.light, state: await state(which) };
 		if (heaps) row.heaps = await heaps.kept();
 		if (RAW) writeFileSync(`${OUT}/${tag}-${name}.raw.json`, JSON.stringify({ spans, ...seen }));
 		out.steps.push(row);
 		out.load.push(loadavg());
 		save();
-		const { state: last, heaps: _, ...brief } = row;
-		console.log(tag, JSON.stringify({ ...brief, wrong: last?.wrong, slotWaitMs: Math.round(last?.device?.slotWaitMs ?? 0), groups: last?.device?.groups }));
-		if (clocks.settled === null) process.exitCode = 1;
+		const { state: last, heaps: _, light: __, profile: ___, ...brief } = row;
+		console.log(tag, JSON.stringify({ ...brief, wrong: last?.wrong, slices: last?.slices && { count: last.slices.sliceCount, longestMs: +last.slices.longestUnitMs.toFixed(1), over16: last.slices.watchdogBreaches, over32: last.slices.breaches.filter((own) => own.elapsedMs > 32).map((own) => [own.phase, +own.elapsedMs.toFixed(1)]) }, live: last?.live, slotWaitMs: Math.round(last?.device?.slotWaitMs ?? 0), groups: last?.device?.groups }));
+		if (wanted && clocks.settled === null) process.exitCode = 1;
 	}
 } finally {
 	if (heaps) out.heapLog = heaps.log;
