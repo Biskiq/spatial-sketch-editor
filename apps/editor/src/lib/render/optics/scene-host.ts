@@ -955,7 +955,7 @@ export function createSceneHost(
 				outcome = { ...produced, report: transferableCausticReport(produced.report).report };
 			} else outcome = produced;
 			emit(context, { outcome }, true);
-		} catch {
+		} catch (error) {
 			if (!context.signal.aborted)
 				emit(
 					context,
@@ -964,7 +964,7 @@ export function createSceneHost(
 							status: 'failed',
 							epoch,
 							reason: 'worker-caustic-error',
-							detail: 'resident-install-failed',
+							detail: `resident-install-failed: ${error instanceof Error ? error.message : String(error)}`,
 						} satisfies CausticResidentOutcome,
 					},
 					true,
@@ -1448,7 +1448,7 @@ export function createSceneHost(
 					else generations.release(deliveredGenerationId, 'delivery-failed');
 				}
 			}
-		} catch {
+		} catch (error) {
 			if (entryRef) releaseEntry(entryRef, 'worker-milestone-error');
 			// Once installed, this look has replaced the one before it, which the view must then not keep.
 			const heldNow = generations.stats().generationId;
@@ -1462,7 +1462,7 @@ export function createSceneHost(
 							request,
 							plan,
 							replaced ? 'worker-delivery-error' : 'worker-caustic-error',
-							'resident-install-failed',
+							`resident-install-failed: ${error instanceof Error ? error.message : String(error)}`,
 						),
 					} satisfies CausticMilestoneOutput,
 					true,

@@ -693,13 +693,14 @@ describe('WS6 controller single-continuation protocol', () => {
 							outcome: 'withheld' as const,
 							candidate: undefined,
 							reason: 'worker-caustic-error',
+							detail: 'the scorer ran out of room',
 						},
 		});
 		try {
 			harness.controller.read();
 			await until(() => harness.controller.stats().withheld === 1);
 			const { generationId, ...stats } = harness.controller.stats();
-			expect(stats).toMatchObject({ lastStatus: 'published', lastReason: 'worker-caustic-error', running: false });
+			expect(stats).toMatchObject({ lastStatus: 'published', lastReason: 'worker-caustic-error: the scorer ran out of room', running: false });
 			expect(stats.lastReport?.labels).toContain('refinement-failed');
 			expect(stats.ws6Milestones).toBe(1);
 			for (let i = 0; i < 5; i++) {

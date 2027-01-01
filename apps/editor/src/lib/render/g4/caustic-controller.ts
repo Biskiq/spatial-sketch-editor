@@ -89,8 +89,8 @@ import {
 /** Why an update gave no light; a fault in the worker says what it was. */
 function reasonOf(outcome: object): string | null {
 	const { reason, detail } = outcome as {
-		readonly reason?: string;
-		readonly detail?: string;
+		readonly reason?: string | null;
+		readonly detail?: string | null;
 	};
 	return reason && detail ? `${reason}: ${detail}` : (reason ?? null);
 }
@@ -579,13 +579,13 @@ export function createCausticController(options: {
 	 * published generation is still valid for this key, so it stays as the
 	 * explicitly limited result. Returns false when there is nothing to keep.
 	 */
-	function keepAsLimited(targetKey: string, reason: string): boolean {
+	function keepAsLimited(targetKey: string, reason: string, told = reason): boolean {
 		const fault = REFINEMENT_FAULT.test(reason);
 		if (current?.key !== targetKey || !(fault || CAPACITY_REFUSAL.test(reason))) return false;
 		current.provisional = false;
 		withheld++;
 		lastStatus = 'published';
-		lastReason = reason;
+		lastReason = told;
 		if (lastReport)
 			lastReport = {
 				...lastReport,
@@ -593,7 +593,7 @@ export function createCausticController(options: {
 					...new Set([...lastReport.labels, fault ? 'refinement-failed' : 'capacity-limited']),
 				].sort(),
 			};
-		emit('withheld', targetKey, reason);
+		emit('withheld', targetKey, told);
 		return true;
 	}
 
@@ -1062,7 +1062,7 @@ export function createCausticController(options: {
 					lastReason = result.status === 'limited' ? result.reason : null;
 				} else if (
 					(result.status === 'withheld' || result.status === 'capacity-limited') &&
-					keepAsLimited(nextKey, result.reason ?? '')
+					keepAsLimited(nextKey, result.reason ?? '', reasonOf(result) ?? undefined)
 				) {
 					// The installed milestone stays; nothing else to settle.
 				} else if (result.status === 'withheld' || result.status === 'capacity-limited') {
@@ -1073,7 +1073,7 @@ export function createCausticController(options: {
 					outcomeDependencies = dependencies;
 					lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
 					lastStatus = 'withheld';
-					lastReason = result.reason ?? result.reasons[0] ?? 'withheld';
+					lastReason = reasonOf(result) ?? result.reasons[0] ?? 'withheld';
 					emit('withheld', nextKey, lastReason);
 				} else if (result.status === 'cancelled') {
 					markProvisionalFor(nextKey);

@@ -185,6 +185,8 @@ export type Ws6DeliveryResult = {
 		| 'protocol-violation'
 		| 'failed';
 	readonly reason: string | null;
+	/** What a worker fault said of itself. Told to people, never matched on. */
+	readonly detail: string | null;
 	readonly reasons: readonly string[];
 	readonly continuationId: string;
 	readonly lastProgress: Ws6Progress | null;
@@ -430,6 +432,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 	function finish(input: {
 		readonly status: Ws6DeliveryResult['status'];
 		readonly reason?: string | null;
+		readonly detail?: string | null;
 		readonly reasons?: readonly string[];
 		readonly labels?: readonly Ws6ProgressState[];
 		readonly milestones?: readonly Ws6MilestoneRecord[];
@@ -439,6 +442,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 		return freezeContract({
 			status: input.status,
 			reason: input.reason ?? null,
+			detail: input.detail ?? null,
 			reasons: freezeContract([...(input.reasons ?? [])]),
 			continuationId,
 			lastProgress,
@@ -604,6 +608,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				return finish({
 					status: 'withheld',
 					reason: reply.reason ?? 'withheld',
+					detail: reply.detail,
 					reasons,
 					labels,
 					milestones,
@@ -655,6 +660,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				return finish({
 					status: 'withheld',
 					reason: reply.reason ?? evaluated.reasons[0] ?? 'withheld',
+					detail: reply.detail,
 					reasons: evaluated.reasons,
 					labels,
 					milestones,
