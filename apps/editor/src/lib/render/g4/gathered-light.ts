@@ -34,6 +34,7 @@ import { resolveG4ExecutionMode } from './execution-mode';
 import { freezeReverseGatherSteps } from './reverse-gather-dispatch';
 import { openReverseGather } from './reverse-planar-gather';
 import { GATHERED_PLANE, type GatheredNotes, type GatheredPlanes } from './solve-help';
+import { gatherPopulationOf, stageGatherPopulation, type GatherSpan } from './gather-populations';
 import type { GatheredDeposit, GatheredMomentsDeposit } from './production-u-store';
 import { U_BAND_STRIDE } from './u-receiver-table';
 import type { SurfaceShading } from '../optics/types';
@@ -114,6 +115,11 @@ export type GatheredLight = {
 			readonly reflectedSamples?: number;
 		},
 	): void;
+	/**
+	 * Ask for what `ask` left of light that comes in stages, once that is here: the population is then
+	 * that of a single ask. False when nothing was left. What was read before does not change.
+	 */
+	extend(): boolean;
 	/** Give blocks to helpers. Call it again when another helper is ready. */
 	share(): void;
 	/** Finish everything that was asked for. */
@@ -151,10 +157,29 @@ export type GatheredLight = {
 	release(): void;
 };
 
-/** Bytes held for `sources` gathered sources on `cells` cells. */
-export const gatheredLightBytes = (cells: number, sources: number): number =>
+/**
+ * Bytes held for `sources` gathered sources on `cells` cells. Each of the `staged` ones keeps its
+ * reflected light apart, until released, and joins it in a copy whenever it is read.
+ */
+export const gatheredLightBytes = (cells: number, sources: number, staged = 0): number =>
 	sources * (cells * 3 * (GATHER_BATCHES + 2) + GATHER_BATCHES * 6) * 8 +
+	staged * 2 * (cells * 3 + 5) * GATHER_BATCHES * 8 +
 	(sources > 0 ? cells * CELL_BYTES + 2 * LIT_PHOTONS * LIT_PHOTON_BYTES : 0);
+
+/** Light of a source in each batch, before its samples are counted out. */
+type LightPart = {
+	/** Of each batch, each cell. */
+	readonly sums: Float64Array;
+	readonly batchFlux: Float64Array;
+	readonly batchLit: Float64Array;
+	readonly sheetLitByPath: Map<string, Float64Array>;
+};
+const newPart = (cells: number): LightPart => ({
+	sums: new Float64Array(GATHER_BATCHES * cells * 3),
+	batchFlux: new Float64Array(GATHER_BATCHES * 3),
+	batchLit: new Float64Array(GATHER_BATCHES * 2),
+	sheetLitByPath: new Map(),
+});
 
 export function* createGatheredLightSteps(input: {
 	readonly ctx: ReceiverGatherContext;
@@ -173,6 +198,8 @@ export function* createGatheredLightSteps(input: {
 	};
 	/** The GPU gathers: see `device-gather` in `reverse-gather-dispatch.ts`. */
 	readonly deviceGather?: boolean;
+	/** Reflected light comes in two stages: see `gather-populations.ts` for when that is legal. */
+	readonly staged?: boolean;
 	/** Kinds of source whose certified cells the reverse integral may own; else what production admits. */
 	readonly reverseAdmitted?: ReadonlySet<GatheredSource['kind']>;
 	/** Told every sample of light that stays with the cells. */
@@ -193,6 +220,8 @@ export function* createGatheredLightSteps(input: {
 	}) => void;
 	readonly helpers?: () => readonly GatherHelper[];
 }): Generator<void, GatheredLight, void> {
+	if (input.staged && (input.onSample || input.onMoments))
+		throw new Error('gather-collector-scale');
 	const { scene, ...air } = input.ctx;
 	const leaves = input.mesh.cells
 		.filter((cell) => cell.isLeaf)
@@ -250,6 +279,15 @@ export function* createGatheredLightSteps(input: {
 				/** Uncertain optical queries met by this source's blocks. */
 				unresolved: 0,
 				visits: 0,
+				/** Reflected light as it was drawn, where it comes in stages; its scale is known when read. */
+				apart:
+					input.staged &&
+					isSampledWhereSeen(source) &&
+					input.reflected?.sourceIds.has(source.sourceId)
+						? newPart(leaves.length)
+						: null,
+				/** What is left of it, of each of so many batches. */
+				left: null as { readonly span: GatherSpan; readonly batches: number } | null,
 			},
 		]),
 	);
@@ -277,9 +315,11 @@ export function* createGatheredLightSteps(input: {
 			return;
 		}
 		here++;
-		const { source, sums, shown, straight, batchFlux, batchLit } = entry;
+		const { source, shown, straight } = entry;
+		const apart = request.batch !== null ? entry.apart : null;
+		const { sums, batchFlux, batchLit, sheetLitByPath } = apart ?? entry;
 		const scale =
-			request.batch !== null && entry.lastDirectSamples > 0 && request.samples > 0
+			!apart && request.batch !== null && entry.lastDirectSamples > 0 && request.samples > 0
 				? entry.lastDirectSamples / request.samples
 				: 1;
 		const at = request.from * 3;
@@ -308,10 +348,10 @@ export function* createGatheredLightSteps(input: {
 			const blockBatches = block.lit.length / 2;
 			for (let s = 0; s < sCount; s++) {
 				const path = block.sheetPaths[s]!;
-				let dst = entry.sheetLitByPath.get(path);
+				let dst = sheetLitByPath.get(path);
 				if (!dst) {
 					dst = new Float64Array(GATHER_BATCHES * 3);
-					entry.sheetLitByPath.set(path, dst);
+					sheetLitByPath.set(path, dst);
 				}
 				for (let b = 0; b < blockBatches; b++) {
 					const srcOff = (b * sCount + s) * 3;
@@ -601,46 +641,74 @@ export function* createGatheredLightSteps(input: {
 		work.queries += notes[entry.index]!.direct.queries + notes[entry.index]!.reflected.queries;
 	}
 
+	function beginRound(): void {
+		if (added !== asked.length) return;
+		asked = [];
+		next = added = 0;
+		returned.length = handedOn.length = 0;
+	}
+	function cut(size: number, request: Omit<GatherRequest, 'from' | 'to'>): void {
+		for (let from = 0; from < leaves.length; from += size)
+			asked.push({ ...request, from, to: Math.min(leaves.length, from + size) });
+	}
+
+	/** What a source holds, with light that was kept apart at the scale of the samples so far. */
+	function joined(entry: (typeof entries)[number]): LightPart {
+		const { apart } = entry;
+		if (!apart) return entry;
+		const scale = entry.lastDirectSamples / entry.lastReflectedSamples;
+		const sheetLitByPath = new Map(
+			[...entry.sheetLitByPath].map(([path, lit]) => [path, lit.slice()]),
+		);
+		for (const [path, lit] of apart.sheetLitByPath) {
+			const into = sheetLitByPath.get(path) ?? new Float64Array(lit.length);
+			sheetLitByPath.set(path, into);
+			for (let at = 0; at < lit.length; at += 3) {
+				into[at]! += lit[at]!;
+				into[at + 1]! += scale * lit[at + 1]!;
+				into[at + 2] = Math.max(into[at + 2]!, scale * lit[at + 2]!);
+			}
+		}
+		return {
+			sums: entry.sums.map((v, i) => v + scale * apart.sums[i]!),
+			batchFlux: entry.batchFlux.map((v, i) => v + scale * apart.batchFlux[i]!),
+			batchLit: entry.batchLit.map((v, i) =>
+				i % 2 ? Math.max(v, scale * apart.batchLit[i]!) : v + apart.batchLit[i]!,
+			),
+			sheetLitByPath,
+		};
+	}
+
 	return {
 		cellIds,
 		sourceIds: Object.freeze([...held.keys()]),
-		bytes: gatheredLightBytes(leaves.length, held.size),
+		bytes: gatheredLightBytes(
+			leaves.length,
+			held.size,
+			entries.filter(({ apart }) => apart).length,
+		),
 		work,
 		setup,
 		ask(batches, samples, options) {
-			if (added === asked.length) {
-				asked = [];
-				next = added = 0;
-				returned.length = handedOn.length = 0;
-			}
-			const cut = (size: number, request: Omit<GatherRequest, 'from' | 'to'>) => {
-				for (let from = 0; from < leaves.length; from += size)
-					asked.push({
-						...request,
-						from,
-						to: Math.min(leaves.length, from + size),
-					});
-			};
+			beginRound();
 			for (const entry of entries) {
-				const distantIrradiance =
-					entry.source.kind === 'distant'
-						? Math.max(
-								Math.abs(entry.source.irradiance[0] ?? 0),
-								Math.abs(entry.source.irradiance[1] ?? 0),
-								Math.abs(entry.source.irradiance[2] ?? 0),
-							)
-						: 0;
-				const directSamples =
-					entry.source.kind === 'distant' && options?.distantSamples !== undefined
-						? distantIrradiance < 1
-							? Math.min(options.distantSamples, 2)
-							: options.distantSamples
-						: entry.source.kind === 'sky' && entry.source.field.kind === 'uniform' && samples > 16
-							? 16
-							: samples;
-				const reflectedSamples = options?.reflectedSamples ?? samples;
+				const population = gatherPopulationOf(entry.source, entry.reflected, {
+					samples,
+					...options,
+				});
+				const { direct: directSamples, reflected: reflectedSamples } = population;
+				// One ratio scales all reflected light of a source, so a later ask has to keep it.
+				if (
+					entry.visits > 0 &&
+					(entry.apart ||
+						directSamples * entry.lastReflectedSamples !==
+							entry.lastDirectSamples * reflectedSamples)
+				)
+					throw new Error('gather-ask-changes-population');
+				const stage = entry.apart ? stageGatherPopulation(population).reflected : null;
 				entry.lastDirectSamples = directSamples;
-				entry.lastReflectedSamples = entry.reflected ? reflectedSamples : 0;
+				entry.lastReflectedSamples = stage ? stage.base.count : reflectedSamples;
+				entry.left = stage?.extension ? { span: stage.extension, batches } : null;
 				const visit = entry.visits++;
 				cut(DIRECT_CELLS, {
 					source: entry.index,
@@ -653,14 +721,38 @@ export function* createGatheredLightSteps(input: {
 					for (let batch = 0; batch < batches; batch++)
 						cut(REFLECTED_CELLS, {
 							source: entry.index,
-							samples: reflectedSamples,
+							samples: entry.lastReflectedSamples,
 							batches,
 							visit,
 							batch,
+							...(stage ? { after: 0 } : {}),
 						});
 				for (let b = 0; b < batches; b++) entry.batchSamples[b]! += directSamples;
 			}
 			share();
+		},
+		extend() {
+			if (!isSound()) throw new Error('gather-extended-before-its-base');
+			const open = entries.filter(({ left }) => left);
+			if (open.length === 0) return false;
+			beginRound();
+			for (const entry of open) {
+				const { span, batches } = entry.left!;
+				entry.left = null;
+				entry.lastReflectedSamples = span.first + span.count;
+				for (let batch = 0; batch < batches; batch++)
+					cut(REFLECTED_CELLS, {
+						source: entry.index,
+						samples: span.count,
+						batches,
+						// The same draws go on: another visit would be another population.
+						visit: entry.visits - 1,
+						batch,
+						after: span.first,
+					});
+			}
+			share();
+			return true;
 		},
 		share,
 		*finishSteps() {
@@ -734,7 +826,8 @@ export function* createGatheredLightSteps(input: {
 		read(sourceId) {
 			const entry = held.get(sourceId);
 			if (!entry || !isSound()) return null;
-			const { sums, shown, straight, batchFlux, batchLit, batchSamples } = entry;
+			const { shown, straight, batchSamples } = entry;
+			const { sums, batchFlux, batchLit, sheetLitByPath } = joined(entry);
 			const samplesPerCell = batchSamples.reduce((sum, n) => sum + n, 0);
 			if (samplesPerCell === 0) return null;
 			const batches = batchSamples.filter((n) => n > 0).length;
@@ -775,7 +868,7 @@ export function* createGatheredLightSteps(input: {
 					maxAbsolute: batchLit[b * 2 + 1]!,
 				})),
 				sheetEvidence: new Map(
-					[...entry.sheetLitByPath]
+					[...sheetLitByPath]
 						.filter(([path]) => !entry.unwatched.has(path))
 						.map(([path, arr]) => [
 							path,

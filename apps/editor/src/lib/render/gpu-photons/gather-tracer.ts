@@ -426,6 +426,8 @@ export function createGpuGatherTracer(options: {
 				const batches = batchesOf(request);
 				if ((request.to - request.from) * batches > DIRECT_BLOCK_ITEMS) return false;
 				if (request.batch !== null && request.visit !== 0) return false;
+				// Its stream starts at the first sample, and its planes hold whole populations.
+				if (request.after !== undefined) return false;
 				if (batches > GATHER_BATCHES) return false;
 				// What a sky leaves for the next World names its samples, and is whole after one visit.
 				if (
@@ -682,6 +684,7 @@ export function createGpuGatherTracer(options: {
 			// Light that is asked for again would replace photons that others may still read.
 			accepts: (request) =>
 				(request.to - request.from) * batchesOf(request) <= BLOCK_ITEMS &&
+				request.after === undefined &&
 				(request.batch === null || request.visit === 0),
 			*ask(request, write) {
 				const { from, to, samples, batch, visit } = request;

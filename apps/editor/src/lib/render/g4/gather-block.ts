@@ -204,6 +204,12 @@ export type GatherRequest = {
 	readonly batch: number | null;
 	/** How many times this source was asked for before. */
 	readonly visit: number;
+	/**
+	 * Samples of the same stream that an earlier stage took, for reflected light that comes in stages.
+	 * These are drawn again to find where the stream goes on, and nothing of them is added. Given also
+	 * for the first stage, as zero: a request that names it is a part, and no GPU may keep it.
+	 */
+	readonly after?: number;
 };
 
 export type GatherBlockMoments = {
@@ -503,16 +509,20 @@ export function openGatherBlocks(
 		request: GatherRequest & { readonly batch: number },
 		source: DistantSource,
 	): Generator<void, GatherBlock, void> {
-		const { from, to, samples, batch, visit } = request;
+		const { from, to, samples, batch, visit, after = 0 } = request;
 		const stream = request.source * GATHER_BATCHES + batch;
 		const { out, of } = depositor(request);
 		const { work, sums, flux, sheetLit } = out;
-		const points = yield* litSteps(request, work);
+		// What the stage before already met is work again, and not met again.
+		const before = after > 0 ? newGatherWork() : work;
+		const skip: GatherDeposit = () => {};
+		const points = yield* litSteps(request, before);
 		let since = work.queries;
 		for (let i = from; i < to; i++) {
 			// A cell takes four ray queries, or a few dozen when it looks into the sun patch.
-			if (work.queries - since >= 2 * SAMPLE_STEP || (i - from) % 64 === 0) {
-				since = work.queries;
+			const queries = after > 0 ? work.queries + before.queries : work.queries;
+			if (queries - since >= 2 * SAMPLE_STEP || (i - from) % 64 === 0) {
+				since = queries;
 				yield;
 			}
 			if (cells.material[i]! < 0) continue;
@@ -522,11 +532,19 @@ export function openGatherBlocks(
 			const add = of(i);
 			const deposit: GatherDeposit = (light, incomingDirection, sheetPath) =>
 				add(0, payloadOf(light), incomingDirection, sheetPath);
+			for (let k = 0; k < after; k++) {
+				const point = pointOn(cell, random(), random(), random());
+				gatherReflected(ctx, sheets, source, points, point, random, before, skip);
+			}
 			for (let k = 0; k < samples; k++) {
 				const point = pointOn(cell, random(), random(), random());
 				gatherReflected(ctx, sheets, source, points, point, random, work, deposit);
 				out.endDraw(0);
 			}
+		}
+		if (after > 0) {
+			work.queries += before.queries;
+			work.triangles += before.triangles;
 		}
 		return {
 			sums,
@@ -548,6 +566,9 @@ export function openGatherBlocks(
 			kept?.close();
 		},
 		steps(request) {
+			// Direct light is one design over the cell: no part of it is an estimate.
+			if (request.batch === null && request.after !== undefined)
+				throw new Error('gather-direct-in-stages');
 			if (request.batch === null) return direct(request);
 			const source = sources[request.source]!;
 			if (!isSampledWhereSeen(source)) throw new Error('gather-block-source');
