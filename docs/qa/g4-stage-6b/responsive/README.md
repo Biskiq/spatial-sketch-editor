@@ -4,42 +4,41 @@ Diagnostic evidence for independent review. Nothing here is a formal qualificati
 
 ## Assignment 3C
 
-Closure of the CP08 cancellation evidence, scratch ownership, readback host-release, false-success reporting and skyless regression-coverage items. Frozen implementation: `b204dafc3`. Reviewer-authored 3B evidence corrections were preserved and committed separately at `2b72c5d38`. Raw mounted cancellation trials are in [`cancel-3c.json`](./cancel-3c.json).
+Closure of the CP08 cancellation evidence, scratch ownership, readback host-release, false-success reporting and skyless regression-coverage items. Frozen implementation: `ed3a5f09e`. Reviewer-authored evidence and summary corrections were preserved and committed separately (`2b72c5d38`, `3f090b924`). Raw mounted cancellation trials are in [`cancel-3c.json`](./cancel-3c.json).
 
 ### Ownership model and lifetime fixes
 
-- **Explicit token-scoped `job-scratch` ownership (`capacity.ts`, `scene-host.ts`, `scene-recipes.ts`).** `OpticalCapacity` now supports `scoped(tag)`, `scratchFor(tag)`, `scratchByTag()` and `retag()` over the single shared ledger without altering UMA caps or subtracting any display baseline. Caustic allocations (`gpuPhotons`, `gpuD1`, `producing.capacity`) are tagged with `caustic:<tokenId>` (and active early-look CPU scratch is retagged on `adopt`), while `gpuView` (`gpu-resident-tile`, 65,552 CPU bytes) and `diffuse` remain unscoped. `CausticWorkerStatus` reports both worker-wide `jobScratch` and per-token `active.scratch`, `tokenScratchAtExit`, and `pendingRetirement[tokenId]` for independent GPU-retirement observation.
+- **Explicit token-scoped `job-scratch` ownership (`capacity.ts`, `scene-host.ts`, `scene-recipes.ts`).** `OpticalCapacity` supports `scoped(tag)`, `scratchFor(tag)`, `scratchByTag()` and `retag()` over the single shared ledger without altering UMA caps or subtracting any display baseline. Caustic allocations (`gpuPhotons`, `gpuD1`, `producing.capacity`) are tagged with `caustic:<tokenId>` (with `fallbackCausticTag()` covering background `traceAhead` work between steps). Active CPU scratch transfers explicitly on early-look `adopt` and across successive milestones via `entry.ownerTag` retagging, and `causticAllocateProduct` releases any unclaimed prior early look via `await endLook()` before starting a new allocation. `gpuView` (`gpu-resident-tile`, 65,552 CPU bytes) and `diffuse` remain unscoped. `CausticWorkerStatus` reports both worker-wide `jobScratch` and per-token `active.scratch`, `tokenScratchAtExit`, and `pendingRetirement[tokenId]`.
 - **Host readback charge release on `letGo` (`resident-light.ts`, `resident-reconstruct-gpu.ts`, `scored-buffers.ts`, `kept-gather.ts`, `resident-field-gpu.ts`, `resident-d1-gpu.ts`).** Readback staging buffers are already unmapped and destroyed synchronously in `letGo`; passing `hostGone: true` releases their CPU charge at buffer destruction while retaining GPU accounting until confirmed `onSubmittedWorkDone()` retirement (or `device.lost`).
-- **Mid-solve stop checkpoints and background `traceAhead` drain (`resident-light.ts`, `ws6-caustic-continuation.ts`, `scene-host.ts`).** Added `if (stopped()) return null;` checkpoints across `resident-light.ts` `solve()` phases (cutting late `gpu-resident-light` cancellation latency from 63.7–75.5 ms to 4.8–34.1 ms) and drained in-flight `aheadDone` (`continuation.drain()`) before recording aborted exits so `gpu-resident-photons` and `gpu-scored-roots` finish their `finally` release before exit telemetry is sampled.
+- **Mid-solve stop checkpoints and background `traceAhead` drain (`resident-light.ts`, `ws6-caustic-continuation.ts`, `scene-host.ts`).** Added `if (stopped()) return null;` checkpoints across `resident-light.ts` `solve()` phases (cutting late `gpu-resident-light` cancellation latency from 63.7–75.5 ms to under 35 ms) and drained in-flight `aheadDone` (`continuation.drain()`) before recording aborted exits so `gpu-resident-photons` and `gpu-scored-roots` finish their `finally` release before exit telemetry is sampled.
 
-### WS5 cancellation confirmation (`b204dafc3`, verified WebGPU)
+### WS5 cancellation confirmation (`ed3a5f09e`, verified WebGPU)
 
-Prepared swaps in `Ws5MountedExhibition.svelte` now apply physical mirror-rotation edits alongside flux changes so real production solves execute with reuse enabled (no production switch). `m2-responsiveness-abba.mjs` and `cancellation-summary.mjs` never default missing/unconfirmed evidence to `0 ms` or `message-channel-abort`.
+Prepared swaps in `Ws5MountedExhibition.svelte` apply physical mirror-rotation edits alongside flux changes so real production solves execute with reuse enabled (no production switch). `cancellation-latency.ts` strictly requires token-specific ownership evidence (`active.scratch` and `tokenScratchAtExit`, never falling back to worker-wide `jobScratch`), and preserves full request/exit/stop timestamps and post-exit clearance tracking on unconfirmed trials. `m2-responsiveness-abba.mjs` and `cancellation-summary.mjs` reject missing, negative, or contradictory observations as `inconclusive` (never `0 ms` or `message-channel-abort`).
 
-Mounted WebGPU run (`G4_6B_CANCEL_SPAN_MS=2400`, `--cancel-only --cancel-trials=40 --no-trace`, reuse enabled, [`cancel-3c.json`](./cancel-3c.json)):
+Single targeted mounted WebGPU run (`G4_6B_CANCEL_SPAN_MS=2400`, `--cancel-only --cancel-trials=40 --no-trace`, reuse enabled, clean worktree at `ed3a5f09e`, [`cancel-3c.json`](./cancel-3c.json)):
 
 | Measure | Result |
 | --- | --- |
-| Attempted / Armed / Aborted / Confirmed | `40 / 40 / 39 / 39` (39 of 39 aborted tokens confirmed; **0 `scratch-not-released`**) |
-| Armed by kind | `20 allocate`, `20 milestone` |
-| Armed by scratch owner | `g4-caustic-producer` (26), `gpu-resident-light` (15), `gpu-pilot-sums` (9), `gpu-resident-photons` (7), `g4-scored-table` (4), `g4-scored-roots` (4), `gpu-scored-roots` (3), `gpu-resident-field-ops` (1) |
-| Worker-reported request → exit (nearest-rank) | **p50 6.1 ms**, **p95 31.3 ms**, **max 33.2 ms** (limit ≤ 50 ms) |
-| Poll-observed request → exit p95 | 34.0 ms (conservative upper bound) |
-| Token GPU scratch after exit | 11 confirmed aborts had zero GPU scratch at exit. The other 28 were observed clear on subsequent polls. Including zeros, p50 8.9 ms, p95 16.4 ms, max 21.2 ms. |
-| Unrelated display tile (`gpu-resident-tile`) | 65,552 CPU bytes at 35 of 39 confirmed exits. The remaining four had zero worker CPU scratch. |
-| Unconfirmed armed trial (1 of 40) | Token 268 (`allocate`, delay 1,108 ms) exited without abort with 12,672,824 CPU bytes still tagged to it. The poller saw that exit after 2 ms. The row lacks request and exit timestamps and subsequent ownership history. The cancellation gate failed and the SAB disposition remains inconclusive. |
-
-At arming, 14 milestone trials had approximately 15.67 MB of worker CPU scratch beyond the active token and display tile. All 39 confirmed aborts cleared worker CPU scratch apart from the tile by exit. Tracking the ownership of the carried bytes through successive milestones remains open.
+| Attempted / Armed / Aborted / Confirmed | `40 / 40 / 40 / 40` (**40 of 40 armed confirmed**, **0 `scratch-not-released`**, **0 `exit-not-aborted`**) |
+| Armed by kind | `21 allocate`, `19 milestone` |
+| Armed by scratch owner | `g4-caustic-producer` (40), `g4-scored-table` (17), `g4-scored-roots` (17), `gpu-resident-photons` (14), `g4-operator-topology` (14), `gpu-pilot-sums` (11), `gpu-scored-roots` (1), `gpu-resident-field-ops` (1), `gpu-resident-light` (1) |
+| Unexplained worker CPU scratch beyond active token + display tile | **0 bytes** at arming across all 40 trials; **0 bytes** at exit across all 40 trials |
+| Worker-reported request → exit (nearest-rank) | **p50 7.6 ms**, **p95 35.8 ms**, **max 40.8 ms** (limit ≤ 50 ms) |
+| Poll-observed request → exit p95 | 35.1 ms (conservative upper bound) |
+| Token GPU scratch after exit | 17 confirmed aborts had zero GPU scratch at exit. The other 23 were observed clear on subsequent polls. Including zeros, p50 7.9 ms, p95 20.5 ms, max 23.4 ms. |
+| Unrelated display tile (`gpu-resident-tile`) | 65,552 CPU bytes at all 40 confirmed exits, cleanly separated from token scratch |
+| Disposition (`sabDisposition`) | `message-channel-abort` (`allPassed: true`, `maxCancelP95Ms: 35.8`, `coopCoepRequired: false`) |
 
 ### Skyless (`studio-no-d1`) regression coverage
 
 Added `studio-no-d1-resident-light.test.ts` exercising `openCausticContinuation` + `runStep` with `route: 'studio-no-d1'` and GPU-resident `ResidentLight`: successful retrieval before CPU readback, failed retrieval withholding (`studio-light-lost`) with release, cancellation during retrieval with release, and no redundant retrieval once `LateSolve` is filled. Negative control confirmed removing the `ws6-caustic-continuation.ts` fix fails 3/3 production-route tests with `Error: light-on-gpu:cell:0`; removing `hostGone: true` in `resident-light.ts` fails both delayed-retirement tests with the exact 732-byte CPU residual (`expected 732 to be +0`).
 
-### Checks at `b204dafc3`
+### Checks at `ed3a5f09e`
 
-- `svelte-check`: 0 errors. `npm run lint`: pass. `npm --prefix apps/editor run build`: pass. `npm run test:arch`: 298/298.
-- Focused deterministic suites (`optics/`, `gpu-photons/`, `stage-6b-ws5-cancellation`, `studio-no-d1-resident-light`, `look-release`, `stop-while-gpu-busy`): 43/43 files, 311/311 tests. `stop-anywhere.test.ts`: 2/2.
-- Fixed-design parity, GPU parity, and paired Hall/Gallery responsiveness runs from Assignment 3B (`df4ac4147`) remain applicable: 3C changes no sampling, physical model, reconstruction arithmetic, frame pacer, or layout code (only capacity scope tagging, `hostGone: true` readback release on destroyed staging buffers, `stopped()` early exits, and abort drain).
+- `svelte-check`: 0 errors. `npm run test:arch`: 298/298.
+- Focused deterministic suites (`stage-6b-ws5-cancellation` 20/20, `resident-light-faults` 8/8, `studio-no-d1-resident-light` 4/4, `look-release` 1/1, `i1-scene-host` 7/7): 5/5 files, 40/40 tests.
+- Fixed-design parity, GPU parity, and paired Hall/Gallery responsiveness runs from Assignment 3B (`df4ac4147`) remain applicable: 3C changes no sampling, physical model, reconstruction arithmetic, frame pacer, or layout code (only capacity scope tagging/retagging, `hostGone: true` readback release on destroyed staging buffers, `stopped()` early exits, and abort drain).
 
 ## Assignment 3B
 
