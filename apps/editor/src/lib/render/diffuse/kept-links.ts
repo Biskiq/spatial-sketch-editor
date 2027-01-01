@@ -78,21 +78,30 @@ export type KeptLinks = {
 
 /**
  * The patches that a patch sees, by whatever way, some more than once. Where `lit`, a way that no
- * light is left on leads nowhere: no link comes of it.
+ * light is left on leads nowhere: no link comes of it. Ends where `visit` says `false`, and then is
+ * `false` itself.
  */
-function* seenBy({ sums, patchAt }: Pick<LinkRows, 'sums' | 'patchAt'>, i: number, lit: boolean) {
+function eachSeen(
+	{ sums, patchAt }: Pick<LinkRows, 'sums' | 'patchAt'>,
+	i: number,
+	lit: boolean,
+	visit: (patch: number) => boolean | void,
+): boolean {
 	for (const { seats, hits, through, dimmed } of sums[i]!) {
-		for (let k = 0; k < seats.length; k++)
-			if ((!lit || hits[k]! > 0 || through[k]! > 0) && patchAt[seats[k]!]! >= 0)
-				yield patchAt[seats[k]!]!;
+		for (let k = 0; k < seats.length; k++) {
+			if (lit && !(hits[k]! > 0 || through[k]! > 0)) continue;
+			const patch = patchAt[seats[k]!]!;
+			if (patch >= 0 && visit(patch) === false) return false;
+		}
 		for (const { seat, left } of dimmed)
 			if (seat >= 0 && (!lit || left.some((share) => share > 0)) && patchAt[seat]! >= 0)
-				yield patchAt[seat]!;
+				if (visit(patchAt[seat]!) === false) return false;
 	}
+	return true;
 }
 /** Which patches see no other. */
 export const closedRows = (rows: Pick<LinkRows, 'sums' | 'patchAt'>): Uint8Array =>
-	Uint8Array.from(rows.sums, (_, i) => (seenBy(rows, i, true).next().done ? 1 : 0));
+	Uint8Array.from(rows.sums, (_, i) => (eachSeen(rows, i, true, () => false) ? 1 : 0));
 
 /**
  * The parts of an exchange: patches that see one another by any way at all, or by those alone that
@@ -106,11 +115,13 @@ export function partsOf(rows: Pick<LinkRows, 'sums' | 'patchAt'>, apart?: Uint8A
 		return i;
 	};
 	for (let i = 0; i < n; i++)
-		for (const j of seenBy(rows, i, !!apart)) {
-			if (apart?.[j]) continue;
-			const [a, b] = [find(i), find(j)];
-			part[Math.max(a, b)] = Math.min(a, b);
-		}
+		eachSeen(rows, i, !!apart, (j) => {
+			if (apart?.[j]) return;
+			const a = find(i);
+			const b = find(j);
+			if (a < b) part[b] = a;
+			else part[a] = b;
+		});
 	const sizes = new Int32Array(n);
 	for (let i = 0; i < n; i++) sizes[(part[i] = find(i))]!++;
 	return { part, sizes };
@@ -152,11 +163,11 @@ export function unchangedRows(
 		else last[root] = same[i] = old;
 		// The sums are the same, but a patch that they lead to may have begun to see others.
 		if (apart && !changed[root])
-			for (const j of seenBy(now, i, true)) {
-				if (!apart.now[j]) continue;
+			eachSeen(now, i, true, (j) => {
+				if (!apart.now[j]) return;
 				const beside = then.get(now.names[j]!);
 				if (beside === undefined || !apart.before[beside]) changed[root] = 1;
-			}
+			});
 	}
 	for (let i = 0; i < n; i++) if (changed[part[i]!]) same[i] = -1;
 	return same;
@@ -253,9 +264,12 @@ export async function keepLinks(
 
 		const group = {};
 		// With them the patches that they see and that see none, which may have their row elsewhere.
-		const beyond = new Set(news);
-		for (const i of news) for (const j of seenBy(now, i, true)) beyond.add(j);
-		const only = Uint32Array.from(beyond).sort();
+		const beyond = new Uint8Array(n);
+		for (const i of news) {
+			beyond[i] = 1;
+			eachSeen(now, i, true, (j) => void (beyond[j] = 1));
+		}
+		const only = Uint32Array.from(now.names.keys()).filter((i) => beyond[i]);
 		const beside = blocks.map(({ held }) => held);
 		for (const held of beside) held.join(group);
 		const fresh = news.length ? await assemble(only, group) : null;

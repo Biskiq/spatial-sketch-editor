@@ -82,7 +82,7 @@ import {
 	type BoundedWorkerHostPort,
 	type PayloadPageMeta,
 } from './bounded-worker-host';
-import { runCooperativeBatches } from './cooperative';
+import { createSliceClock, runCooperativeBatches, runCooperativeSteps } from './cooperative';
 import { yieldCooperative, yieldToAll } from './yield';
 import {
 	createOpticalCapacity,
@@ -96,7 +96,7 @@ import {
 	workingTarget,
 	readHostDeviceMemory,
 } from './resource-policy';
-import { decodePayload } from './payload';
+import { decodePayload, decodePayloadSteps } from './payload';
 import { queryOpticalScene } from './query';
 import { OpticalScene } from './scene';
 import {
@@ -175,6 +175,17 @@ const LIGHT_RECIPES: ReadonlySet<string> = new Set([
 function input<T>(context: BoundedProductContext): T {
 	if (context.input === undefined) throw new Error('missing-product-input');
 	return decodePayload<T>(context.input, context.inputBuffers);
+}
+
+/** `input`, in tasks of a bounded length; `null` once nobody waits for the product any more. */
+async function inputInTurns<T>(context: BoundedProductContext): Promise<T | null> {
+	if (context.input === undefined) throw new Error('missing-product-input');
+	const decoded = await runCooperativeSteps(
+		decodePayloadSteps<T>(context.input, context.inputBuffers),
+		createSliceClock(),
+		() => context.signal.aborted,
+	);
+	return decoded && !context.signal.aborted ? decoded.value : null;
 }
 
 export type SceneHostOptions = {
@@ -1150,7 +1161,9 @@ export function createSceneHost(
 	 * fully verified step installs a resident generation atomically.
 	 */
 	async function causticMilestoneProduct(context: BoundedProductContext): Promise<void> {
-		const requestInput = input<CausticMilestoneInput>(context);
+		// It brings the whole plan, which takes long enough to copy that others get a turn meanwhile.
+		const requestInput = await inputInTurns<CausticMilestoneInput>(context);
+		if (!requestInput) return;
 		const { epoch, job, request, plan, capacitySync } = requestInput;
 		syncExternalCapacity(capacitySync);
 		const id = context.token.id;
