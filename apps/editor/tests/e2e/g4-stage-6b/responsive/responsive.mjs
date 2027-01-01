@@ -533,7 +533,8 @@ try {
 			for (let trial = 0; trial < +TRIALS; trial++) {
 				await load({ edit: true, moved: { id: thing, by: [0.1 * (trial + 1), 0, 0] } });
 				await page.waitForTimeout(300 + (trial * 9000) / +TRIALS);
-				cancelled.push(await page.evaluate(async () => {
+				const next = { ...world, revisionId: `g4-stage-6b-${serial++}`, preview: false, edit: true, moved: { id: thing, by: [0.1 * (trial + 1), 0, 0.2] } };
+				cancelled.push(await page.evaluate(async (next) => {
 					const { measureWorkerCancellation } = await import('/tests/e2e/g4-stage-6b-ws5/cancellation-latency.ts');
 					const { stage } = window.__biskiqWorldQualification;
 					const during = stage.snapshot().caustic?.ws6Progress ?? null;
@@ -542,12 +543,12 @@ try {
 						epochNow: () => performance.timeOrigin + performance.now(),
 						sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 						queryStatus: () => stage.causticWorkerStatus(),
-						trigger: () => stage.setCausticEnabled(false),
+						// Another World, as an edit brings it. What holds no scratch ends with it.
+						trigger: () => void window.g4Exhibition.load(next),
 					}, { armTimeoutMs: 30000 });
 					const exit = (await stage.causticWorkerStatus())?.recentExits.find((own) => own.tokenId === result.tokenId);
-					stage.setCausticEnabled(true);
-					return { ...result, during, left: exit?.jobScratchAtExit ?? null };
-				}));
+					return { ...result, during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null };
+				}, next));
 			}
 		} else throw new Error(`Unknown step ${name}.`);
 		const profile = profiler && byPart((await profiler.send('Profiler.stop')).profile);
