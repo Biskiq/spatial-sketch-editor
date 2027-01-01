@@ -254,6 +254,8 @@ function controllerHarness(options: {
 	readonly firstLight?: () => CausticResidentPublished | CausticOutcome;
 	/** The base that the worker traces while it plans, sent before the plan. */
 	readonly base?: Ws6ProductionPlan;
+	/** The plan that follows a base is answered only after this. */
+	readonly planHeld?: Promise<void>;
 	readonly onMilestone?: (
 		request: Ws6MilestoneRequest,
 		plan: Ws6ProductionPlan,
@@ -318,7 +320,7 @@ function controllerHarness(options: {
 									options.base,
 								),
 							});
-							await new Promise((resolve) => setTimeout(resolve, 5));
+							await (options.planHeld ?? new Promise((resolve) => setTimeout(resolve, 5)));
 						}
 						if (options.allocationReply) return options.allocationReply();
 						const plan = canonicalPlan(1, ['sun']);
@@ -1711,5 +1713,23 @@ describe('WS6 base ahead of its plan', () => {
 		expect(h.controller.stats().starts).toBe(1);
 		expect(published(h).at(-1)!.split(',')).toContain('refining');
 		h.controller.dispose();
+	});
+
+	it('takes no step of a plan that arrives after its base was let go', async () => {
+		let give = () => {};
+		const h = controllerHarness({
+			canonical: true,
+			base: canonicalPlan(0),
+			planHeld: new Promise<void>((resolve) => (give = resolve)),
+		});
+		h.controller.read();
+		await until(() => h.controller.read() !== null);
+		expect(h.controller.stats().running).toBe(true);
+		h.controller.dispose();
+		give();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(h.milestoneCalls).toHaveLength(0);
+		expect(published(h).map((labels) => labels.split(',').includes('settled'))).not.toContain(true);
+		expect(h.releasedContinuations).toContain(h.baseIds[0]!.continuationId);
 	});
 });
