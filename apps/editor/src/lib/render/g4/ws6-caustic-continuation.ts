@@ -913,7 +913,7 @@ async function runProductionSession(
 	);
 	const pilotIdentities: PilotIdentity[] = [];
 	let endEarlyPilots: (() => void) | undefined;
-	let endPilotSums: (() => void) | undefined;
+	let endPilotSums: (() => Promise<void>) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -3151,7 +3151,7 @@ async function runProductionSession(
 					}
 				}
 				const giveUpSums = () => {
-					sums?.end();
+					void sums?.end();
 					sums = null;
 					labels.add('ws6-pilots-on-cpu');
 				};
@@ -3584,7 +3584,7 @@ async function runProductionSession(
 				sliceClock.beginUnit(SESSION_PHASE);
 				if (!allocationRun) return failOpen(stoppedOutcome());
 				const allocation = allocationRun.value;
-				sums?.end();
+				void sums?.end();
 				for (const label of [...selection.labels, ...allocation.labels]) labels.add(label);
 				if (selection.refined) {
 					adaptiveRefinement = partitionOf(
@@ -6637,7 +6637,8 @@ async function runProductionSession(
 		throw error;
 	} finally {
 		endEarlyPilots?.();
-		endPilotSums?.();
+		// A solve that was stopped has not left before its pilots gave back what this side held for them.
+		await endPilotSums?.();
 		sliceClock.endUnit();
 	}
 }

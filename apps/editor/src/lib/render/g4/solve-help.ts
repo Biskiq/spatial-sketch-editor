@@ -328,7 +328,8 @@ export type PilotSession = {
 		regions: Ws6ValidationRegions,
 		mesh: ReceiverMesh,
 	): Promise<{ readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] } | null>;
-	end(): void;
+	/** Resolves once this side holds nothing more for it, and never rejects. The GPU may still be at it. */
+	end(): Promise<void>;
 };
 
 export type PilotSummer = {

@@ -542,7 +542,8 @@ try {
 					const told = [];
 					const post = Worker.prototype.postMessage;
 					Worker.prototype.postMessage = function (message, ...rest) {
-						if (message?.family && told.length < 400) told.push([performance.timeOrigin + performance.now(), message.family, message.tokenId]);
+						// Each question of this probe is a product that it asks for and releases.
+						if (message?.family && !/request-product|^release$/.test(message.family)) told.push([performance.timeOrigin + performance.now(), message.family, message.tokenId]);
 						return post.call(this, message, ...rest);
 					};
 					const result = await measureWorkerCancellation({
@@ -554,9 +555,17 @@ try {
 						trigger: () => void window.g4Exhibition.load(next),
 					}, { armTimeoutMs: 30000 });
 					Worker.prototype.postMessage = post;
+					const edited = performance.timeOrigin + performance.now() - (result.latencyMs ?? result.waitedMs ?? 0);
 					const exit = (await stage.causticWorkerStatus())?.recentExits.find((own) => own.tokenId === result.tokenId);
 					const asked = told.find(([, family, token]) => family === 'cancel' && token === result.tokenId) ?? told.find(([, family]) => /snapshot|activate|realm/.test(family));
-					return { ...result, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
+					// The GPU is done with what the solve left once none is charged, unless the next one is at it by then.
+					let retired = exit?.jobScratchAtExit.gpu === 0 ? 0 : null;
+					while (exit && retired === null && performance.timeOrigin + performance.now() - exit.producerExitedAtMs < 1000) {
+						if ((await stage.causticWorkerStatus())?.jobScratch.gpu === 0) retired = performance.timeOrigin + performance.now() - exit.producerExitedAtMs;
+						else await new Promise((done) => setTimeout(done, 1));
+					}
+					const stages = exit && asked ? { prepared: asked[0] - edited, dispatched: exit.stopObservedAtMs - asked[0], left: exit.producerExitedAtMs - exit.stopObservedAtMs, hostFree: exit.jobScratchAtExit.cpu === 0, gpuRetired: retired } : null;
+					return { ...result, stages, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
 				}, next));
 			}
 		} else throw new Error(`Unknown step ${name}.`);
