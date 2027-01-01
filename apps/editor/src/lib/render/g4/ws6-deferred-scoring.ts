@@ -132,12 +132,15 @@ export function scoredOfBlock(
 	>,
 	cellIds: readonly string[],
 	cellOf: ReadonlyMap<string, number>,
+	/** Width from the frozen layout, independent of the received values. */
+	dimension: number,
 ): ScoredOfLight | undefined {
 	const { sourceId, firstOrdinal, count } = block;
 	const { names, place, sums, ends } = block.leaves;
 	if (block.replicateId !== `r${replicate}` || ends.length !== count) return undefined;
 	if ((ends[count - 1] ?? 0) !== place.length) return undefined;
-	const dimension = place.length ? sums.length / place.length : 0;
+	if (!Number.isSafeInteger(dimension) || dimension < 3 || sums.length !== place.length * dimension)
+		return undefined;
 	const words: number[] = [];
 	let entry = 0;
 	for (const end of ends) {
