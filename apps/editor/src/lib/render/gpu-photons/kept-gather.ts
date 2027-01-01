@@ -510,7 +510,7 @@ export function createKeptGather(options: {
 			all.kept += count;
 			return found;
 		} finally {
-			void letGo(device, { buffers, leases: [lease] });
+			void letGo(device, { buffers, leases: [lease], hostGone: true });
 		}
 	}
 

@@ -60,6 +60,7 @@ async function setup() {
 	};
 	return {
 		...fake,
+		capacity,
 		solver,
 		during,
 		solve: (failed?: () => boolean) =>
@@ -190,5 +191,46 @@ describe('light that the solver keeps', () => {
 		expect(light.gone).toBe(false);
 		light.letGo();
 		expect(await held()).toBe(0);
+	});
+
+	it('releases workshop CPU readback charge immediately while retaining GPU charge until confirmed retirement', async () => {
+		const { device, capacity, solver, solve } = await setup();
+		const pendingRetirements: (() => void)[] = [];
+		device.queue.onSubmittedWorkDone = () =>
+			new Promise<void>((resolve) => {
+				pendingRetirements.push(resolve);
+			});
+
+		const light = lightOf(await solve());
+		light.letGo();
+		solver.clear();
+
+		// Queue retirement is blocked: workshop staging buffers were already unmapped and destroyed,
+		// so CPU job-scratch must be 0 while GPU job-scratch stays charged until retirement.
+		expect(pendingRetirements.length).toBeGreaterThan(0);
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().byClass['job-scratch'].gpu).toBeGreaterThan(0);
+
+		for (const finish of pendingRetirements.splice(0)) finish();
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+		expect(capacity.held()).toEqual({ gpu: 0, cpu: 0 });
+	});
+
+	it('keeps GPU charge on unconfirmed retirement until device loss, with CPU charge already zero', async () => {
+		const { device, lose, capacity, solver, solve } = await setup();
+		device.queue.onSubmittedWorkDone = () => Promise.reject(new Error('queue-stalled'));
+
+		const light = lightOf(await solve());
+		light.letGo();
+		solver.clear();
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+
+		// Unconfirmed retirement retains GPU bytes until the device ends, while host CPU is already 0.
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().byClass['job-scratch'].gpu).toBeGreaterThan(0);
+
+		lose({ reason: 'destroyed' });
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+		expect(capacity.held()).toEqual({ gpu: 0, cpu: 0 });
 	});
 });

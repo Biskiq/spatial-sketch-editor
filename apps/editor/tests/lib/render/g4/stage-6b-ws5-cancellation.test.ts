@@ -6,8 +6,14 @@
  * client + scene host in-process and a real superseding material edit.
  */
 import { describe, expect, it } from 'vitest';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import type { CausticWorkerExit, CausticWorkerStatus } from '$lib/render/optics/scene-recipes';
 import { measureWorkerCancellation } from '../../../e2e/g4-stage-6b-ws5/cancellation-latency';
+import {
+	evaluateSabDisposition,
+	nearestRankPercentile,
+	summarizeCancellationTrials,
+} from '../../../e2e/g4-stage-6b-ws5/cancellation-summary.mjs';
 import { setup } from './stage-6a-worker-harness';
 
 type Phase = (t: number, triggeredAt: number | null) => CausticWorkerStatus | null;
@@ -148,14 +154,313 @@ describe('measureWorkerCancellation (fake worker)', () => {
 	it('is not armed if scratch never becomes resident', async () => {
 		const f = fake(() => status({ active: active(1), scratch: 0 }));
 		const r = await measureWorkerCancellation(f.deps, { armTimeoutMs: 30 });
-		expect(r).toEqual({ armed: false, confirmed: false, reason: 'no-active-scratch' });
+		expect(r).toMatchObject({
+			armed: false,
+			aborted: false,
+			confirmed: false,
+			reason: 'no-active-scratch',
+		});
 		expect(f.triggeredAt()).toBeNull();
 	});
 
 	it('reports status-unavailable when the worker never answers', async () => {
 		const f = fake(() => null);
 		const r = await measureWorkerCancellation(f.deps, { armTimeoutMs: 10 });
-		expect(r).toMatchObject({ armed: false, reason: 'status-unavailable' });
+		expect(r).toMatchObject({ armed: false, aborted: false, confirmed: false, reason: 'status-unavailable' });
+	});
+
+	it('does NOT arm when only unrelated display tile scratch is resident (active token owns 0 CPU)', async () => {
+		const tileBytes = 65_552;
+		const f = fake(() => ({
+			...status({
+				active: {
+					...active(11),
+					kind: 'milestone',
+					scratch: { gpu: 0, cpu: 0 },
+					scratchOwners: {},
+				},
+				scratch: tileBytes,
+			}),
+			scratchOwners: { 'gpu-resident-tile': { gpu: 1_048_576, cpu: tileBytes } },
+		}));
+		const r = await measureWorkerCancellation(f.deps, { armTimeoutMs: 25 });
+		expect(r).toMatchObject({
+			armed: false,
+			aborted: false,
+			confirmed: false,
+			reason: 'no-active-scratch',
+			lastWorkerScratch: { gpu: 0, cpu: tileBytes },
+		});
+		expect(f.triggeredAt()).toBeNull();
+	});
+
+	it('arms and confirms when the active token owns CPU scratch alongside a resident display tile', async () => {
+		const tileBytes = 65_552;
+		const f = fake((t, trig) => {
+			if (trig === null) {
+				return {
+					...status({
+						active: {
+							...active(12),
+							kind: 'milestone',
+							scratch: { gpu: 4096, cpu: 2048 },
+							scratchOwners: { 'gpu-resident-light': { gpu: 4096, cpu: 2048 } },
+						},
+						scratch: tileBytes + 2048,
+					}),
+					scratchOwners: {
+						'gpu-resident-tile': { gpu: 1_048_576, cpu: tileBytes },
+						'gpu-resident-light': { gpu: 4096, cpu: 2048 },
+					},
+				};
+			}
+			if (t < trig + 12) {
+				return status({
+					active: {
+						...active(12),
+						kind: 'milestone',
+						scratch: { gpu: 4096, cpu: 2048 },
+					},
+					scratch: tileBytes + 2048,
+				});
+			}
+			return {
+				...status({
+					active: {
+						...active(13),
+						kind: 'allocate',
+						scratch: { gpu: 8192, cpu: 4096 },
+					},
+					scratch: tileBytes + 4096,
+					lastExit: {
+						...exit(12, EPOCH0 + trig + 12, tileBytes),
+						kind: 'milestone',
+						tokenScratchAtExit: { gpu: 3276, cpu: 0 },
+						tokenScratchOwnersAtExit: { 'gpu-resident-light': { gpu: 3276, cpu: 0 } },
+						scratchOwnersAtExit: {
+							'gpu-resident-tile': { gpu: 1_048_576, cpu: tileBytes },
+							'gpu-resident-light': { gpu: 3276, cpu: 0 },
+						},
+					},
+					exits: 1,
+					sampledAtMs: EPOCH0 + t,
+				}),
+				// GPU work for token 12 retires at trig + 45 ms while replacement token 13 is active.
+				pendingRetirement: t < trig + 45 ? { 12: { gpu: 3276, cpu: 0 } } : {},
+			};
+		});
+		const r = await measureWorkerCancellation(f.deps, {
+			releaseTimeoutMs: 500,
+			gpuRetirementTimeoutMs: 500,
+		});
+		expect(r.confirmed).toBe(true);
+		if (!r.confirmed) return;
+		expect(r.tokenId).toBe(12);
+		expect(r.kind).toBe('milestone');
+		expect(r.armedScratch).toEqual({ gpu: 4096, cpu: 2048 });
+		expect(r.exitScratch).toEqual({ gpu: 3276, cpu: 0 });
+		expect(r.exitWorkerScratch.cpu).toBe(tileBytes);
+		expect(r.workerReportedMs).toBe(12);
+		expect(r.gpuRetiredMs).toBeGreaterThanOrEqual(33);
+	});
+
+	it('refuses confirmation when the armed token genuinely retains CPU scratch at exit', async () => {
+		const f = fake((t, trig) =>
+			trig === null
+				? status({
+						active: {
+							...active(15),
+							scratch: { gpu: 4096, cpu: 4380 },
+						},
+						scratch: 65_552 + 4380,
+					})
+				: status({
+						lastExit: {
+							...exit(15, EPOCH0 + t, 65_552 + 4380),
+							tokenScratchAtExit: { gpu: 4096, cpu: 4380 },
+							tokenScratchOwnersAtExit: { 'gpu-resident-light': { gpu: 4096, cpu: 4380 } },
+						},
+						exits: 1,
+					}),
+		);
+		const r = await measureWorkerCancellation(f.deps, { releaseTimeoutMs: 50 });
+		expect(r).toMatchObject({
+			armed: true,
+			aborted: true,
+			confirmed: false,
+			reason: 'scratch-not-released',
+			exitScratch: { gpu: 4096, cpu: 4380 },
+		});
+	});
+});
+
+describe('OpticalCapacity explicit token ownership scoping', () => {
+	it('attributes job-scratch by token scope without altering shared accounting or subtracting baselines', () => {
+		const cap = createOpticalCapacity({ gpu: 1 << 20, cpu: 1 << 20 });
+		// Unrelated resident display tile in shared job-scratch.
+		const tile = cap.reserve('gpu-resident-tile', { gpu: 100_000, cpu: 65_552 }, 'job-scratch');
+		expect(tile).not.toBeNull();
+
+		let activeTag: string | null = 'caustic:10';
+		const scoped = cap.scoped(() => activeTag);
+		const solveA = scoped.reserve('gpu-resident-light', { gpu: 3276, cpu: 732 }, 'job-scratch');
+		expect(solveA).not.toBeNull();
+
+		// Shared totals include both.
+		expect(cap.stats().byClass['job-scratch']).toEqual({ gpu: 103_276, cpu: 66_284 });
+		// Token 10 sees only its own scratch.
+		expect(cap.scratchFor('caustic:10')).toEqual({
+			gpu: 3276,
+			cpu: 732,
+			owners: { 'gpu-resident-light': { gpu: 3276, cpu: 732 } },
+		});
+
+		// Host ownership ends (CPU=0) while GPU retirement is pending.
+		solveA!.commit({ gpu: 3276, cpu: 0 });
+		activeTag = 'caustic:11';
+		const solveB = scoped.reserve('gpu-pilot-sums', { gpu: 8192, cpu: 1024 }, 'job-scratch');
+		expect(solveB).not.toBeNull();
+
+		expect(cap.scratchFor('caustic:10')).toEqual({
+			gpu: 3276,
+			cpu: 0,
+			owners: { 'gpu-resident-light': { gpu: 3276, cpu: 0 } },
+		});
+		expect(cap.scratchFor('caustic:11')).toEqual({
+			gpu: 8192,
+			cpu: 1024,
+			owners: { 'gpu-pilot-sums': { gpu: 8192, cpu: 1024 } },
+		});
+		expect(cap.scratchByTag()['caustic:10']?.gpu).toBe(3276);
+		expect(cap.scratchByTag()['caustic:11']?.cpu).toBe(1024);
+
+		// Retagging active CPU scratch (early look adoption) transfers ownership without moving GPU-only retirement.
+		expect(cap.retag('caustic:10', 'caustic:12', { onlyJobScratch: true, onlyWithCpu: true })).toBe(0);
+		expect(cap.retag('caustic:11', 'caustic:12', { onlyJobScratch: true, onlyWithCpu: true })).toBe(1);
+		expect(cap.scratchFor('caustic:12').cpu).toBe(1024);
+
+		// GPU retirement finishes for token 10.
+		solveA!.release();
+		expect(cap.scratchFor('caustic:10')).toEqual({ gpu: 0, cpu: 0, owners: {} });
+		solveB!.release();
+		tile!.release();
+		expect(cap.held()).toEqual({ gpu: 0, cpu: 0 });
+	});
+});
+
+describe('cancellation summary and SAB disposition (no false-success reporting)', () => {
+	it('returns null percentile and inconclusive disposition when observations are missing or insufficient', () => {
+		expect(nearestRankPercentile([], 95)).toBeNull();
+		const empty = summarizeCancellationTrials([]);
+		expect(empty).toMatchObject({
+			attempted: 0,
+			armed: 0,
+			aborted: 0,
+			confirmed: 0,
+			p50Ms: null,
+			p95Ms: null,
+			maxMs: null,
+			status: 'inconclusive',
+			valid: false,
+		});
+
+		const oneArmedUnconfirmed = summarizeCancellationTrials([
+			{ armed: true, aborted: true, confirmed: false, reason: 'scratch-not-released' },
+			...Array.from({ length: 39 }, () => ({ armed: false, aborted: false, confirmed: false })),
+		]);
+		expect(oneArmedUnconfirmed).toMatchObject({
+			attempted: 40,
+			armed: 1,
+			aborted: 1,
+			confirmed: 0,
+			p95Ms: null,
+			status: 'inconclusive',
+		});
+
+		const disp = evaluateSabDisposition({
+			webgpu: {
+				ok: true,
+				cancelLatencyP95Ms: oneArmedUnconfirmed.p95Ms,
+				cancellation: oneArmedUnconfirmed,
+				targets: { cancelArmedTrialsAllConfirmed: false },
+			},
+		});
+		expect(disp.cancellationMechanism).toBe('inconclusive');
+		expect(disp.maxCancelP95Ms).toBeNull();
+		expect(disp.coopCoepRequired).toBeNull();
+	});
+
+	it('never claims message-channel-abort when any armed cancellation is unconfirmed', () => {
+		const trials = [
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 5, latencyMs: 7 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 12, latencyMs: 14 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 18, latencyMs: 20 },
+			{ armed: true, aborted: true, confirmed: false, reason: 'scratch-not-released' },
+		];
+		const summary = summarizeCancellationTrials(trials);
+		expect(summary).toMatchObject({
+			attempted: 4,
+			armed: 4,
+			aborted: 4,
+			confirmed: 3,
+			p95Ms: 18,
+			status: 'failed',
+			reason: 'unconfirmed-armed-cancellations',
+		});
+		const disp = evaluateSabDisposition({
+			webgpu: {
+				ok: true,
+				cancelLatencyP95Ms: summary.p95Ms,
+				cancellation: summary,
+				targets: { cancelArmedTrialsAllConfirmed: false },
+			},
+		});
+		expect(disp.cancellationMechanism).toBe('inconclusive');
+		expect(disp.coopCoepRequired).toBeNull();
+	});
+
+	it('requires SAB evaluation when confirmed p95 exceeds 50 ms and passes only when <= 50 ms with all armed confirmed', () => {
+		const slow = summarizeCancellationTrials([
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 10, latencyMs: 12 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 20, latencyMs: 22 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 55, latencyMs: 57 },
+		]);
+		expect(slow.status).toBe('failed');
+		expect(
+			evaluateSabDisposition({
+				webgpu: {
+					ok: true,
+					cancelLatencyP95Ms: slow.p95Ms,
+					cancellation: slow,
+					targets: { cancelArmedTrialsAllConfirmed: true },
+				},
+			}),
+		).toMatchObject({
+			cancellationMechanism: 'shared-array-buffer-evaluation-required',
+			maxCancelP95Ms: 55,
+			coopCoepRequired: true,
+		});
+
+		const fast = summarizeCancellationTrials([
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 4, latencyMs: 6 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 12, latencyMs: 14 },
+			{ armed: true, aborted: true, confirmed: true, workerReportedMs: 28, latencyMs: 30 },
+		]);
+		expect(fast.status).toBe('passed');
+		expect(
+			evaluateSabDisposition({
+				webgpu: {
+					ok: true,
+					cancelLatencyP95Ms: fast.p95Ms,
+					cancellation: fast,
+					targets: { cancelArmedTrialsAllConfirmed: true },
+				},
+			}),
+		).toMatchObject({
+			cancellationMechanism: 'message-channel-abort',
+			maxCancelP95Ms: 28,
+			coopCoepRequired: false,
+		});
 	});
 });
 

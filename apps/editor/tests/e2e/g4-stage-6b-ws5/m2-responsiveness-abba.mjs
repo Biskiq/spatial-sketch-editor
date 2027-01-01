@@ -34,6 +34,11 @@ import {
 	sleep,
 	verifyFloorHost,
 } from './m2-common.mjs';
+import {
+	evaluateSabDisposition,
+	nearestRankPercentile,
+	summarizeCancellationTrials,
+} from './cancellation-summary.mjs';
 import { GC_TRACE_ANCHOR, GC_TRACE_CATEGORIES, gcTraceEvents } from '../g4-stage-6b/gc-trace.mjs';
 
 const args = process.argv.slice(2);
@@ -53,8 +58,12 @@ const backendsArg = args.find((a) => a.startsWith('--backends='));
 const BACKENDS = (backendsArg?.split('=')[1] ?? 'webgpu').split(',').filter(Boolean);
 const cancelTrialsArg = args.find((a) => a.startsWith('--cancel-trials='));
 const CANCEL_TRIALS = Math.max(3, Number(cancelTrialsArg?.split('=')[1] ?? 10));
+const CANCEL_ONLY = args.includes('--cancel-only');
 /** Cancels and active-update orbits are spread over this span, so they reach every stage of a job. */
 const UPDATE_SPAN_MS = Number(process.env.G4_6B_UPDATE_SPAN_MS ?? 28_000);
+const CANCEL_SPAN_OVERRIDE_MS = process.env.G4_6B_CANCEL_SPAN_MS
+	? Number(process.env.G4_6B_CANCEL_SPAN_MS)
+	: null;
 const TRACE_SETTLE = !args.includes('--no-trace');
 const SETTLE_MS = Math.max(30_000, Number(process.env.G4_6B_SETTLE_MS ?? 180_000));
 
@@ -89,33 +98,38 @@ async function waitCanvasReady(page, timeoutMs = 120_000) {
 }
 
 /**
- * Real WORKER cancellation-to-scratch-release latency. A prepared swap starts
- * a production caustic job; `g4Ws5Cancellation` arms once the worker reports
- * that job active AND holding `job-scratch`, issues a superseding swap, and
- * confirms only when the worker's exit sample for the armed token shows
- * `aborted` with `job-scratch` cpu == 0 (sampled before any replacement job).
- * Main-thread capacity residency is NOT consulted (that was the earlier bug:
- * `job-scratch` lives on the worker's capacity, not the main thread's).
+ * Real WORKER cancellation-to-scratch-release latency. A prepared physical-edit
+ * swap starts a production caustic job (with reuse enabled); `g4Ws5Cancellation`
+ * arms only once the worker reports that job active AND demonstrably owning CPU
+ * `job-scratch`, issues a superseding physical swap, and confirms only when the
+ * worker's exit sample for the armed token shows `aborted` with the armed
+ * token's own CPU `job-scratch` == 0 (sampled before any replacement job).
+ * GPU retirement for that token is independently observed afterward.
  */
-async function measureRealCancellation(page, sampleIdx, delayMs) {
+async function measureRealCancellation(page, sampleIdx, delayMs, swapCount) {
 	return page.evaluate(
-		async ([idx, delay]) => {
-			window.g4Exhibition.swapPrepared((idx * 2) % 3);
-			await new Promise((resolve) => setTimeout(resolve, delay));
+		async ([idx, delay, count]) => {
+			const startSwap = (idx * 2) % count;
+			const cancelSwap = (idx * 2 + 1) % count;
+			window.g4Exhibition.swapPrepared(startSwap);
+			if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 			const caustic = window.g4Control.readState()?.stage?.caustic;
-			const result = await window.g4Ws5Cancellation((idx * 2 + 1) % 3, {
+			const result = await window.g4Ws5Cancellation(cancelSwap, {
 				armTimeoutMs: 15_000,
 				releaseTimeoutMs: 5_000,
 				pollMs: 1,
+				gpuRetirementTimeoutMs: 2_000,
 			});
 			return {
 				...result,
 				editToCancelMs: delay,
+				startSwap,
+				cancelSwap,
 				progress: caustic?.ws6Progress ?? null,
 				milestones: caustic?.ws6Milestones ?? null,
 			};
 		},
-		[sampleIdx, delayMs],
+		[sampleIdx, delayMs, swapCount],
 	);
 }
 
@@ -402,49 +416,60 @@ async function runBackend(baseUrl, backend) {
 		);
 
 		// Measure MessageChannel vs setTimeout(0) INSIDE a real Web Worker (C19).
-		const workerMicro = await page.evaluate(() => window.g4Ws5WorkerYieldBench(40, 20));
+		const workerMicro = CANCEL_ONLY
+			? { messageChannelMs: [], setTimeoutZeroMs: [] }
+			: await page.evaluate(() => window.g4Ws5WorkerYieldBench(40, 20));
 
-		// Warm up BOTH G4-ON and G4-OFF shader/pipeline paths BEFORE Pair 1 so
-		// neither arm suffers a cold shader-compile spike (fixes WebGL2 159 ms artifact).
-		console.log(`  [${backend}] warming up BOTH G4-ON and G4-OFF paths...`);
-		for (const warmOn of [true, false, true]) {
-			await page.evaluate((enabled) => {
-				window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(enabled);
-			}, warmOn);
-			await sleep(250);
-			await page.evaluate(() => window.g4Control.burst({ frames: 12, yaw: 0.15 }));
-			await sleep(250);
-		}
-
-		console.log(`  [${backend}] running ${PAIRS} interleaved AB/BA pairs...`);
 		const trials = [];
 		const onP95 = [];
 		const offP95 = [];
+		const activeTrials = [];
 
-		for (let pair = 0; pair < PAIRS; pair++) {
-			const order = pair % 2 === 0 ? [true, false] : [false, true];
-			for (const g4On of order) {
-				const trial = await runBurstTrial(page, g4On, pair);
-				trials.push(trial);
-				if (g4On) onP95.push(trial.frameP95Ms);
-				else offP95.push(trial.frameP95Ms);
+		if (!CANCEL_ONLY) {
+			// Warm up BOTH G4-ON and G4-OFF shader/pipeline paths BEFORE Pair 1 so
+			// neither arm suffers a cold shader-compile spike (fixes WebGL2 159 ms artifact).
+			console.log(`  [${backend}] warming up BOTH G4-ON and G4-OFF paths...`);
+			for (const warmOn of [true, false, true]) {
+				await page.evaluate((enabled) => {
+					window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(enabled);
+				}, warmOn);
+				await sleep(250);
+				await page.evaluate(() => window.g4Control.burst({ frames: 12, yaw: 0.15 }));
+				await sleep(250);
 			}
-			console.log(
-				`  [${backend}] pair ${pair + 1}/${PAIRS}: on=${onP95.at(-1)}ms off=${offP95.at(-1)}ms`,
+
+			console.log(`  [${backend}] running ${PAIRS} interleaved AB/BA pairs...`);
+
+			for (let pair = 0; pair < PAIRS; pair++) {
+				const order = pair % 2 === 0 ? [true, false] : [false, true];
+				for (const g4On of order) {
+					const trial = await runBurstTrial(page, g4On, pair);
+					trials.push(trial);
+					if (g4On) onP95.push(trial.frameP95Ms);
+					else offP95.push(trial.frameP95Ms);
+				}
+				console.log(
+					`  [${backend}] pair ${pair + 1}/${PAIRS}: on=${onP95.at(-1)}ms off=${offP95.at(-1)}ms`,
+				);
+			}
+		}
+
+		const swapHours = [9.5, 10.5, 11.5, 12.5, 14.0, 15.0];
+		const swapCount = await page.evaluate(
+			(hours) => window.g4Exhibition.prepareSwaps(hours),
+			swapHours,
+		);
+		if (!CANCEL_ONLY) {
+			console.log(`  [${backend}] running ${PAIRS} pairs while an update is active...`);
+			for (let pair = 0; pair < PAIRS; pair++) {
+				const delayMs = Math.round(1_000 + (pair * UPDATE_SPAN_MS) / PAIRS);
+				for (const g4On of pair % 2 === 0 ? [true, false] : [false, true])
+					activeTrials.push(await runActiveTrial(page, g4On, pair, delayMs));
+			}
+			await page.evaluate(() =>
+				window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(true),
 			);
 		}
-
-		await page.evaluate(() => window.g4Exhibition.prepareSwaps([10.5, 11.5, 12.5]));
-		console.log(`  [${backend}] running ${PAIRS} pairs while an update is active...`);
-		const activeTrials = [];
-		for (let pair = 0; pair < PAIRS; pair++) {
-			const delayMs = Math.round(1_000 + (pair * UPDATE_SPAN_MS) / PAIRS);
-			for (const g4On of pair % 2 === 0 ? [true, false] : [false, true])
-				activeTrials.push(await runActiveTrial(page, g4On, pair, delayMs));
-		}
-		await page.evaluate(() =>
-			window.__biskiqWorldQualification?.stage?.setCausticEnabled?.(true),
-		);
 		const activeArm = (g4On) =>
 			activeTrials
 				.filter((trial) => trial.g4On === g4On)
@@ -452,34 +477,51 @@ async function runBackend(baseUrl, backend) {
 				.map((trial) => mean(trial.p95));
 		const activeOn = activeArm(true);
 		const activeOff = activeArm(false);
-		const activeRelCI = pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]));
+		const activeRelCI =
+			activeOn.length > 0
+				? pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]))
+				: { n: 0, mean: 0, ci95Low: 0, ci95High: 0 };
+
+		// Calibrate cancellation delay span to actual observed physical solve duration
+		// so early, mid, and late phases (including reconstruction/readback) are exercised.
+		const cancelSpanMs =
+			CANCEL_SPAN_OVERRIDE_MS !== null && Number.isFinite(CANCEL_SPAN_OVERRIDE_MS)
+				? Math.max(0, CANCEL_SPAN_OVERRIDE_MS)
+				: Math.max(400, Math.min(UPDATE_SPAN_MS, Math.round(settledRefinementMs * 0.75)));
 
 		// Real WORKER request-to-scratch-release cancellation latency.
-		console.log(`  [${backend}] pre-admitting swap variants and measuring worker cancellation latency...`);
+		console.log(
+			`  [${backend}] measuring ${CANCEL_TRIALS} worker cancellations across 0..${cancelSpanMs} ms (swaps=${swapCount}, reuse=enabled)...`,
+		);
 		const cancelTrials = [];
 		for (let c = 0; c < CANCEL_TRIALS; c++) {
-			cancelTrials.push(await measureRealCancellation(page, c, Math.round((c * UPDATE_SPAN_MS) / CANCEL_TRIALS)));
+			const delayMs =
+				CANCEL_TRIALS <= 1 ? 0 : Math.round((c * cancelSpanMs) / (CANCEL_TRIALS - 1));
+			cancelTrials.push(await measureRealCancellation(page, c, delayMs, swapCount));
 			await sleep(150);
 		}
+		const cancelSummary = summarizeCancellationTrials(cancelTrials, { minArmed: 3, limitMs: 50 });
 		const confirmedCancels = cancelTrials.filter((c) => c.confirmed);
 		const cancelSamples = confirmedCancels.map((c) => c.latencyMs);
 		const workerReportedSamples = confirmedCancels.map((c) => c.workerReportedMs);
 		const armedCancels = cancelTrials.filter((c) => c.armed);
+		const gpuRetiredSamples = confirmedCancels
+			.map((c) => c.gpuRetiredMs)
+			.filter((v) => typeof v === 'number' && Number.isFinite(v));
 
 		const diffs = onP95.map((on, i) => on - offP95[i]);
 		const relDiffs = onP95.map((on, i) => (on - offP95[i]) / Math.max(1e-6, offP95[i]));
-		const g4OnFrameP95MeanMs = onP95.reduce((a, b) => a + b, 0) / onP95.length;
+		const g4OnFrameP95MeanMs =
+			onP95.length > 0 ? onP95.reduce((a, b) => a + b, 0) / onP95.length : null;
+		const g4OffFrameP95MeanMs =
+			offP95.length > 0 ? offP95.reduce((a, b) => a + b, 0) / offP95.length : null;
 		const absCI = pairedBootstrapCI(diffs);
 		const relCI = pairedBootstrapCI(relDiffs);
 		// Owner-approved gate (PR #631): worker-reported request-to-exit p95. The
 		// main-thread poll latency adds post-release status-query observation
 		// delay and is reported as a conservative upper bound only.
-		const cancelP95Ms =
-			workerReportedSamples.length > 0
-				? percentile(workerReportedSamples, 95)
-				: Number.POSITIVE_INFINITY;
-		const pollObservedP95Ms =
-			cancelSamples.length > 0 ? percentile(cancelSamples, 95) : Number.POSITIVE_INFINITY;
+		const cancelP95Ms = cancelSummary.p95Ms;
+		const pollObservedP95Ms = cancelSummary.pollObservedP95Ms;
 		const observationGapsMs = confirmedCancels.map((c) => c.latencyMs - c.workerReportedMs);
 
 		const validSliceTelemetries = trials
@@ -492,7 +534,11 @@ async function runBackend(baseUrl, backend) {
 		const totalWatchdogBreaches = hasSliceTelemetry
 			? Math.max(...validSliceTelemetries.map((s) => s.watchdogBreaches))
 			: null;
-		const totalPublished = Math.max(...trials.map((t) => t.stageCaustic.published), 0);
+		const totalPublished = Math.max(
+			initialState?.caustic?.published ?? 0,
+			...trials.map((t) => t.stageCaustic.published),
+			0,
+		);
 		const totalWrongEpochDraws = trials.reduce((acc, t) => acc + t.wrongEpochDraws, 0);
 		const totalMotionWorldSamples = trials.reduce((acc, t) => acc + t.cameraMotionWorldSamples, 0);
 		const navigationDisappearances = trials.filter((t) => t.g4Enabled && !t.causticHeldDuringOrbit).length;
@@ -500,45 +546,81 @@ async function runBackend(baseUrl, backend) {
 		return {
 			backend,
 			ok: true,
-			pairs: PAIRS,
-			g4OnFrameP95MeanMs: Number(g4OnFrameP95MeanMs.toFixed(3)),
-			g4OffFrameP95MeanMs: Number((offP95.reduce((a, b) => a + b, 0) / offP95.length).toFixed(3)),
+			cancelOnly: CANCEL_ONLY,
+			pairs: CANCEL_ONLY ? 0 : PAIRS,
+			g4OnFrameP95MeanMs: g4OnFrameP95MeanMs !== null ? Number(g4OnFrameP95MeanMs.toFixed(3)) : null,
+			g4OffFrameP95MeanMs:
+				g4OffFrameP95MeanMs !== null ? Number(g4OffFrameP95MeanMs.toFixed(3)) : null,
 			frameP95DeltaMsCI95: absCI,
 			frameP95RelDeltaCI95: relCI,
 			activeUpdate: {
-				frameP95OnMeanMs: Number(mean(activeOn).toFixed(3)),
-				frameP95OffMeanMs: Number(mean(activeOff).toFixed(3)),
+				frameP95OnMeanMs: activeOn.length ? Number(mean(activeOn).toFixed(3)) : null,
+				frameP95OffMeanMs: activeOff.length ? Number(mean(activeOff).toFixed(3)) : null,
 				frameP95RelDeltaCI95: activeRelCI,
 				trials: activeTrials,
 			},
-			cancelLatencyP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
+			cancelLatencyP95Ms: cancelP95Ms !== null ? Number(cancelP95Ms.toFixed(3)) : null,
 			cancellation: {
-				scope: 'worker-exit-sample',
-				gateMetric: 'workerReportedMs p95 (owner-approved, PR #631)',
-				gateP95Ms: Number.isFinite(cancelP95Ms) ? Number(cancelP95Ms.toFixed(3)) : null,
-				pollObservedP95Ms: Number.isFinite(pollObservedP95Ms)
-					? Number(pollObservedP95Ms.toFixed(3))
-					: null,
+				scope: 'worker-token-exit-sample',
+				reuseState: 'enabled (production physical mirror-rotation prepared swaps)',
+				cancelSpanMs,
+				gateMetric: 'workerReportedMs p95 (owner-approved, PR #631; nearest-rank)',
+				status: cancelSummary.status,
+				reason: cancelSummary.reason,
+				gateP50Ms: cancelSummary.p50Ms !== null ? Number(cancelSummary.p50Ms.toFixed(3)) : null,
+				gateP95Ms: cancelP95Ms !== null ? Number(cancelP95Ms.toFixed(3)) : null,
+				gateMaxMs: cancelSummary.maxMs !== null ? Number(cancelSummary.maxMs.toFixed(3)) : null,
+				pollObservedP95Ms:
+					pollObservedP95Ms !== null ? Number(pollObservedP95Ms.toFixed(3)) : null,
 				pollObservedRole: 'conservative upper bound (includes post-release status-poll observation delay)',
 				observationGapMs: {
 					min: observationGapsMs.length ? Number(Math.min(...observationGapsMs).toFixed(3)) : null,
-					p50: observationGapsMs.length ? Number(percentile(observationGapsMs, 50).toFixed(3)) : null,
+					p50: observationGapsMs.length
+						? Number(nearestRankPercentile(observationGapsMs, 50).toFixed(3))
+						: null,
 					max: observationGapsMs.length ? Number(Math.max(...observationGapsMs).toFixed(3)) : null,
 				},
+				gpuRetirementMs: {
+					observed: gpuRetiredSamples.length,
+					p50:
+						gpuRetiredSamples.length > 0
+							? Number(nearestRankPercentile(gpuRetiredSamples, 50).toFixed(3))
+							: null,
+					p95:
+						gpuRetiredSamples.length > 0
+							? Number(nearestRankPercentile(gpuRetiredSamples, 95).toFixed(3))
+							: null,
+					max:
+						gpuRetiredSamples.length > 0
+							? Number(Math.max(...gpuRetiredSamples).toFixed(3))
+							: null,
+				},
 				definition:
-					'Poll-observed main-thread time from superseding request to the worker reporting the armed token exited aborted with job-scratch cpu == 0 (conservative); workerReportedMs is producerExitedAtMs minus request epoch.',
-				trials: cancelTrials.length,
-				armed: armedCancels.length,
-				confirmed: confirmedCancels.length,
+					'Armed only when the active caustic token demonstrably owns CPU job-scratch; confirmed only when that token exits aborted with its own CPU job-scratch == 0. Worker-reported latency is producerExitedAtMs minus main-thread request epoch; GPU retirement is observed independently.',
+				attempted: cancelSummary.attempted,
+				trials: cancelSummary.attempted,
+				armed: cancelSummary.armed,
+				aborted: cancelSummary.aborted,
+				confirmed: cancelSummary.confirmed,
 				samplesMs: cancelSamples.map((v) => Number(v.toFixed(3))),
 				workerReportedMs: workerReportedSamples.map((v) => Number(v.toFixed(3))),
-				workerReportedP95Ms:
-					workerReportedSamples.length > 0 ? Number(percentile(workerReportedSamples, 95).toFixed(3)) : null,
+				workerReportedP50Ms:
+					cancelSummary.p50Ms !== null ? Number(cancelSummary.p50Ms.toFixed(3)) : null,
+				workerReportedP95Ms: cancelP95Ms !== null ? Number(cancelP95Ms.toFixed(3)) : null,
+				workerReportedMaxMs:
+					cancelSummary.maxMs !== null ? Number(cancelSummary.maxMs.toFixed(3)) : null,
 				armedScratchCpuBytes: armedCancels.map((c) => c.armedScratch.cpu),
 				abortedTokenIds: confirmedCancels.map((c) => c.tokenId),
 				unconfirmed: cancelTrials
 					.filter((c) => !c.confirmed)
-					.map((c) => ({ armed: c.armed, reason: c.reason, tokenId: c.tokenId ?? null })),
+					.map((c) => ({
+						armed: c.armed,
+						aborted: c.aborted,
+						reason: c.reason,
+						tokenId: c.tokenId ?? null,
+						exitScratch: c.exitScratch ?? null,
+						exitScratchOwners: c.exitScratchOwners ?? null,
+					})),
 			},
 			cancelTrials,
 			longestUnitMs: maxLongestUnitMs !== null ? Number(maxLongestUnitMs.toFixed(3)) : null,
@@ -564,36 +646,55 @@ async function runBackend(baseUrl, backend) {
 			},
 			workerYieldMicrobench: {
 				scope: 'web-worker-thread',
-				messageChannelP50Ms: Number(percentile(workerMicro.messageChannelMs, 50).toFixed(3)),
-				messageChannelP95Ms: Number(percentile(workerMicro.messageChannelMs, 95).toFixed(3)),
-				setTimeoutZeroP50Ms: Number(percentile(workerMicro.setTimeoutZeroMs, 50).toFixed(3)),
-				setTimeoutZeroP95Ms: Number(percentile(workerMicro.setTimeoutZeroMs, 95).toFixed(3)),
+				messageChannelP50Ms: workerMicro.messageChannelMs.length
+					? Number(percentile(workerMicro.messageChannelMs, 50).toFixed(3))
+					: null,
+				messageChannelP95Ms: workerMicro.messageChannelMs.length
+					? Number(percentile(workerMicro.messageChannelMs, 95).toFixed(3))
+					: null,
+				setTimeoutZeroP50Ms: workerMicro.setTimeoutZeroMs.length
+					? Number(percentile(workerMicro.setTimeoutZeroMs, 50).toFixed(3))
+					: null,
+				setTimeoutZeroP95Ms: workerMicro.setTimeoutZeroMs.length
+					? Number(percentile(workerMicro.setTimeoutZeroMs, 95).toFixed(3))
+					: null,
 			},
 			trials,
-			targets: {
-				g4ActivePublished: totalPublished > 0,
-				frameP95RelCIUpperLe10Pct: relCI.ci95High <= 0.1,
-				activeUpdateFrameP95RelCIUpperLe10Pct: activeRelCI.ci95High <= 0.1,
-				activeUpdateFrameP95Le30FpsFloor:
-					mean(activeOn) <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
-				cancelP95Le50Ms: Number.isFinite(cancelP95Ms) && cancelP95Ms <= 50,
-				cancelArmedTrialsAllConfirmed:
-					armedCancels.length >= 3 && confirmedCancels.length === armedCancels.length,
-				sliceTelemetryPresent: hasSliceTelemetry,
-				// The longest unit bounds every unit, so this is also "zero hard-watchdog breaches".
-				longestUnitLe32Ms:
-					maxLongestUnitMs !== null && maxLongestUnitMs <= RESPONSIVENESS_POLICY.hardWatchdogMs,
-				frameP95Le30FpsFloor: g4OnFrameP95MeanMs <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
-				zeroWrongEpochDraws: totalWrongEpochDraws === 0,
-				zeroCameraMotionWorldSamples: totalMotionWorldSamples === 0,
-				zeroNavigationCausticDisappearances: navigationDisappearances === 0,
-			},
+			targets: CANCEL_ONLY
+				? {
+						g4ActivePublished: totalPublished > 0,
+						cancelP95Le50Ms: cancelSummary.status === 'passed',
+						cancelArmedTrialsAllConfirmed:
+							cancelSummary.sufficientArmed && cancelSummary.allArmedConfirmed,
+					}
+				: {
+						g4ActivePublished: totalPublished > 0,
+						frameP95RelCIUpperLe10Pct: relCI.ci95High <= 0.1,
+						activeUpdateFrameP95RelCIUpperLe10Pct: activeRelCI.ci95High <= 0.1,
+						activeUpdateFrameP95Le30FpsFloor:
+							activeOn.length > 0 && mean(activeOn) <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
+						cancelP95Le50Ms: cancelSummary.status === 'passed',
+						cancelArmedTrialsAllConfirmed:
+							cancelSummary.sufficientArmed && cancelSummary.allArmedConfirmed,
+						sliceTelemetryPresent: hasSliceTelemetry,
+						// The longest unit bounds every unit, so this is also "zero hard-watchdog breaches".
+						longestUnitLe32Ms:
+							maxLongestUnitMs !== null &&
+							maxLongestUnitMs <= RESPONSIVENESS_POLICY.hardWatchdogMs,
+						frameP95Le30FpsFloor:
+							g4OnFrameP95MeanMs !== null &&
+							g4OnFrameP95MeanMs <= RESPONSIVENESS_POLICY.acceptableFrameP95Ms,
+						zeroWrongEpochDraws: totalWrongEpochDraws === 0,
+						zeroCameraMotionWorldSamples: totalMotionWorldSamples === 0,
+						zeroNavigationCausticDisappearances: navigationDisappearances === 0,
+					},
 			// Reported only; these never affect `allPassed`.
 			diagnostics: {
 				softWatchdogBreaches: totalWatchdogBreaches,
 				longestUnitLe16Ms:
 					maxLongestUnitMs !== null && maxLongestUnitMs <= RESPONSIVENESS_POLICY.softWatchdogMs,
 				frameP95Le60FpsAspiration:
+					g4OnFrameP95MeanMs !== null &&
 					g4OnFrameP95MeanMs <= RESPONSIVENESS_POLICY.aspirationalFrameP95Ms,
 			},
 		};
@@ -662,15 +763,9 @@ async function main() {
 		const preserved = preservedBackendsFromHead(BACKENDS);
 		Object.assign(backends, preserved);
 
-		const cancelMaxP95 = Math.max(
-			...Object.values(measuredBackends)
-				.filter((r) => r.ok && r.cancelLatencyP95Ms !== null)
-				.map((r) => r.cancelLatencyP95Ms),
-			0,
-		);
-		const sabNeeded = cancelMaxP95 > 50;
+		const sabDisposition = evaluateSabDisposition(measuredBackends, 50);
 		const report = {
-			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v5',
+			contract: 'g4-stage-6b-ws5-m2-responsiveness-abba/v6',
 			responsivenessPolicy: RESPONSIVENESS_POLICY,
 			measuredBackends: Object.keys(measuredBackends),
 			preservedBackends: Object.keys(preserved),
@@ -678,20 +773,10 @@ async function main() {
 				'pairs: orbit with G4 published and held. activeUpdate: orbit while the update from one edit runs. G3 tile delay is not measured here.',
 			hardware,
 			provenance,
-			scene: 'ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, geographic sun, no artificial range=10 reach-cutoff)',
-			pairs: PAIRS,
+			scene: 'ws5-metalCaustic (Exhibition gallery layout + polished mirror/brass casters, studio area panel, physical mirror-rotation swaps)',
+			pairs: CANCEL_ONLY ? 0 : PAIRS,
 			backends,
-			sabDisposition: {
-				cancellationMechanism: sabNeeded
-					? 'shared-array-buffer-evaluation-required'
-					: 'message-channel-abort',
-				maxCancelP95Ms: cancelMaxP95,
-				targetMs: 50,
-				coopCoepRequired: sabNeeded,
-				rationale: sabNeeded
-					? 'Worker-reported request-to-scratch-release cancellation p95 exceeded 50 ms on physical M2; evaluate SharedArrayBuffer.'
-					: 'Worker-reported request-to-scratch-release cancellation p95 is under the 50 ms target on physical M2; SharedArrayBuffer and COOP/COEP headers are not required. Main-thread poll-observed p95 is reported per backend as a conservative upper bound.',
-			},
+			sabDisposition,
 			parameterSelections: {
 				navigationCooldownCandidatesMs: [100, 150, 200],
 				selectedNavigationCooldownMs: 150,
@@ -705,7 +790,9 @@ async function main() {
 
 		await mkdir(dirname(outPath), { recursive: true });
 		await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
-		console.log(`Wrote ${outPath} (allPassed=${report.allPassed}, sabNeeded=${sabNeeded})`);
+		console.log(
+			`Wrote ${outPath} (allPassed=${report.allPassed}, cancellationMechanism=${sabDisposition.cancellationMechanism}, maxCancelP95Ms=${sabDisposition.maxCancelP95Ms})`,
+		);
 		if (!report.allPassed) process.exit(1);
 	} finally {
 		await server.close().catch(() => {});

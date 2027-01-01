@@ -112,6 +112,7 @@ import {
 	type CausticNavigationInput,
 	type CausticStatusInput,
 	type CausticWorkerExit,
+	type CausticWorkerJobKind,
 	type CausticWorkerStatus,
 	type DiffuseInput,
 	type LiveKitInput,
@@ -273,7 +274,14 @@ export function createSceneHost(
 	 */
 	const deviceLost = () =>
 		resolveG4ExecutionMode() !== 'incumbent' && (hostOptions.deviceLost?.() ?? false);
-	const gpuPhotons = hostOptions.spawnTileWorker ? createGpuTransport({ capacity, device }) : null;
+	const CAUSTIC_TAG_PREFIX = 'caustic:';
+	const causticTag = (tokenId: number): string => `${CAUSTIC_TAG_PREFIX}${tokenId}`;
+	/** Active caustic solve token scope for explicit `job-scratch` ownership attribution. */
+	let activeCausticTag: string | null = null;
+	const causticCapacity = capacity.scoped(() => activeCausticTag);
+	const gpuPhotons = hostOptions.spawnTileWorker
+		? createGpuTransport({ capacity: causticCapacity, device })
+		: null;
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({
 				spawn: hostOptions.spawnTileWorker,
@@ -282,7 +290,7 @@ export function createSceneHost(
 			})
 		: null;
 	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
-	const gpuD1 = hostOptions.spawnTileWorker ? createD1Projection(device, capacity) : null;
+	const gpuD1 = hostOptions.spawnTileWorker ? createD1Projection(device, causticCapacity) : null;
 	const diffuse = createDiffuseHost(
 		scene,
 		tileHelpers && gpuRays
@@ -299,7 +307,7 @@ export function createSceneHost(
 		? async (asked) => (resolveG4ExecutionMode() === 'incumbent' ? null : gpuD1.project(asked))
 		: undefined;
 	const producing = {
-		capacity,
+		capacity: causticCapacity,
 		relightable: relightStore,
 		designs,
 		pilotRepair,
@@ -326,19 +334,22 @@ export function createSceneHost(
 		| null = null;
 	/** The first look of the plan that is being made, or that was made last and is not opened yet. */
 	let look: CausticLook | null = null;
+	let lookOwnerTag: string | null = null;
 	let unclaimed: ReturnType<typeof setTimeout> | null = null;
-	const takeLook = (): CausticLook | null => {
+	const takeLook = (): { readonly look: CausticLook; readonly ownerTag: string | null } | null => {
 		if (unclaimed !== null) clearTimeout(unclaimed);
 		unclaimed = null;
 		const taken = look;
+		const ownerTag = lookOwnerTag;
 		look = null;
-		return taken;
+		lookOwnerTag = null;
+		return taken ? { look: taken, ownerTag } : null;
 	};
 	/** Settles once every look that was ended has let go, whoever ended it. */
 	let looksGone: Promise<unknown> = Promise.resolve();
 	const endLook = () => {
 		const taken = takeLook();
-		if (taken) looksGone = Promise.all([looksGone, taken.end()]);
+		if (taken) looksGone = Promise.all([looksGone, taken.look.end()]);
 		return looksGone;
 	};
 	/** Planar light that nobody wants any more, until the helpers have let go of it too. */
@@ -421,6 +432,7 @@ export function createSceneHost(
 	let causticActive: {
 		tokenId: number;
 		epoch: Epoch;
+		kind: CausticWorkerJobKind;
 		startedAtMs: number;
 		token: CausticToken;
 	} | null = null;
@@ -432,28 +444,49 @@ export function createSceneHost(
 		if (!token.stopped) token.stopObservedAtMs ??= workerEpochMs();
 		token.stopped = true;
 	};
-	const jobScratchNow = (): { gpu: number; cpu: number } => {
-		const bytes = capacity.stats().byClass['job-scratch'];
-		return { gpu: bytes.gpu, cpu: bytes.cpu };
-	};
-	const recordCausticExit = (token: CausticToken, epoch: Epoch, aborted: boolean): void => {
+	const recordCausticExit = (
+		token: CausticToken,
+		epoch: Epoch,
+		aborted: boolean,
+		kind: CausticWorkerJobKind,
+	): void => {
 		const exitedAtMs = workerEpochMs();
+		const stats = capacity.stats();
+		const own = capacity.scratchFor(causticTag(token.id));
 		causticExits += 1;
 		causticLastExit = {
 			serial: causticExits,
 			tokenId: token.id,
 			epoch,
+			kind,
 			aborted,
 			stopObservedAtMs: token.stopObservedAtMs ?? (aborted ? exitedAtMs : null),
 			producerExitedAtMs: exitedAtMs,
-			jobScratchAtExit: jobScratchNow(),
-			scratchOwnersAtExit: capacity.stats().scratchOwners,
+			jobScratchAtExit: {
+				gpu: stats.byClass['job-scratch'].gpu,
+				cpu: stats.byClass['job-scratch'].cpu,
+			},
+			scratchOwnersAtExit: stats.scratchOwners,
+			tokenScratchAtExit: { gpu: own.gpu, cpu: own.cpu },
+			tokenScratchOwnersAtExit: own.owners,
 		};
 		causticRecentExits.push(causticLastExit);
 		if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
 		causticActive = null;
+		activeCausticTag = null;
 	};
 	function causticStatus(): CausticWorkerStatus {
+		const stats = capacity.stats();
+		const activeOwn =
+			causticActive === null ? null : capacity.scratchFor(causticTag(causticActive.tokenId));
+		const pendingRetirement: Record<number, { gpu: number; cpu: number }> = {};
+		for (const [tag, bytes] of Object.entries(capacity.scratchByTag())) {
+			if (!tag.startsWith(CAUSTIC_TAG_PREFIX)) continue;
+			const tokenId = Number(tag.slice(CAUSTIC_TAG_PREFIX.length));
+			if (!Number.isFinite(tokenId)) continue;
+			if (causticActive !== null && tokenId === causticActive.tokenId) continue;
+			pendingRetirement[tokenId] = { gpu: bytes.gpu, cpu: bytes.cpu };
+		}
 		return {
 			active:
 				causticActive === null
@@ -461,10 +494,18 @@ export function createSceneHost(
 					: {
 							tokenId: causticActive.tokenId,
 							epoch: causticActive.epoch,
+							kind: causticActive.kind,
 							startedAtMs: causticActive.startedAtMs,
 							stopObservedAtMs: causticActive.token.stopObservedAtMs,
+							scratch: { gpu: activeOwn!.gpu, cpu: activeOwn!.cpu },
+							scratchOwners: activeOwn!.owners,
 						},
-			jobScratch: jobScratchNow(),
+			jobScratch: {
+				gpu: stats.byClass['job-scratch'].gpu,
+				cpu: stats.byClass['job-scratch'].cpu,
+			},
+			scratchOwners: stats.scratchOwners,
+			pendingRetirement,
 			lastExit: causticLastExit,
 			recentExits: causticRecentExits.slice(),
 			exits: causticExits,
@@ -860,7 +901,14 @@ export function createSceneHost(
 			causticResident += 1;
 			observers.onCausticResidency?.(causticResident);
 			let produced: CausticOutcome;
-			causticActive = { tokenId: token.id, epoch, startedAtMs: workerEpochMs(), token };
+			activeCausticTag = causticTag(token.id);
+			causticActive = {
+				tokenId: token.id,
+				epoch,
+				kind: 'caustic',
+				startedAtMs: workerEpochMs(),
+				token,
+			};
 			try {
 				produced = await produceCaustic(
 					scene,
@@ -883,21 +931,7 @@ export function createSceneHost(
 			} finally {
 				// `produceCaustic` has returned (its `finally` released the job-scratch
 				// lease); a replacement job cannot start until `token.settled`.
-				const exitedAtMs = workerEpochMs();
-				causticExits += 1;
-				causticLastExit = {
-					serial: causticExits,
-					tokenId: token.id,
-					epoch,
-					aborted: token.stopped || context.signal.aborted,
-					stopObservedAtMs: token.stopObservedAtMs ?? (context.signal.aborted ? exitedAtMs : null),
-					producerExitedAtMs: exitedAtMs,
-					jobScratchAtExit: jobScratchNow(),
-					scratchOwnersAtExit: capacity.stats().scratchOwners,
-				};
-				causticRecentExits.push(causticLastExit);
-				if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
-				causticActive = null;
+				recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'caustic');
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}
@@ -1057,7 +1091,14 @@ export function createSceneHost(
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
-				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
+				activeCausticTag = causticTag(id);
+				causticActive = {
+					tokenId: id,
+					epoch,
+					kind: 'allocate',
+					startedAtMs: workerEpochMs(),
+					token,
+				};
 				try {
 					const planning = {
 						scene,
@@ -1092,6 +1133,7 @@ export function createSceneHost(
 										...producing,
 										beginLook(plan) {
 											void endLook();
+											lookOwnerTag = causticTag(id);
 											look = beginCausticLook({ ...planning, plan });
 										},
 									},
@@ -1143,7 +1185,7 @@ export function createSceneHost(
 					const over = token.stopped || context.signal.aborted;
 					if (over || !reply?.ok) await endLook();
 					if (over) await endPlanarAhead();
-					recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
+					recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'allocate');
 				}
 			}
 		} finally {
@@ -1295,7 +1337,14 @@ export function createSceneHost(
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
-				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
+				activeCausticTag = causticTag(id);
+				causticActive = {
+					tokenId: id,
+					epoch,
+					kind: 'milestone',
+					startedAtMs: workerEpochMs(),
+					token,
+				};
 				if (!entry) {
 					const opening: OpenCausticContinuationInput = {
 						scene,
@@ -1314,8 +1363,14 @@ export function createSceneHost(
 					};
 					const early = takeLook();
 					const adopted =
-						early && sameEpoch(early.epoch, epoch) ? await early.adopt(opening) : null;
-					if (early && !adopted) await early.end();
+						early && sameEpoch(early.look.epoch, epoch) ? await early.look.adopt(opening) : null;
+					if (adopted && early?.ownerTag) {
+						capacity.retag(early.ownerTag, causticTag(id), {
+							onlyJobScratch: true,
+							onlyWithCpu: true,
+						});
+					}
+					if (early && !adopted) await early.look.end();
 					const opened = adopted ?? (await openCausticContinuation(opening));
 					if (!opened.ok) {
 						const outcome = opened.outcome;
@@ -1486,7 +1541,7 @@ export function createSceneHost(
 			if (token.stopped || context.signal.aborted) await endPlanarAhead();
 			if (causticRunning === token) causticRunning = null;
 			if (resident) {
-				recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
+				recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'milestone');
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}

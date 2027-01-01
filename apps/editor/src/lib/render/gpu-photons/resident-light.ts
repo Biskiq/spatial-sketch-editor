@@ -479,7 +479,8 @@ export async function createResidentLightSolver(
 				for (const buffer of cleared) enc.clearBuffer(buffer, 0, buffer.size);
 				device.queue.submit([enc.finish()]);
 			},
-			close: () => letGo(device, { buffers, objects, leases }),
+			// Buffers are destroyed immediately; host staging mappings end here while GPU bytes stay until retirement.
+			close: () => letGo(device, { buffers, objects, leases, hostGone: true }),
 		};
 	}
 	type Workshop = ReturnType<typeof workshop>;

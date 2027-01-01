@@ -184,7 +184,12 @@ export async function createGpuD1Solver(
 			return { rhs, incident, naiveProduct };
 		} finally {
 			restriction?.release();
-			void letGo(device, { objects: [group], buffers: bufs, leases: [projLease] });
+			void letGo(device, {
+				objects: [group],
+				buffers: bufs,
+				leases: [projLease],
+				hostGone: true,
+			});
 		}
 	};
 

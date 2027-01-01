@@ -138,12 +138,14 @@
 		};
 		const layoutUnit = envelope.units.layout;
 		const sceneUnit = envelope.units.scene;
+		const hourOffset = (options.localHour ?? 13) - 13;
 		const mirrorEntities = sceneUnit.data.entities
 			.filter((e) => e.id === 'exhibit-mirror-panel')
 			.map((e) => ({
 				...e,
 				position: [7.0, 1.4, 3.0] as [number, number, number],
-				rotation: [0, 0.15, 0] as [number, number, number],
+				// Physical geometry edit per swap so production reuse does not shortcut to gain-only relight.
+				rotation: [0, 0.15 + hourOffset * 0.08, 0] as [number, number, number],
 			}));
 		const studioLight = {
 			kind: 'light' as const,
@@ -153,7 +155,7 @@
 			color: '#fff4e0',
 			width: 1.6,
 			height: 0.8,
-			flux: { unit: 'lm' as const, value: Math.round(4800 + ((options.localHour ?? 13) - 13) * 400) },
+			flux: { unit: 'lm' as const, value: Math.round(4800 + hourOffset * 400) },
 			castShadow: true,
 			position: [7.0, 2.6, 5.0] as [number, number, number],
 			rotation: [-Math.PI / 2, 0, 0] as [number, number, number],

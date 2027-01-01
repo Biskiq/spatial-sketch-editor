@@ -69,7 +69,8 @@ export async function openScoring(
 	const made = await hasRoom(device, () => {
 		meta = device.createBuffer({ size: bytes, usage: USAGE.storage | USAGE.from | USAGE.to });
 	}).catch(() => false);
-	const release = () => void letGo(device, { buffers: meta ? [meta] : [], leases: [lease] });
+	const release = () =>
+		void letGo(device, { buffers: meta ? [meta] : [], leases: [lease], hostGone: true });
 	if (!made || !meta) {
 		release();
 		return null;
