@@ -127,7 +127,7 @@ function createFacade(
 			// snapshots draw outside of it and are never left out.
 			if (property === 'setAnimationLoop')
 				return (loop: ((time: number) => void) | null): unknown =>
-					target.setAnimationLoop(loop && pacer.pace(loop));
+					target.setAnimationLoop(pacer.pace(loop));
 			// Threlte calls dispose inside a synchronous try/catch and never awaits
 			// its result. The owner's idempotent retirement is the one disposal path.
 			if (property === 'dispose') return (): void => void retire();
@@ -212,6 +212,7 @@ export function createRendererGeneration(options: {
 	function retire(): Promise<void> {
 		if (retiring) return retirement;
 		retiring = true;
+		pacer.pace(null);
 		removeLossListener?.();
 		removeLossListener = null;
 		if (deadline !== null) {

@@ -10,10 +10,15 @@
 const AHEAD = 2;
 /** A device that has said nothing for so long is no reason to stop: it is lost, which others find out. */
 const STALL_MS = 1000;
+/**
+ * A page that was busy hears of frames that are long done only after its next tick. Within half a frame of
+ * the screen that tick is made up for; left out, it would cost a whole turn of a page that is that busy.
+ */
+const LATE_MS = 8;
 
 export type FramePacer = {
-	/** The loop with ticks left out while the GPU is behind. */
-	pace(tick: (time: number) => void): (time: number) => void;
+	/** The loop with ticks left out while the GPU is behind; the one before it gets no more of them. */
+	pace(tick: ((time: number) => void) | null): ((time: number) => void) | null;
 	stats(): { readonly ahead: number; readonly waited: number };
 };
 
@@ -29,22 +34,34 @@ export function createFramePacer(options: {
 	/** When each frame under way went out. */
 	const flying = new Set<{ readonly at: number }>();
 	let waited = 0;
+	/** The tick that was left out last. */
+	let missed: { readonly at: number; run(): void } | null = null;
+
+	function frameOf(tick: (time: number) => void, time: number): void {
+		missed = null;
+		for (const frame of flying) if (now() - frame.at > STALL_MS) flying.delete(frame);
+		if (flying.size >= ahead) {
+			waited += 1;
+			missed = { at: now(), run: () => frameOf(tick, time) };
+			return;
+		}
+		const before = drawn();
+		tick(time);
+		if (drawn() === before) return;
+		const work = done();
+		if (work === null) return;
+		const frame = { at: now() };
+		flying.add(frame);
+		const land = () => {
+			if (flying.delete(frame) && missed && now() - missed.at < LATE_MS) missed.run();
+		};
+		void work.then(land, land);
+	}
+
 	return {
-		pace: (tick) => (time) => {
-			for (const frame of flying) if (now() - frame.at > STALL_MS) flying.delete(frame);
-			if (flying.size >= ahead) {
-				waited += 1;
-				return;
-			}
-			const before = drawn();
-			tick(time);
-			if (drawn() === before) return;
-			const work = done();
-			if (work === null) return;
-			const frame = { at: now() };
-			flying.add(frame);
-			const land = () => void flying.delete(frame);
-			void work.then(land, land);
+		pace(tick) {
+			missed = null;
+			return tick && ((time) => frameOf(tick, time));
 		},
 		stats: () => ({ ahead: flying.size, waited }),
 	};

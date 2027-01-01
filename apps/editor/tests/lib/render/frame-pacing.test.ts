@@ -20,23 +20,43 @@ function rig(options: { readonly draws?: boolean; readonly ahead?: number; reado
 	const loop = pacer.pace((time) => {
 		ticks.push(time);
 		if (options.draws !== false) drawn += 1;
-	});
+	})!;
 	return { waiting, ticks, pacer, loop, pass: (ms: number) => void (clock += ms) };
 }
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('frame pacing', () => {
 	it('lets no more frames queue up than it may be ahead, and draws again once one is done', async () => {
-		const { waiting, ticks, pacer, loop } = rig();
+		const { waiting, ticks, pacer, loop, pass } = rig();
 		for (const time of [1, 2, 3, 4]) loop(time);
 		expect(ticks).toEqual([1, 2]);
 		expect(pacer.stats()).toEqual({ ahead: 2, waited: 2 });
+		pass(10);
 		waiting[0]!.land();
 		await turn();
 		loop(5);
 		loop(6);
 		// The view is that of the tick that draws, not of the ones left out.
 		expect(ticks).toEqual([1, 2, 5]);
+	});
+
+	it('makes up for a tick that only missed the news that a frame was done', async () => {
+		const { waiting, ticks, loop, pass } = rig();
+		for (const time of [1, 2, 3]) loop(time);
+		pass(2);
+		for (const { land } of waiting) land();
+		await turn();
+		// Once, however many were done.
+		expect(ticks).toEqual([1, 2, 3]);
+	});
+
+	it('makes up for none of a loop that was stopped', async () => {
+		const { waiting, ticks, pacer, loop } = rig();
+		for (const time of [1, 2, 3]) loop(time);
+		pacer.pace(null);
+		waiting[0]!.land();
+		await turn();
+		expect(ticks).toEqual([1, 2]);
 	});
 
 	it('does not count a tick that draws nothing', () => {
