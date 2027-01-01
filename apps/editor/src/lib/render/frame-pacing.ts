@@ -16,6 +16,12 @@ const AHEAD = 2;
  * the screen that tick is made up for; left out, it would cost a whole turn of a page that is that busy.
  */
 const LATE_MS = 8;
+/**
+ * A page that was busy for this long between two ticks could hear nothing of its frames, and the next
+ * thing that it is given may keep it as long again. It may then be one more frame ahead, which counts
+ * like every other: what moves under a hand would else stand still for each second turn of such a page.
+ */
+const DEAF_MS = 50;
 
 export type FramePacer = {
 	/** The loop with ticks left out while the GPU is behind; the one before it gets no more of them. */
@@ -38,13 +44,16 @@ export function createFramePacer(options: {
 	const { drawn, done, ahead = AHEAD, now = () => performance.now() } = options;
 	/** When each frame under way went out. */
 	const flying = new Set<{ readonly at: number }>();
+	let ticked = now();
 	let waited = 0;
 	/** The tick that was left out last. */
 	let missed: { readonly at: number; run(): void } | null = null;
 
 	function frameOf(tick: (time: number) => void, time: number): void {
 		missed = null;
-		if (flying.size >= ahead) {
+		const deaf = now() - ticked > DEAF_MS;
+		ticked = now();
+		if (flying.size >= ahead + (deaf ? 1 : 0)) {
 			waited += 1;
 			missed = { at: now(), run: () => frameOf(tick, time) };
 			return;

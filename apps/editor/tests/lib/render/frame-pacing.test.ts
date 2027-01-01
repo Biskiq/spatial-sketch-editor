@@ -50,6 +50,21 @@ describe('frame pacing', () => {
 		expect(ticks).toEqual([1, 2, 3]);
 	});
 
+	it('may be one more ahead after the page was too busy to hear of any, and never two', () => {
+		const { ticks, pacer, loop, pass } = rig();
+		for (const time of [1, 2, 3]) {
+			loop(time);
+			pass(16);
+		}
+		expect(ticks).toEqual([1, 2]);
+		for (const time of [4, 5, 6]) {
+			pass(110);
+			loop(time);
+		}
+		expect(ticks).toEqual([1, 2, 4]);
+		expect(pacer.stats()).toMatchObject({ ahead: 3, waited: 3 });
+	});
+
 	it('makes up for none of a loop that was stopped', async () => {
 		const { waiting, ticks, pacer, loop } = rig();
 		for (const time of [1, 2, 3]) loop(time);
@@ -89,14 +104,15 @@ describe('frame pacing', () => {
 			pass(1001);
 			loop(10 + i);
 		}
-		expect(ticks).toEqual([1, 2]);
-		expect(waiting).toHaveLength(2);
-		expect(pacer.stats()).toEqual({ ahead: 2, waited: 5, oldestMs: 5005 });
+		// One more after the first long turn, and then none.
+		expect(ticks).toEqual([1, 2, 10]);
+		expect(waiting).toHaveLength(3);
+		expect(pacer.stats()).toEqual({ ahead: 3, waited: 4, oldestMs: 5005 });
 		pass(10);
-		waiting[0]!.land();
+		for (const { land } of waiting.slice(0, 2)) land();
 		await turn();
 		loop(20);
 		expect(ticks.at(-1)).toBe(20);
-		expect(waiting).toHaveLength(3);
+		expect(waiting).toHaveLength(4);
 	});
 });
