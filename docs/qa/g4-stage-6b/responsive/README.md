@@ -8,9 +8,11 @@ Diagnostic evidence for independent review. Nothing here is a formal qualificati
 
 ## Result
 
-Medians, comparator → candidate. Input → done ends when the GPU has finished the frame that shows the input.
+Medians, comparator → candidate. The probe pairs the first pending pointer move with the next canvas submission and times its queue completion callback. It does not verify which pose or surface was drawn. “Present gap” below measures gaps between those callbacks within motion spans. The drag combines up to four seconds of concurrent edits with eight seconds of orbit after the edit.
 
-| World, step | Light shown, s | Settled, s | Input → done p50, ms | p95, ms | Present gap p95, ms | Longest gap, ms |
+Polling begins **after** input. “Generation observed” means a generation ID was present. “Stopped and shown” requires published status, an idle caustic controller and G3 shown. Neither proves a current final draw or terminal accuracy. The original final run snapshots for cold, drag and reverse report `missing-sampled-strata` in Gallery and `field-noise-missed` in Hall in both arms.
+
+| World, step | Generation observed, s | Stopped and shown, s | Input → done p50, ms | p95, ms | Present gap p95, ms | Longest gap, ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Hall, cold | 45.2 → 41.9 | 51.3 → 46.9 | 23 → 24 | 60 → 60 | 27 → 25 | 1321 → 953 |
 | Hall, drag | 40.8 → 36.7 | 47.2 → 41.9 | **240 → 114** | 368 → 374 | **121 → 130** | **188 → 247** |
@@ -25,9 +27,11 @@ Medians, comparator → candidate. Input → done ends when the GPU has finished
 
 **Worse than the comparator:** the present gaps of a Hall drag, and the Gallery's settling after a change of view (0.5–1.3 s, two runs, one of them slow throughout). No draw of a wrong epoch in any run.
 
-## Same numbers at a fixed design
+## Fixed design remained incomplete
 
-With reuse and repair off, a cold solve and a move on the Gallery give identical records in both arms: flux, field noise, pilots, D1 exchange, cells, ray counts, gathered light, planar flux and the whole accuracy summary. Only timings and the number of submissions differ. Both of these runs exited 1 *after* the two steps, because the final image capture found nothing, in either arm. So this compares records, not pixels.
+With reuse and repair off, the Gallery cold and move records agree on flux, field pilots, cells and ray counts at a non-final milestone. Both processes exited 1. The [last event of each step](./fixed-design-last-events.json), extracted from the original `timeline.json` events and companion `arm.json` raw rows, shows `worker-caustic-error` with a retained non-final publication, zero finals and null accuracy. Field noise and terminal results were absent. The exception's underlying cause is unresolved.
+
+`QUICK=1` skipped screenshots. The timeout was waiting for the worker's terminal replicate inventory at `/__capture`. Neither terminal parity nor pixel parity was established.
 
 GPU parity, `certify,balance,retain,resident,display,light` over `samples,gallery`, passes. Other parts and Worlds were not run.
 
@@ -58,12 +62,12 @@ Worker heap on a Hall cold + drag peaks at 1,316 MB in use. The comparator was n
 
 ## Limits
 
-- A drag misses the 33.3 ms present p95 on both Worlds, in both arms. Each tick of a Hall edit costs about 120 ms on the page thread, from live caustics, which is an accepted feature. G4 off was measured on an earlier Gallery set only (drag gap p95 59 ms). The 10% rule is **not** established for Hall.
+- A drag misses the 33.3 ms present p95 on both Worlds, in both arms. The suggested 120 ms live-caustic cost lacks a per-edit attribution trace. No matched final G4-off arm is included. The 10% rule is **not** established for Hall.
 - GPU pieces exceed 25 ms in both arms: p99 reaches 80 ms in the comparator and 144 ms in the candidate. The measure includes page draws, so it does not say whose pieces they are.
 - Cancellation to release of scratch (50 ms) and the 32 ms worker slice were not measured here.
 - One pass stalls for 0.3–1.6 s near the start in every arm, G4 off included. Cause unproven.
 - One probe run of the candidate and one of the comparator died on an error in the probe's own process. The message was lost, and it did not recur.
-- In `runs.json` only `who-*` rows say who used the GPU while a hand moved. Relayed light took at most 0.6 s of it in any step.
+- In `runs.json` only `who-*` rows say who used the GPU while a hand moved. These are callback intervals attributed by submitter, including page delays. Every Hall drag attribution row reports zero frame time despite hundreds of frame callbacks. The split cannot establish GPU execution cost.
 
 ## Reproduce
 
@@ -81,4 +85,4 @@ ONLY=certify,balance,retain,resident,display,light WORLDS=samples,gallery node a
 node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --mechanism=preview,epoch,interaction --diagnostic
 ```
 
-Faults and the fixed-design records come from [`live-timeline.mjs`](../../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs): `FAULT=before|after DRAWS=1 QUICK=1 STEPS=cold,move`, with `SURFACE=preview` for the Preview, and `REUSE=off REPAIR=off QUICK=1 STEPS=cold,move`.
+Faults and the fixed-design records come from [`live-timeline.mjs`](../../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs): `FAULT=before|after DRAWS=1 QUICK=1 STEPS=cold,move`, with `SURFACE=preview` for the Preview, and `REUSE=off REPAIR=off QUICK=1 CAPTURE=1 STEPS=cold,move`. For terminal diagnosis also set `SETTLE=1` and inspect the failure reason and final draw before comparing any values.
