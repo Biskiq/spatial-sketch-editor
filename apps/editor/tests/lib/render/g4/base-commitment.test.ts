@@ -131,6 +131,7 @@ describe('a base without the fine plan', () => {
 			},
 			'commitment-range-count:sun',
 		],
+		'an exponent of more roots': [(i) => (i.look.sources[1]!.exponent = 1), 'base-roots:sky'],
 		'a cap below the base': [(i) => (i.mostRoots = () => 2 ** 14), 'base-cap:sun'],
 		'aims of another stream': [(i) => (i.look.sources[1]!.aims!.stream = 'x'), 'base-aims:sky'],
 		'aims that pass their turn': [
@@ -151,6 +152,49 @@ describe('a base without the fine plan', () => {
 			'base-gather-source:sun',
 		],
 	};
+	/** Twice the roots for one source, said alike by all that says it, and by `but` as it was. */
+	const doubled = (look: Writable<Ws6BaseInput>['look'], id: string, but: readonly string[] = []) => {
+		const source = look.sources.find(({ sourceId }) => sourceId === id)!;
+		for (const entry of [...source.milestones, ...look.milestones[0]!.sources])
+			if (entry.sourceId === id && !but.includes('milestones')) {
+				entry.cumulativePerReplicate = entry.appendPerReplicate = 8192;
+				entry.cumulativeRootsTotal = entry.appendTotal = 65536;
+			}
+		for (const range of look.milestones[0]!.ranges)
+			if (range.sourceId === id && !but.includes('ranges')) range.count = 8192;
+		if (!but.includes('targetRoots')) source.targetRoots = 65536;
+		if (!but.includes('targetPerReplicate')) source.targetPerReplicate = 8192;
+		if (!but.includes('capRoots')) source.capRoots = 65536;
+		if (!but.includes('exponent')) source.exponent = 1;
+		if (!but.includes('workRoots')) look.workRoots += 32768;
+	};
+	it.each([
+		['the roots of a replicate', ['targetPerReplicate', 'exponent'], 'commitment-replicate-roots:sky'],
+		['nothing', [], 'base-roots:sky'],
+		['the ranges', ['ranges'], 'commitment-replicate-roots:sky'],
+		['the looks', ['milestones'], 'commitment-milestone-roots:sky'],
+		['the target', ['targetRoots'], 'commitment-source-roots:sky'],
+		['the cap', ['capRoots'], 'commitment-over-cap:sky'],
+		['the work', ['workRoots'], 'commitment-work'],
+	])('stays sealed for two turns of a source where %s says one', (_, but, issue) => {
+		const input = inputOf();
+		doubled(input.look, 'sky', but);
+		const made = commitWs6Base(input as Ws6BaseInput);
+		expect(made.ok || made.issues).toContain(issue);
+		expect(made.ok || made.issues).toContain('base-roots:sky');
+	});
+
+	it('stays sealed where the look may trace more than is reserved, or has the key of another', () => {
+		const over = inputOf();
+		over.look.sources[1]!.capRoots = 2 ** 25;
+		const capped = commitWs6Base(over as Ws6BaseInput);
+		expect(capped.ok || capped.issues).toContain('base-cap:sky');
+		const named = inputOf();
+		named.look.planKey = planOf([1, 1, 1]).planKey;
+		const made = commitWs6Base(named as Ws6BaseInput);
+		expect(made.ok || made.issues).toEqual(['plan-key-mismatch']);
+	});
+
 	it.each(Object.entries(WRONG))('stays sealed for %s', (_, [harm, issue]) => {
 		const input = inputOf();
 		harm(input);
@@ -237,6 +281,62 @@ describe('an extension', () => {
 		const made = extendWs6Base(commit(), input as Ws6ExtensionInput);
 		expect(made.ok).toBe(false);
 		expect(made.ok || made.issues).toContain(issue);
+	});
+
+	type Plan = Writable<Ws6ExtensionInput>['plan'];
+	const last = (plan: Plan, id: string) => plan.milestones.at(-1)!.ranges.filter((r) => r.sourceId === id);
+	/** Each leaves everything else that is said of the roots as it was. */
+	const SAID: Record<string, [(plan: Plan) => void, string]> = {
+		'roots of a replicate': [
+			(p) => (p.sources[1]!.targetPerReplicate /= 2),
+			'commitment-replicate-roots:sky',
+		],
+		'ranges that stop a turn early': [
+			(p) => {
+				for (const range of last(p, 'sky')) range.count -= 4096;
+			},
+			'commitment-replicate-roots:sky',
+		],
+		'an exponent': [(p) => (p.sources[1]!.exponent = 2), 'extension-roots:sky'],
+		'an appended total of the plan': [
+			(p) => (p.milestones[1]!.sources[1]!.appendTotal += 4096),
+			'commitment-milestone-roots:sky',
+		],
+		'a cumulative total of the source': [
+			(p) => (p.sources[1]!.milestones[1]!.cumulativeRootsTotal += 4096),
+			'commitment-milestone-roots:sky',
+		],
+		'a look that the source lacks': [
+			(p) => p.sources[1]!.milestones.pop(),
+			'commitment-milestone-roots:sky',
+		],
+		'the number of a look': [(p) => (p.milestones[1]!.step = 2), 'commitment-milestone-step:1'],
+		'a cap past what the base reserved': [
+			(p) => (p.sources[1]!.capRoots = 2 ** 25),
+			'extension-over-cap:sky',
+		],
+		'the key of another plan': [
+			(p) => (p.planKey = planOf([2, 2, 2]).planKey),
+			'plan-key-mismatch',
+		],
+	};
+	it.each(Object.entries(SAID))('is refused where the plan says otherwise by %s', (_, [harm, issue]) => {
+		const input = extensionInput();
+		harm(input.plan);
+		const made = extendWs6Base(commit(), input as Ws6ExtensionInput);
+		expect(made.ok || made.issues).toContain(issue);
+	});
+
+	it('counts what is traced against the cap, whatever the plan says of it', () => {
+		const input = inputOf();
+		input.mostRoots = () => 2 ** 17;
+		const wide = extensionInput();
+		for (const source of wide.plan.sources) {
+			source.targetPerReplicate = 2 ** 14;
+			source.capRoots = 2 ** 17;
+		}
+		const made = extendWs6Base(commit(input), wide as Ws6ExtensionInput);
+		expect(made.ok || made.issues).toContain('extension-over-cap:sun');
 	});
 
 	it('is refused over the cap that the base reserved', () => {

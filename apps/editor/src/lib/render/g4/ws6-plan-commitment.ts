@@ -16,16 +16,18 @@ import {
 } from './gather-populations';
 import { hashString128 } from './measure-stage';
 import { PATH_CYCLE, validPlannedAims, type PlannedAims } from './path-budgets';
-import type {
-	Ws6MilestoneRange,
-	Ws6PartitionRefinement,
-	Ws6ProductionPlan,
+import {
+	verifyWs6PlanForm,
+	type Ws6MilestoneRange,
+	type Ws6PartitionRefinement,
+	type Ws6ProductionPlan,
 } from './ws6-allocation';
 
 /**
  * Where the ranges of a plan, read one by one, are not exactly what it commits to. Each replicate of a
  * source runs from zero without a gap or a repeat, and all of them are of one length at every look:
- * the spread over them is the error of the light.
+ * the spread over them is the error of the light. Whatever else says how many roots there are has to say
+ * what the ranges do.
  */
 export function ws6CommitmentIssues(plan: Ws6ProductionPlan, commitRoots: number): string[] {
 	const issues = new Set<string>();
@@ -36,6 +38,8 @@ export function ws6CommitmentIssues(plan: Ws6ProductionPlan, commitRoots: number
 	);
 	if (next.size !== plan.sources.length) issues.add('commitment-source-named-twice');
 	for (const [step, milestone] of plan.milestones.entries()) {
+		const before = new Map([...next].map(([sourceId, ends]) => [sourceId, ends[0]!]));
+		if (milestone.step !== step) issues.add(`commitment-milestone-step:${step}`);
 		for (const { sourceId, replicateIndex, firstOrdinal, count } of milestone.ranges) {
 			const ends = next.get(sourceId);
 			if (!ends) {
@@ -61,7 +65,23 @@ export function ws6CommitmentIssues(plan: Ws6ProductionPlan, commitRoots: number
 			if (ends.some((end) => end !== ends[0]))
 				issues.add(`commitment-unequal-replicates:${sourceId}`);
 			const said = milestone.sources.filter((entry) => entry.sourceId === sourceId);
-			if (said.length !== 1 || said[0]!.cumulativePerReplicate !== ends[0])
+			const roots = {
+				step,
+				cumulativePerReplicate: ends[0]!,
+				cumulativeRootsTotal: ends[0]! * replicateCount,
+				appendPerReplicate: ends[0]! - before.get(sourceId)!,
+				appendTotal: (ends[0]! - before.get(sourceId)!) * replicateCount,
+			};
+			// A source that has all its roots is in no later look of its own.
+			const own = plan.sources.find((source) => source.sourceId === sourceId)!.milestones;
+			if (roots.appendTotal > 0 ? !own[step] : own[step]) said.length = 0;
+			else if (own[step]) said.push(own[step]);
+			if (
+				said.length !== (own[step] ? 2 : 1) ||
+				said.some((entry) =>
+					(Object.keys(roots) as (keyof typeof roots)[]).some((key) => entry[key] !== roots[key]),
+				)
+			)
 				issues.add(`commitment-milestone-roots:${sourceId}`);
 		}
 	}
@@ -69,9 +89,13 @@ export function ws6CommitmentIssues(plan: Ws6ProductionPlan, commitRoots: number
 	for (const source of plan.sources) {
 		const traced = next.get(source.sourceId)!.reduce((sum, end) => sum + end, 0);
 		work += traced;
+		if (source.targetPerReplicate * replicateCount !== traced)
+			issues.add(`commitment-replicate-roots:${source.sourceId}`);
 		if (source.targetRoots !== traced) issues.add(`commitment-source-roots:${source.sourceId}`);
 		if (!Number.isSafeInteger(source.capRoots) || traced > source.capRoots)
 			issues.add(`commitment-over-cap:${source.sourceId}`);
+		if (source.milestones.length > plan.milestones.length)
+			issues.add(`commitment-milestone-roots:${source.sourceId}`);
 	}
 	if (plan.workRoots !== work) issues.add('commitment-work');
 	return [...issues];
@@ -232,7 +256,10 @@ function designIssues(inputs: readonly Ws6DesignInput[], stream: string): string
 export function commitWs6Base(input: Ws6BaseInput): Committed<{ base: Ws6BaseCommitment }> {
 	const { look, gather } = input;
 	const rootsPerReplicate = WS6_BASE_TURNS * PATH_CYCLE;
-	const issues = new Set(ws6CommitmentIssues(look, rootsPerReplicate));
+	const issues = new Set([
+		...verifyWs6PlanForm(look).issues,
+		...ws6CommitmentIssues(look, rootsPerReplicate),
+	]);
 	if (look.replicateCount !== WS6_BASE_REPLICATES) issues.add('base-replicates');
 	if (look.milestones.length !== 1) issues.add('base-not-one-look');
 	if (look.terminalTargets) issues.add('base-names-goals');
@@ -253,10 +280,22 @@ export function commitWs6Base(input: Ws6BaseInput): Committed<{ base: Ws6BaseCom
 	// What the pilots did not see may still be there.
 	if (look.deterministicZeroSources.length > 0) issues.add('base-zero-by-pilot');
 
-	const sources = look.sources.map(({ sourceId, targetPerReplicate, aims }) => {
-		const most = input.mostRoots(sourceId) / WS6_BASE_REPLICATES;
-		if (targetPerReplicate !== rootsPerReplicate) issues.add(`base-roots:${sourceId}`);
-		if (!Number.isSafeInteger(most) || most < rootsPerReplicate) issues.add(`base-cap:${sourceId}`);
+	const traced = look.milestones.flatMap(({ ranges }) => ranges);
+	const sources = look.sources.map(({ sourceId, exponent, targetPerReplicate, capRoots, aims }) => {
+		const reserved = input.mostRoots(sourceId);
+		const most = reserved / WS6_BASE_REPLICATES;
+		// What is traced decides, and what the look says of it has to be the same.
+		if (
+			!same(
+				traced.filter((range) => range.sourceId === sourceId).map(rangeOf),
+				baseRangesOf(sourceId, WS6_BASE_REPLICATES, rootsPerReplicate),
+			) ||
+			targetPerReplicate !== rootsPerReplicate ||
+			exponent !== 0
+		)
+			issues.add(`base-roots:${sourceId}`);
+		if (!Number.isSafeInteger(most) || most < rootsPerReplicate || capRoots > reserved)
+			issues.add(`base-cap:${sourceId}`);
 		if (aims && (!validPlannedAims(aims) || aims.stream !== input.stream))
 			issues.add(`base-aims:${sourceId}`);
 		return { sourceId, aims: aims ?? null, mostPerReplicate: most };
@@ -330,7 +369,7 @@ export type Ws6ExtensionInput = {
 
 /** Where a whole plan is not this base and whole turns after it. */
 function planIssues(base: Ws6BaseCommitment, plan: Ws6ProductionPlan): string[] {
-	const issues = ws6CommitmentIssues(plan, base.turn);
+	const issues = [...verifyWs6PlanForm(plan).issues, ...ws6CommitmentIssues(plan, base.turn)];
 	if (plan.replicateCount !== base.replicateCount) issues.push('extension-replicates');
 	if (!same(plan.partitionRefinement, base.partition)) issues.push('extension-partition');
 	const ids = (own: readonly { readonly sourceId: string }[]) =>
@@ -340,18 +379,21 @@ function planIssues(base: Ws6BaseCommitment, plan: Ws6ProductionPlan): string[] 
 		const own = plan.sources.find((source) => source.sourceId === sourceId);
 		if (!own) continue;
 		if (!same(own.aims, aims)) issues.push(`extension-aims:${sourceId}`);
-		if (own.targetPerReplicate > mostPerReplicate) issues.push(`extension-over-cap:${sourceId}`);
+		// Both what it traces and what it says that it may trace: the base reserved no more.
+		const roots = plan.milestones
+			.flatMap(({ ranges }) => ranges)
+			.filter((range) => range.sourceId === sourceId)
+			.reduce((sum, { count }) => sum + count, 0);
+		const most = mostPerReplicate * base.replicateCount;
+		if (!(roots <= most && own.capRoots <= most)) issues.push(`extension-over-cap:${sourceId}`);
+		if (roots !== base.rootsPerReplicate * base.replicateCount * 2 ** own.exponent)
+			issues.push(`extension-roots:${sourceId}`);
 	}
 	const first = plan.milestones[0]?.ranges ?? [];
 	const owed = base.sources.flatMap(({ sourceId }) =>
-		Array.from({ length: base.replicateCount }, (_, replicateIndex) => ({
-			sourceId,
-			replicateIndex,
-			firstOrdinal: 0,
-			count: base.rootsPerReplicate,
-		})),
+		baseRangesOf(sourceId, base.replicateCount, base.rootsPerReplicate),
 	);
-	if (!same(first.map(rangeOf), owed.map(rangeOf))) issues.push('extension-other-base-roots');
+	if (!same(first.map(rangeOf), owed)) issues.push('extension-other-base-roots');
 	return issues;
 }
 const rangeOf = ({ sourceId, replicateIndex, firstOrdinal, count }: Ws6MilestoneRange) => [
@@ -360,6 +402,11 @@ const rangeOf = ({ sourceId, replicateIndex, firstOrdinal, count }: Ws6Milestone
 	firstOrdinal,
 	count,
 ];
+/** All that a base traces of a source: in each replicate one run from zero. */
+const baseRangesOf = (sourceId: string, replicates: number, count: number) =>
+	Array.from({ length: replicates }, (_, replicateIndex) =>
+		rangeOf({ sourceId, replicateIndex, firstOrdinal: 0, count }),
+	);
 
 /**
  * What a whole plan appends to a base. It is given nothing of what the base saw, and refuses a plan
