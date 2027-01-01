@@ -30,7 +30,7 @@ describe('frame pacing', () => {
 		const { waiting, ticks, pacer, loop, pass } = rig();
 		for (const time of [1, 2, 3, 4]) loop(time);
 		expect(ticks).toEqual([1, 2]);
-		expect(pacer.stats()).toEqual({ ahead: 2, waited: 2 });
+		expect(pacer.stats()).toEqual({ ahead: 2, waited: 2, oldestMs: 0 });
 		pass(10);
 		waiting[0]!.land();
 		await turn();
@@ -72,16 +72,31 @@ describe('frame pacing', () => {
 		expect(ticks).toEqual([1, 2, 3, 4]);
 	});
 
-	it('goes on after a frame that failed or was never heard of again', async () => {
-		const { waiting, ticks, loop, pass } = rig({ ahead: 1 });
+	it('goes on after a frame that failed', async () => {
+		const { waiting, ticks, loop } = rig({ ahead: 1 });
 		loop(1);
 		waiting[0]!.fail();
 		await turn();
 		loop(2);
 		loop(3);
 		expect(ticks).toEqual([1, 2]);
-		pass(1001);
-		loop(4);
-		expect(ticks).toEqual([1, 2, 4]);
+	});
+
+	it('counts a frame as under way for as long as the GPU has not finished it', async () => {
+		const { waiting, ticks, pacer, loop, pass } = rig();
+		for (const time of [1, 2]) loop(time);
+		for (let i = 0; i < 5; i++) {
+			pass(1001);
+			loop(10 + i);
+		}
+		expect(ticks).toEqual([1, 2]);
+		expect(waiting).toHaveLength(2);
+		expect(pacer.stats()).toEqual({ ahead: 2, waited: 5, oldestMs: 5005 });
+		pass(10);
+		waiting[0]!.land();
+		await turn();
+		loop(20);
+		expect(ticks.at(-1)).toBe(20);
+		expect(waiting).toHaveLength(3);
 	});
 });
