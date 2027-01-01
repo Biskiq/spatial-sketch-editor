@@ -542,7 +542,9 @@ try {
 				report('resident');
 				// Counted by the kernel as the CPU counts them; from notes never more, where paths are the same.
 				const counts = sum.scored?.apart <= APART[name] && (roots > 65536 || sum.scoredOfNotes?.apart <= APART[name]);
-				const pass = !sum.refused && counts && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
+				// When the goals are known changes no count, and what is handed on of a root is what the kernel saw of it.
+				const support = sum.scoredInTwo === 0 && sum.byRoot?.apart <= 2 * APART[name] * sum.byRoot?.lit && sum.single?.replayApart === 0 && sum.single.replayed >= sum.single.overflowing - sum.single.kernelApart;
+				const pass = !sum.refused && counts && support && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
 			}
@@ -590,6 +592,7 @@ try {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots), [name, Number(process.env.ROOTS ?? PREFIX)]);
 			for (const { edit, apart, ...sum } of edits) {
 				report('resident-repair');
+				if (sum.support.apart > 0) apart.push(`${sum.support.apart} lit roots`);
 				failed ||= apart.length > 0;
 				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} resident repaired, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
 			}
@@ -611,6 +614,7 @@ try {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots, true), [name, Number(process.env.ROOTS ?? PREFIX)]);
 			for (const { edit, apart, ...sum } of edits) {
 				report('resident-repair');
+				if (sum.support.apart > 0) apart.push(`${sum.support.apart} lit roots`);
 				failed ||= apart.length > 0;
 				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} shaken, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
 			}
