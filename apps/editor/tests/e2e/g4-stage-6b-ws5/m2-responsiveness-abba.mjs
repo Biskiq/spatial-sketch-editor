@@ -482,20 +482,30 @@ async function runBackend(baseUrl, backend) {
 				? pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]))
 				: { n: 0, mean: 0, ci95Low: 0, ci95High: 0 };
 
-		// Measure a warm physical-edit swap duration (with reuse enabled): warm up on
-		// swap 0, then time swap 1 so shader/pipeline warm-up does not inflate the
-		// span. Cancellation trials use swaps 2..swapCount-1 so they never repeat a
-		// settled calibration swap.
+		// Measure a warm physical-edit worker solve duration (with reuse enabled):
+		// warm up on swap 0, then time swap 1 using the worker's own lastExit so the
+		// cancellation span matches the actual worker-active window. Cancellation
+		// trials use swaps 2..swapCount-1 so they never repeat a settled calibration swap.
 		const warmSwapSolveMs = await page.evaluate(async () => {
 			const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			const workerStatus = () =>
+				window.__biskiqWorldQualification?.stage?.causticWorkerStatus?.() ?? Promise.resolve(null);
 			const settleSwap = async (swapIndex) => {
 				const before = window.g4Control.readState()?.stage?.caustic?.published ?? 0;
+				const startEpochMs = performance.timeOrigin + performance.now();
 				const t0 = performance.now();
 				window.g4Exhibition.swapPrepared(swapIndex);
 				const deadline = t0 + 60_000;
 				while (performance.now() < deadline) {
 					const c = window.g4Control.readState()?.stage?.caustic;
-					if ((c?.published ?? 0) > before && !c?.running) return Math.round(performance.now() - t0);
+					if ((c?.published ?? 0) > before && !c?.running) {
+						const st = await workerStatus();
+						const workerMs =
+							st?.lastExit && st.lastExit.producerExitedAtMs > startEpochMs
+								? Math.round(st.lastExit.producerExitedAtMs - startEpochMs)
+								: Math.round(performance.now() - t0);
+						return workerMs;
+					}
 					await pause(25);
 				}
 				return null;

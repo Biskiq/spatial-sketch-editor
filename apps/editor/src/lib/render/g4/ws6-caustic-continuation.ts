@@ -4885,13 +4885,18 @@ async function runProductionSession(
 					});
 					const came = await untilHalted(tracing);
 					traced = came?.value ?? null;
-					// Nobody is left to take light that comes after the solve has gone.
-					if (!came)
-						void tracing.then(
-							(late) => late && 'kept' in late && late.kept.letGo(),
-							() => {},
-						);
+					// End the session immediately on halt and drain `tracing` so its `finally`
+					// releases `gpu-scored-roots` and `gpu-resident-photons` CPU scratch before exit.
+					if (!came) {
+						residentSession.end();
+						const late = await tracing.catch(() => null);
+						if (late && 'kept' in late) late.kept.letGo();
+					}
 				}
+			}
+			if (halted()) {
+				residentSession.end();
+				await aheadDone.catch(() => {});
 			}
 			tracedAhead.delete(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
 			timings['resident-trace'] = (timings['resident-trace'] ?? 0) + (performance.now() - tRes0);
