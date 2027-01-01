@@ -2,6 +2,108 @@
 
 Diagnostic evidence for independent review. Nothing here is a formal qualification. Base Apple M2, 16 GB, headless Chromium, observed WebGPU.
 
+## Assignment 3A
+
+The corrected candidate, for independent review. Everything from [First submission](#first-submission) on describes the head that review rejected, and is kept as corrected by that review.
+
+- **Comparator:** `c1c6ec307`. **Frozen candidate:** `bb1da443b`. Evidence and documents alone follow it.
+- **Rows:** [`runs-3a.json`](./runs-3a.json). Rows name their own commit where it is earlier than the frozen one.
+
+### Fixed design
+
+Reuse and repair off, every step complete with a final draw and terminal evidence in both arms. Every stored list is compared by count and digest.
+
+| Step | Lists | Lists that differ | Met / missed / unsupported, comparator → candidate |
+| --- | ---: | --- | --- |
+| Gallery, cold | 35 | `planKey`, `forward/slots` of five sources | 1824 / 6285 / 130255, same |
+| Gallery, move | 35 | `planKey`, `forward/slots` of three lamps | 1821 / 6391 / 130164, same |
+| Hall, cold | 37 | `planKey`, `forward/slots` of five sources | 12185 → **12188** / 12596 / 250535 → **250532** |
+
+`forward/slots` counts the distinct roots that lit each goal in each replicate. The comparator counted too few when a goal arrived after its roots had been scored (`d9e167dd5`). Three Hall goals now have enough support. That this follows from the counts is inferred: they are the only evidence lists that differ. The counts were checked against an independent replay on the CPU, root by root: 11 resident and 33 repair reports agree, and a replay with its overflow handling removed fails.
+
+**Not covered:** a Hall move, which crashes the comparator's page in this diagnostic, and the CPU and stochastic modes in Hall.
+
+### Interaction
+
+Edits and orbit are separate steps. An input is matched with the first frame drawn from its pose or a later one. Three runs of each arm in Hall, two in Gallery. Ranges over the runs, ms unless stated.
+
+| World, measure | Comparator | Candidate |
+| --- | ---: | ---: |
+| Hall orbit, input → GPU done p50 | 209–219 | **96–98** |
+| Hall orbit, p95 | 245–252 | **125–128** |
+| Hall orbit, present gap p95 | 48–51 | 46–47 |
+| Hall edit, input → GPU done p50 | 527–530 | 427–491 |
+| Hall edit, present gap p50 / p95, same-time frames merged | 133–134 / 149–155 | 108–128 / **125–181** |
+| Hall cold, light shown / settled, s | 49–50 / 57–58 | 41–42 / 49–50 |
+| Gallery orbit, input → GPU done p50 | 160–198 | **72–78** |
+| Gallery orbit, present gap p95 | 36–46 | 34–35 |
+| Gallery edit, input → GPU done p50 | 259–262 | **112–114** |
+| Gallery cold, input → GPU done p95 | 117–129 | **237–243** |
+| Gallery cold, light shown / settled, s | 29 / 33 | 26–27 / 31 |
+
+Matched Hall orbit controls at `9266d934a`, one run each without live caustics and without G4: present gap p95 is 46–53 with everything, 29 without live caustics and 24 without G4. Live caustics are most of the cost of a frame.
+
+### Cancellation, Hall
+
+40 of 40 stopped solves were confirmed (`774191a6d`, with temporary timing marks in the worker). Stop request to release of CPU scratch: p95 **30 ms**, slowest 114 ms, where the stop left the page 100 ms late. The time from the edit itself, which includes its preparation on the page, is p50 199 and p95 264 ms. Memory on the GPU follows later, 95–690 ms seen. An earlier run had one exit of 260 ms with no cause found. It did not recur in the next 80.
+
+### Worker tasks over 32 ms, Hall cold, one run each
+
+| | Count | Total, ms | Longest, ms |
+| --- | ---: | ---: | ---: |
+| Comparator | 62 | 4,701 | 449 |
+| Candidate | 33 | 1,519 | 69 |
+
+Zero is asked for, so this is **not met**. Four of the 33 are mostly garbage collection. The display update mutates light after it begins and has no safe place to pause yet. The rest are many small causes.
+
+### Recovery and ownership
+
+- **Repeated relay failure:** light is withheld as `relay-failed`, a real edit starts a fourth solve, and caustics and terminal evidence return without a crash. One Gallery run.
+- **Coarse parents:** five steps over Gallery Stage and Preview, cold and edited, and Hall Stage cold. The 16–19 GPU buffers of each light are unchanged from installation to release, and release follows the replacement's installation. No draw of a wrong epoch. An overwritten word is caught.
+- **Limit:** an edit releases the old World's light in the worker 14–19 s before the new one is ready, in both arms.
+
+### Inherited residuals
+
+1. Present gap p95 of Hall orbit and edits is over 33.3 ms, and over 110% of G4 off.
+2. Worker tasks over 32 ms.
+3. The old light goes before the new one is ready after an edit.
+4. An edit holds the page for about 110 ms in Hall, most of it in the Layout compiler.
+5. Mapped bytes and peak GPU memory in Hall are about the same: 170.5 and 177.5 MB mapped in the two arms, and a peak of 1,565 MB in both.
+
+### Possible candidate regressions
+
+1. Hall edits: present gap p95 was worse in two runs of three (176 and 181 against 149–155 ms). Each rests on about 55 gaps, and three or four of them decide it. The median is better in all three.
+2. Gallery cold: input p95 was worse in both runs (237–243 against 117–129 ms). Both arms have the same stalls of about 0.4 and 1.2 s. More inputs fell in waits over 100 ms in the candidate (88 and 59, against 53 and 29). Cause not established.
+
+### Proposed transfers
+
+- **Returned light to CP17.** Approved in principle on condition of fixed-physics parity. The [closure criteria](../../../plans/t2-light-and-form/g4-ledger.md#returned-light-transfer) are still proposed.
+- **C24** is unchanged and its experiment is deferred.
+
+### Checks
+
+At `bb1da443b`: types, lint, docs, harness, build, architecture 298, fast 10,088, witnesses 10 of 10, and GPU parity for `certify,balance,retain,resident,display,light` over samples and Gallery. Mounted preview, epoch and interaction: 105 of 105 (diagnostic), from a clean checkout of the same commit.
+
+### Reproduce
+
+`ED` is the editor of a clean checkout of the arm. Put `node tools/qualification/coord.mjs run --class=gpu-timing --owner=review --label=3a --` before each.
+
+```bash
+OUT=/tmp/g4 WORLD=hall SETTLE=cold STEPS=cold,edit,orbit node apps/editor/tests/e2e/g4-stage-6b/responsive/responsive.mjs candidate
+```
+
+```bash
+OUT=/tmp/g4 WORLD=hall SETTLE=cold STEPS=cold,cancel TRIALS=40 node apps/editor/tests/e2e/g4-stage-6b/responsive/responsive.mjs cancel
+```
+
+```bash
+SETTLE=1 REUSE=off REPAIR=off DIGEST=slots LIMIT=240 STEPS=cold,move OUT=/tmp/g4 ED=$PWD/apps/editor node broad-research/constructive-optics/g4-transport-experiments/live-timeline/live-timeline.mjs fixed
+```
+
+`LIVE=off` and `G4=off` give the controls of the first command. For Hall, the last one takes `'LOAD={"variant":"hall"}' POSE=hall CAMERA=hallLower STEPS=cold`.
+
+## First submission
+
 - **Comparator:** `c1c6ec307`.
 - **Timed candidate:** `d719f50d7`, rebased without a change of patch to `5ac75c755`. The `who-*` rows were timed at `5ac75c755`, with the corrected labels of `d31b6f916`.
 - **Rows:** [`runs.json`](./runs.json) has every run of the final paired set, with its load at the start. Three runs of each arm in Hall, two in Gallery.
