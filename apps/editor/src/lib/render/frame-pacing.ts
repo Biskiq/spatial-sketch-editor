@@ -20,7 +20,11 @@ const LATE_MS = 8;
 export type FramePacer = {
 	/** The loop with ticks left out while the GPU is behind; the one before it gets no more of them. */
 	pace(tick: ((time: number) => void) | null): ((time: number) => void) | null;
-	stats(): { readonly ahead: number; readonly waited: number; /** How long the oldest frame has been under way. */ readonly oldestMs: number };
+	stats(): {
+		readonly ahead: number;
+		readonly waited: number /** How long the oldest frame has been under way. */;
+		readonly oldestMs: number;
+	};
 };
 
 export function createFramePacer(options: {
