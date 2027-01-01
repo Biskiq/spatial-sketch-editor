@@ -25,7 +25,7 @@ Single targeted mounted WebGPU run (`G4_6B_CANCEL_SPAN_MS=2400`, `--cancel-only 
 | Armed by scratch owner | `g4-caustic-producer` (40), `g4-scored-table` (17), `g4-scored-roots` (17), `gpu-resident-photons` (14), `g4-operator-topology` (14), `gpu-pilot-sums` (11), `gpu-scored-roots` (1), `gpu-resident-field-ops` (1), `gpu-resident-light` (1) |
 | Unexplained worker CPU scratch beyond active token + display tile | **0 bytes** at arming across all 40 trials; **0 bytes** at exit across all 40 trials |
 | Worker-reported request → exit (nearest-rank) | **p50 7.6 ms**, **p95 35.8 ms**, **max 40.8 ms** (limit ≤ 50 ms) |
-| Poll-observed request → exit p95 | 35.1 ms (conservative upper bound) |
+| Poll-observed request → confirmation p95 | 35.1 ms on the page clock. Five poll durations were 0.6–1.8 ms shorter than the corresponding cross-clock worker durations. The cause is unresolved, so this series cannot serve as a strict upper bound on the reported worker times. The gate uses the worker series. |
 | Token GPU scratch after exit | 17 confirmed aborts had zero GPU scratch at exit. The other 23 were observed clear on subsequent polls. Including zeros, p50 7.9 ms, p95 20.5 ms, max 23.4 ms. |
 | Unrelated display tile (`gpu-resident-tile`) | 65,552 CPU bytes at all 40 confirmed exits, cleanly separated from token scratch |
 | Disposition (`sabDisposition`) | `message-channel-abort` (`allPassed: true`, `maxCancelP95Ms: 35.8`, `coopCoepRequired: false`) |
