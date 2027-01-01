@@ -1621,7 +1621,7 @@ export function createSceneHost(
 				if (entry && reply === null && request.extendsPlanKey !== undefined && entry.provisional) {
 					entry.busy = true;
 					entry.token = token;
-					const refused = (await entry.continuation.extend?.({
+					const refused = await entry.continuation.extend({
 						scene,
 						d1: diffuse,
 						id,
@@ -1635,7 +1635,7 @@ export function createSceneHost(
 						realizationKey: request.realizationKey,
 						epochKey: request.epochKey,
 						captureKey: request.captureKey,
-					})) ?? { status: 'withheld', reason: 'ws6-extension-unsupported' };
+					});
 					entry.busy = false;
 					entry.token = null;
 					if (refused === null) {

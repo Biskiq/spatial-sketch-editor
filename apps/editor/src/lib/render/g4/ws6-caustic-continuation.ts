@@ -418,7 +418,7 @@ export type CausticContinuation = {
 	 * Takes the whole plan as what follows the base that was opened. A refusal says why it cannot, and
 	 * leaves nothing of the extension begun.
 	 */
-	extend?(input: OpenCausticContinuationInput): Promise<CausticContinuationRefusal | null>;
+	extend(input: OpenCausticContinuationInput): Promise<CausticContinuationRefusal | null>;
 };
 
 export type OpenCausticContinuationInput = {
@@ -6584,6 +6584,10 @@ async function runProductionSession(
 						sliceClock.beginUnit(SESSION_PHASE);
 						scoring = await openScoringOfPlan();
 						chargeScoring();
+						// The base is on the screen by now, and the records of its roots are counted on
+						// this thread, so the GPU traces what is appended meanwhile.
+						const whole = ws6ExtendedPlan(plan!);
+						traceAhead(whole.milestones[1]!.ranges, whole.replicateCount);
 						if (scoring) {
 							const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);
 							for (const { sourceId } of plan!.sources) {
@@ -6607,7 +6611,7 @@ async function runProductionSession(
 						deferred.release();
 						deferred = null;
 						committed = null;
-						walked = ws6ExtendedPlan(plan!);
+						walked = whole;
 						labels.add('ws6-base-extended');
 						return null;
 					} finally {
