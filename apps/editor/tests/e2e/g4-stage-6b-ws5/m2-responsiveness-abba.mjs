@@ -106,11 +106,11 @@ async function waitCanvasReady(page, timeoutMs = 120_000) {
  * token's own CPU `job-scratch` == 0 (sampled before any replacement job).
  * GPU retirement for that token is independently observed afterward.
  */
-async function measureRealCancellation(page, sampleIdx, delayMs, swapCount) {
+async function measureRealCancellation(page, sampleIdx, delayMs, swapOffset, swapPoolCount) {
 	return page.evaluate(
-		async ([idx, delay, count]) => {
-			const startSwap = (idx * 2) % count;
-			const cancelSwap = (idx * 2 + 1) % count;
+		async ([idx, delay, offset, count]) => {
+			const startSwap = offset + ((idx * 2) % count);
+			const cancelSwap = offset + ((idx * 2 + 1) % count);
 			window.g4Exhibition.swapPrepared(startSwap);
 			if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
 			const caustic = window.g4Control.readState()?.stage?.caustic;
@@ -129,7 +129,7 @@ async function measureRealCancellation(page, sampleIdx, delayMs, swapCount) {
 				milestones: caustic?.ws6Milestones ?? null,
 			};
 		},
-		[sampleIdx, delayMs, swapCount],
+		[sampleIdx, delayMs, swapOffset, swapPoolCount],
 	);
 }
 
@@ -454,7 +454,7 @@ async function runBackend(baseUrl, backend) {
 			}
 		}
 
-		const swapHours = [9.5, 10.5, 11.5, 12.5, 14.0, 15.0];
+		const swapHours = [8.5, 9.0, 9.5, 10.5, 11.5, 12.5, 14.0, 15.0];
 		const swapCount = await page.evaluate(
 			(hours) => window.g4Exhibition.prepareSwaps(hours),
 			swapHours,
@@ -482,22 +482,29 @@ async function runBackend(baseUrl, backend) {
 				? pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]))
 				: { n: 0, mean: 0, ci95Low: 0, ci95High: 0 };
 
-		// Measure one warm physical-edit swap duration (with reuse enabled) so the
-		// cancellation schedule spans early, mid, and late phases of the actual solve
-		// rather than cold initial startup time.
+		// Measure a warm physical-edit swap duration (with reuse enabled): warm up on
+		// swap 0, then time swap 1 so shader/pipeline warm-up does not inflate the
+		// span. Cancellation trials use swaps 2..swapCount-1 so they never repeat a
+		// settled calibration swap.
 		const warmSwapSolveMs = await page.evaluate(async () => {
 			const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-			const before = window.g4Control.readState()?.stage?.caustic?.published ?? 0;
-			const t0 = performance.now();
-			window.g4Exhibition.swapPrepared(0);
-			const deadline = t0 + 60_000;
-			while (performance.now() < deadline) {
-				const c = window.g4Control.readState()?.stage?.caustic;
-				if ((c?.published ?? 0) > before && !c?.running) return Math.round(performance.now() - t0);
-				await pause(25);
-			}
-			return null;
+			const settleSwap = async (swapIndex) => {
+				const before = window.g4Control.readState()?.stage?.caustic?.published ?? 0;
+				const t0 = performance.now();
+				window.g4Exhibition.swapPrepared(swapIndex);
+				const deadline = t0 + 60_000;
+				while (performance.now() < deadline) {
+					const c = window.g4Control.readState()?.stage?.caustic;
+					if ((c?.published ?? 0) > before && !c?.running) return Math.round(performance.now() - t0);
+					await pause(25);
+				}
+				return null;
+			};
+			await settleSwap(0);
+			return await settleSwap(1);
 		});
+		const cancelSwapOffset = swapCount >= 4 ? 2 : 0;
+		const cancelSwapPool = Math.max(2, swapCount - cancelSwapOffset);
 		const cancelSpanMs =
 			CANCEL_SPAN_OVERRIDE_MS !== null && Number.isFinite(CANCEL_SPAN_OVERRIDE_MS)
 				? Math.max(0, CANCEL_SPAN_OVERRIDE_MS)
@@ -511,13 +518,15 @@ async function runBackend(baseUrl, backend) {
 
 		// Real WORKER request-to-scratch-release cancellation latency.
 		console.log(
-			`  [${backend}] measuring ${CANCEL_TRIALS} worker cancellations across 0..${cancelSpanMs} ms (warmSwapSolveMs=${warmSwapSolveMs}, swaps=${swapCount}, reuse=enabled)...`,
+			`  [${backend}] measuring ${CANCEL_TRIALS} worker cancellations across 0..${cancelSpanMs} ms (warmSwapSolveMs=${warmSwapSolveMs}, swaps=${cancelSwapPool}, reuse=enabled)...`,
 		);
 		const cancelTrials = [];
 		for (let c = 0; c < CANCEL_TRIALS; c++) {
 			const delayMs =
 				CANCEL_TRIALS <= 1 ? 0 : Math.round((c * cancelSpanMs) / (CANCEL_TRIALS - 1));
-			cancelTrials.push(await measureRealCancellation(page, c, delayMs, swapCount));
+			cancelTrials.push(
+				await measureRealCancellation(page, c, delayMs, cancelSwapOffset, cancelSwapPool),
+			);
 			await sleep(150);
 		}
 		const cancelSummary = summarizeCancellationTrials(cancelTrials, { minArmed: 3, limitMs: 50 });

@@ -1248,6 +1248,7 @@ export async function createGpuNeumannReconstructor(
 					objects: tempGroups,
 					buffers: tempBuffers.filter((b) => b !== keptSolvedBuf),
 					leases: [scratchLease, keptSolvedBuf ? null : keptLease],
+					hostGone: true,
 				});
 				unpinOp(opBufs);
 			}
