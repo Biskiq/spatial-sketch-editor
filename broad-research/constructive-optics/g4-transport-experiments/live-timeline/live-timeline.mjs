@@ -12,7 +12,7 @@
 // FRAMES=1 draws something every frame and says how far apart the frames of each step were.
 // LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
 // TRACER=cpu has the CPU trace every view.
-// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json; TASKS=gpu also the GPU process's own spans of 100 ms and more, to gpu-tasks.json.
+// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json, by the script of its worker. PROFILE=1 adds long tasks to the tile workers, whose profiler it restarts every 2 s; TASKS=gpu also the GPU process's own spans of 100 ms and more, to gpu-tasks.json.
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
@@ -539,6 +539,8 @@ try {
 		});
 	const threads = new Map();
 	const tasks = [], gpuTasks = [];
+	/** The worker script that each thread ran. */
+	const scripts = new Map();
 	let traced;
 	const AUTO = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
 	ws.onmessage = ({ data }) => {
@@ -560,11 +562,14 @@ try {
 				void send('Profiler.start', {}, sessionId);
 			}
 		} else if (m.method === 'Tracing.dataCollected') {
-			for (const e of m.params.value)
+			for (const e of m.params.value) {
+				const script = /([\w-]+\.worker)\.ts/.exec(e.args?.data?.url ?? e.args?.data?.scriptName ?? e.args?.fileName ?? '')?.[1];
+				if (script && !scripts.has(`${e.pid}:${e.tid}`)) scripts.set(`${e.pid}:${e.tid}`, script);
 				if (e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args.name);
 				else if (TASKS === 'gpu' && e.dur >= 100000 && /gpu/.test(e.cat)) gpuTasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000, args: e.args });
 				else if (e.dur >= 1000 && /^(RunTask|MajorGC|MinorGC)$/.test(e.name))
 					tasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000 });
+			}
 		} else if (m.method === 'Tracing.tracingComplete') traced();
 		else if (m.method === 'Target.detachedFromTarget') workers.delete(m.params.sessionId);
 	};
@@ -981,7 +986,7 @@ try {
 			.filter((t) => t.name === 'RunTask' && t.ms >= 16)
 			.map((t) => {
 				const inside = tasks.filter((g) => g.name !== 'RunTask' && g.thread === t.thread && g.ts >= t.ts && g.ts < t.ts + 1000 * t.ms);
-				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
+				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, script: scripts.get(t.thread) ?? null, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
 			});
 		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
 		if (TASKS === 'gpu') writeFileSync(`${dir}/gpu-tasks.json`, JSON.stringify(gpuTasks.map((t) => ({ ...t, thread: threads.get(t.thread) ?? t.thread }))));

@@ -2,7 +2,7 @@
 // on the detached Preview, during a cold solve, while an object is dragged, while the view is turned
 // after that, when an edit is taken back and when the view changes.
 //
-//   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [LIVE=off] [WORLD=gallery|hall]
+//   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [LIVE=off|alternate] [PACER=off] [ORPHANS=held] [WORLD=gallery|hall]
 //   [STEPS=cold,edit,orbit,reverse,preview,stage,cancel] [SETTLE=cold,orbit,…] [SECONDS=8] [BURST=<ms moving>,<ms resting>]
 //   [LIMIT=150] [GPU=1] [PROFILE=1] [HEAPS=1] [RAW=1] node responsive.mjs <tag>
 //
@@ -39,12 +39,13 @@ const req = createRequire(ED + '/package.json');
 const { createServer } = await import(req.resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const { chromium } = req('playwright');
 
-/** Changes one place of one module, or says that it is not there any more. */
-const changed = (name, wanted, file, at, to) => ({
+/** Changes one place of one module, or says that it is not there any more; an arm from before `since` may lack it. */
+const changed = (name, wanted, file, at, to, since = false) => ({
 	name,
 	enforce: 'pre',
 	transform(code, id) {
 		if (!wanted || !id.split('?')[0].endsWith(file)) return;
+		if (since && !code.includes(at)) return;
 		if (code.split(at).length !== 2) throw new Error(`${file} no longer reads "${at}" once.`);
 		return code.replace(at, () => to);
 	},
@@ -53,6 +54,37 @@ const focused = 'optical && !caustic && optical.caustic && optical.dependencyKey
 const plugins = [
 	changed('without-focused-light', G4 === 'off', '/skylight/world-skylight.svelte.ts', focused, `false && ${focused}`),
 	changed('without-live-caustics', LIVE === 'off', '/live-light/stage.ts', 'if (!view || !caustics.any()) {', 'if (!view || view) {'),
+	// Every second frame of a view that turns shows the caustic light of the frame before it.
+	changed('alternate-live-caustics', LIVE === 'alternate', '/live-light/stage.ts', 'const size = caustics.fit(view);', `
+		const turned = Array.from(view.full).join();
+		const own = (globalThis.__alternate ??= { view: turned, left: false });
+		const moves = own.view !== turned;
+		own.view = turned;
+		// An edit is followed in every frame, and a view that rests is shown as it is.
+		own.left = !ahead && showing && moves && caustics.frames() > 0 && !own.left;
+		if (own.left) {
+			invalidate();
+			return;
+		}
+		const size = caustics.fit(view);`),
+	// Every tick of the page draws, however many frames the GPU has not drawn yet.
+	changed('unpaced-frames', process.env.PACER === 'off', '/renderer-generation.ts', 'target.setAnimationLoop(pacer.pace(loop));', 'target.setAnimationLoop(loop);'),
+	// Work of the worker that nobody waits for any more waits for the hand to rest.
+	changed('held-orphans', process.env.ORPHANS === 'held', '/optics/client.ts', "?? 'coarse';", "?? 'refinement';"),
+	changed('told-live-caustics', true, '/live-light/stage.ts', 'const { shown } = caustics.encode(encoder, view);', `const { shown } = caustics.encode(encoder, view);
+		if (!ahead) globalThis.__thrownFor = { at: performance.now(), view };`),
+	changed('told-live-frames', true, '/live-light/stage.ts', '			unsent = false;\n		},\n		/** Whether what is on screen', `			unsent = false;
+			const thrown = globalThis.__thrownFor;
+			if (live && view && thrown && showing) {
+				const turn = (v) => Math.atan2(-v.world[8], -v.world[10]);
+				globalThis.seen?.thrown.push({ at: performance.now(), age: performance.now() - thrown.at, off: Math.hypot(...view.eye.map((v, k) => v - thrown.view.eye[k])), turn: turn(view) - turn(thrown.view), frames: live.caustics.frames() });
+			}
+		},
+		/** Whether what is on screen`),
+	changed('told-slots', true, '/optics/client.ts', 'const workerGroup = (submit: () => void) => gpuGroup(submit, servedNow);', `const workerGroup = (submit: () => void) => gpuGroup(() => {
+		globalThis.seen?.slots.push({ at: performance.now(), served: [...serving].map(({ purpose }) => purpose), cooling: coordinator?.stats().inNavigationCooldown });
+		submit();
+	}, servedNow);`, true),
 ];
 const server = await createServer({
 	root: ED,
@@ -74,7 +106,7 @@ const save = () => writeFileSync(`${OUT}/${tag}.json`, JSON.stringify(out, null,
 
 /** Runs in the page before anything else: what is asked of the GPU, when it is done, and what was drawn. */
 function watch({ timed, off }) {
-	const seen = (window.seen = { inputs: [], edits: [], frames: [], work: [], gaps: [], light: [], passes: [], probeMs: 0 });
+	const seen = (window.seen = { inputs: [], edits: [], frames: [], work: [], gaps: [], light: [], passes: [], slots: [], thrown: [], probeMs: 0 });
 	Error.stackTraceLimit = 40;
 	let [drawn, last] = [null, 0];
 	const raf = window.requestAnimationFrame.bind(window);
@@ -569,7 +601,9 @@ try {
 				}, next));
 			}
 		} else throw new Error(`Unknown step ${name}.`);
-		const profile = profiler && byPart((await profiler.send('Profiler.stop')).profile);
+		const taken = profiler && (await profiler.send('Profiler.stop')).profile;
+		if (taken && RAW) writeFileSync(`${OUT}/${tag}-${name}.cpuprofile`, JSON.stringify(taken));
+		const profile = taken && byPart(taken);
 		const wanted = name !== 'cancel' && SETTLE.split(',').includes(name);
 		const clocks = wanted ? await settle(which, from) : {};
 		// Light that follows edits is made ready once the settled light is on screen.
