@@ -6025,6 +6025,14 @@ async function runProductionSession(
 			let rhsResidentBytes = 0;
 			let capacityPeakCpuBytes = 0;
 			if (route === 'studio-no-d1') {
+				// Every cell is read here, so the light is brought from the GPU first.
+				if (own.late && !own.late.filled) {
+					sliceClock.endUnit();
+					const brought = await own.late.fill();
+					sliceClock.beginUnit(SESSION_PHASE);
+					if (halted()) return cancelled();
+					if (!brought) return refuse('withheld', 'studio-light-lost');
+				}
 				const studioReadback = buildStudioWorldReadback({
 					field,
 					mesh: activeMesh,
