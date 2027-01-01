@@ -57,17 +57,9 @@ const save = () => writeFileSync(`${OUT}/${tag}.json`, JSON.stringify(out, null,
 /** Runs in the page before anything else: what is asked of the GPU, and when it is done. */
 function watch() {
 	const seen = (window.seen = { inputs: [], frames: [], work: [], gaps: [] });
-	let [waiting, inFrame, draws, last] = [null, false, false, 0];
+	Error.stackTraceLimit = 40;
+	let [waiting, draws, last] = [null, false, 0];
 	const raf = window.requestAnimationFrame.bind(window);
-	window.requestAnimationFrame = (callback) =>
-		raf((now) => {
-			inFrame = true;
-			try {
-				callback(now);
-			} finally {
-				inFrame = false;
-			}
-		});
 	const beat = (now) => {
 		if (last) seen.gaps.push([now, now - last]);
 		last = now;
@@ -83,7 +75,8 @@ function watch() {
 	GPUQueue.prototype.submit = function (commands) {
 		submit.call(this, commands);
 		const at = performance.now();
-		const kind = draws ? 'frame' : inFrame ? 'page' : 'optical';
+		// By who sends it: a frame that is made up for is drawn outside the turn of the screen.
+		const kind = draws ? 'frame' : /\/optics\/device-service\.ts/.test(new Error().stack) ? 'optical' : 'page';
 		const row = { kind, at, input: null, done: null };
 		if (draws) {
 			row.input = waiting;
