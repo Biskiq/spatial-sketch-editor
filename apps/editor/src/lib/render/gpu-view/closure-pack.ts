@@ -25,7 +25,7 @@ export type PackedClosure = {
 export function* packClosureSteps(
 	scene: PackedScene,
 	state: ClosureState,
-): Generator<void, PackedClosure, void> {
+): Generator<undefined, PackedClosure, undefined> {
 	const references = yield* packPatchReferencesSteps(scene, state.occurrences);
 	yield;
 	return { references, light: packPatchLight(state) };
@@ -42,7 +42,7 @@ const REFERENCES_STEP = 512;
 export function* packPatchReferencesSteps(
 	scene: PackedScene,
 	occurrences: ClosureState['occurrences'],
-): Generator<void, Uint32Array, void> {
+): Generator<undefined, Uint32Array, undefined> {
 	let count = 0;
 	for (const entry of scene.entries) count += entry.occurrence.exact ? EXACT_PARTS : entry.count;
 	const pairs = new Uint32Array(Math.ceil(count / 2) * 4).fill(NONE);
