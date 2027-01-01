@@ -40,24 +40,25 @@ The optical worker is no regression against the comparator. The long tasks of th
 
 ### Cancellation by prepared swap
 
-- **The approved WS5 gate has no result, and cannot give one now.** In its scene the relightable store answers a swap in 0.15–0.3 s, and the gate cancels up to 28 s later. It also wants no CPU scratch in the whole worker at exit, where the display tile keeps 65,552 bytes. Of 40 trials one armed and none was confirmed. The gate and its limit are unchanged.
-- **Diagnostic with the same trigger**, reuse switched off in a scratch copy: 40 of 40 swaps stopped a running solve. From swap to worker exit p50 4.2, nearest-rank **p95 28.0**, maximum 50.2 ms. Three exits still held a readback of 2.7–4.4 KB of the solve. A strict reading of the gate would not confirm those. The comparator has no numbers: it did not finish within the time allowed.
+- **The approved WS5 gate produced no valid result.** Reuse answers a swap in 0.15–0.3 s, while the scheduled delay can reach 28 s. The one arm in 40 trials saw 65,552 CPU bytes across the worker, exactly the display tile size. No trial confirmed. The backend reported null and the run failed. The summary incorrectly converted the missing p95 to 0 ms and claimed success for the cancellation mechanism.
+- **Diagnostic with reuse disabled in a scratch copy.** All 40 prepared swaps aborted the observed token. Time to worker exit was 4.2 ms at p50, **28.0 ms at p95** and 50.2 ms maximum. The diagnostic armed on an active token without checking its scratch. Six arms saw just 65,552 CPU bytes across the worker. The display tile held 65,552 bytes at 39 exits and was absent at one. Three exits still showed CPU charges under `gpu-resident-light` (2,692, 4,380 and 4,380 bytes), including the exit without the tile. The owner breakdown cannot identify individual tokens. The matched comparator diagnostic timed out.
+- An independent fake-device probe blocked queue retirement after unmap. After releasing the light and clearing the solver, the workshop still charged 732 CPU bytes and 3,276 GPU bytes. Both cleared on retirement. This demonstrates a possible cause of the residual charges. The mounted trials lack the per-token release times needed to verify it.
 - The stages measured under 3A (preparation of the edit, dispatch, CPU release, GPU retirement) stand as separate measurements.
 
 ### Fixed on the way: no caustics without a sky
 
-On the `studio-no-d1` route the host read the light before it was brought from the GPU, and withheld it as `worker-caustic-error`. The comparator withholds with the same status in the same scene, without a detail that proves the same cause. The light is now brought first, and the scene publishes. No unit test covers it. The mounted WS5 scene does.
+On the `studio-no-d1` route the host read the light before it was brought from the GPU. The saved WS5 initial-settle logs for the comparator and the pre-fix implementation both report `worker-caustic-error: light-on-gpu:cell:32764`. After the fix, the mounted WS5 scene published. No unit test covers the fix.
 
 ### Support by ID
 
-The whole decision was replayed over 275,421 objectives of all eight Hall sources. No light value changed. Counts changed in 2,175 objectives. Partly lit objectives go from 260,763 to 260,760: six leave, three enter.
+The replay checked partial replicate coverage by ID across 275,421 objectives and all eight Hall sources. It did not independently recompute pilot expectations, frozen targets or the final error decision. No forward slot value changed. Counts changed in 2,175 objectives. Partly lit objectives fell from 260,763 to 260,760. Six left and three entered.
 
 | | Objectives |
 | --- | --- |
 | Leave | The three channels of the west cross-wall `flux:display-footprint` (0.25, −63, −3), and the three `flux:base-tile` channels of its cell `v1-cell-dfce07c6hzgkhnx689fd17`, all of `hall-west-fixture` |
 | Enter | The three `flux:base-tile` channels of `v1-cell-c3208d3ahxz3i90h24a1aa`, of `hall-lamp-west` |
 
-Only the verdict of `flux:display-footprint` moves: unsupported 101,168 → 101,165. `flux:base-tile` keeps 4,881 missed and 120,997 unsupported.
+In the production terminal summaries only `flux:display-footprint` changed, with unsupported objectives falling from 101,168 to 101,165. `flux:base-tile` kept 4,881 missed and 120,997 unsupported. Equal family totals cannot rule out offsetting changes to individual base tiles.
 
 ### Decisions
 
@@ -75,11 +76,13 @@ Only the verdict of `flux:display-footprint` moves: unsupported 101,168 → 101,
 | An edit drops the old light 14–19 s before the new is ready | Inherited | CP09 |
 | One block of 367 ms in a Gallery cold load | Candidate | A decision for review |
 | WS5 cancellation gate no longer measures | Inherited from reuse and the resident display | Owner of the gate. A change needs approval |
-| Small readback still held at 3 of 40 exits | Comparator not measured | CP08 |
+| Readback CPU charge at 3 of 40 exits | No matched comparator result | CP08 |
 
 ### Acceptance at `df4ac4147`
 
 One matched run each, clean checkouts on AC power, comparator → candidate, ms. Inputs are timed to GPU done.
+
+To reproduce the gap columns, use `RAW=1`. Sort finite frame completion times and keep the first, then each completion more than 2 ms after the last kept one. Count each consecutive gap once at its full length if it overlaps any input span. Use nearest rank. The harness's built-in `presentGap` instead requires both ends inside one span. For Hall edits that gives 131.2 → 143.0 ms at p95, while the overlap calculation gives 170.6 → 162.1 ms. Input percentiles come directly from the harness.
 
 | Step | Input p50 | Input p95 | Gap p50 | Gap p95 | Longest gap |
 | --- | ---: | ---: | ---: | ---: | ---: |

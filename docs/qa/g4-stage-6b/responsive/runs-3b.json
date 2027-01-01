@@ -1,5 +1,5 @@
 {
-  "note": "Diagnostic. Nearest-rank percentiles. ms unless named.",
+  "note": "Diagnostic. Gap and cancellation percentiles use nearest rank. Input percentiles use the responsive harness index floor(p * count), capped at count - 1. Times in ms except lit and settled in seconds.",
   "live": [
     {
       "commit": "bb1da443b",
@@ -320,7 +320,10 @@
       0, 0, 0, 0, 2692, 0, 0, 0, 0, 0, 0, 0, 4380, 4380, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     ],
-    "displayTileCpuAtExit": 65552
+    "displayTileCpuAtExit": 65552,
+    "displayTileAbsentAtZeroBasedTrial": 13,
+    "armCpuEqualToTileSizeZeroBasedTrials": [0, 1, 11, 21, 29, 32],
+    "scope": "solveCpuLeftAtExit sums all CPU job scratch except gpu-resident-tile by owner. It cannot identify a specific solve token."
   },
   "hallEditGapsPooledMs": {
     "note": "every present gap that overlaps an edit window, runs pooled",
