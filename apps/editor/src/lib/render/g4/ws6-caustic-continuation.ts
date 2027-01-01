@@ -3267,8 +3267,14 @@ async function runProductionSession(
 				if (!pilotCells && !(await streamsOnCpu())) return failOpen(stoppedOutcome());
 				if (pilotCells) {
 					const { leafIds, light } = pilotCells;
-					for (const [i, value] of light.entries())
-						if (value > 0) litChartKeys.add(chartByLeaf.get(leafIds[i % leafIds.length]!)!);
+					for (let leaf = 0; leaf < leafIds.length; leaf++)
+						for (let at = leaf; at < light.length; at += leafIds.length)
+							if (light[at]! > 0) {
+								litChartKeys.add(chartByLeaf.get(leafIds[leaf]!)!);
+								break;
+							}
+					// What the pilots brought was unpacked in this very task.
+					if (!(await sliceClock.checkpoint(designStopped))) return failOpen(stoppedOutcome());
 				} else
 					for (const { a, b } of streams!)
 						for (const { cellId } of [...a, ...b]) {
@@ -3288,13 +3294,14 @@ async function runProductionSession(
 					const pilotRepLeafSums = new Float64Array(WS6_REPLICATE_COUNT * basePageDir.leafCount);
 					if (pilotCells) {
 						const { leafIds, light } = pilotCells;
-						const at = leafIds.map((id) => basePageDir.leafIndexById.get(id));
-						for (const [i, value] of light.entries()) {
-							const li = at[i % leafIds.length];
-							if (li !== undefined)
-								pilotRepLeafSums[Math.floor(i / leafIds.length) * basePageDir.leafCount + li] =
-									value;
+						for (const [leaf, id] of leafIds.entries()) {
+							const li = basePageDir.leafIndexById.get(id);
+							if (li === undefined) continue;
+							for (let r = 0; r < WS6_REPLICATE_COUNT; r++)
+								pilotRepLeafSums[r * basePageDir.leafCount + li] =
+									light[r * leafIds.length + leaf]!;
 						}
+						if (!(await sliceClock.checkpoint(designStopped))) return failOpen(stoppedOutcome());
 					}
 					for (const stream of pilotCells ? [] : streams!) {
 						for (const obs of [...stream.a, ...stream.b]) {
