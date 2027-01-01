@@ -16,7 +16,7 @@ import type {
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 
 /** Cells of regions told between two pauses. */
-const INCIDENCE_STEP = 16_384;
+const INCIDENCE_STEP = 4_096;
 
 export type KeptPlanningState = {
 	readonly directory: ResidentPageDirectory;

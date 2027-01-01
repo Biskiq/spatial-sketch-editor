@@ -5670,6 +5670,8 @@ async function runProductionSession(
 				const buildField = async (): Promise<void> => {
 					const channelSignedness = lanes.basis.channels.map((channel) => channel.signed);
 					if (stayed) {
+						// The table of the moments was made in this very task.
+						await pause();
 						const { late, areasM2, operators } = stayed;
 						const made = lateFieldOf({
 							late,

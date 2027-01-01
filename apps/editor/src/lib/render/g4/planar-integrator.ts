@@ -1306,7 +1306,7 @@ export function* foldPlanarBlocksSteps(
 
 		// Compute normalized per-replicate extensive flux `[rep][leaf][3]` (Watts per replicate),
 		// mean extensive flux per leaf `[leaf][3]`, total flux, and 8-replicate covariance.
-		const replicateSums = accumulator.toReplicateLeafSums();
+		const replicateSums = yield* accumulator.toReplicateLeafSumsSteps();
 		const replicateExtensive = new Float64Array(replicateSums.sums.length);
 		const meanExtensive = new Float64Array(leafCount * 3);
 		const invDraws = 1 / drawsPerRep;
@@ -1333,6 +1333,7 @@ export function* foldPlanarBlocksSteps(
 				tb += vb;
 			}
 			repTotals.push([tr, tg, tb]);
+			yield;
 		}
 		const flux: [number, number, number] = [0, 0, 0];
 		for (let r = 0; r < replicates; r++) {

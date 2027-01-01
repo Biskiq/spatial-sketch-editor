@@ -172,6 +172,7 @@ function* regionTablesSteps(
 	mesh: ReceiverMesh,
 ): Generator<void, RegionTables, void> {
 	const cellById = new Map(mesh.cells.map((cell) => [cell.cellId, cell]));
+	yield;
 	const chosenAt = new Map(chosen.map(({ cellId }, i) => [cellId, i]));
 	const tree: number[] = new Array(traced.length).fill(LOST_CELL);
 	yield;
@@ -194,7 +195,9 @@ function* regionTablesSteps(
 		if (i % STEP === 0) yield;
 		tree[i] = place(cellById.get(cellId));
 	}
+	yield;
 	const regionAt = new Map(regions.map(({ regionId }, i) => [regionId, i]));
+	yield;
 	const starts = new Uint32Array(chosen.length + 1);
 	const own: number[] = [];
 	const alias = new Map<number, string[]>();
@@ -211,6 +214,7 @@ function* regionTablesSteps(
 			own.push((BOXED_REGION | regionAt.get(regionId)!) >>> 0);
 	}
 	starts[chosen.length] = chosen.length + 1 + own.length;
+	yield;
 	const lists = new Uint32Array(starts.length + own.length);
 	lists.set(starts);
 	lists.set(own, starts.length);

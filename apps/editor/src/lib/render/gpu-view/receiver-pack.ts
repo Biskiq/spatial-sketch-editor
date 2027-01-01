@@ -32,7 +32,7 @@ export const BAND_ROWS = U_BAND_STRIDE / 4;
 export const CELL = { unknown: 0, known: 1, bands: 2 } as const;
 
 /** Moments or cells between two pauses. */
-const STEP = 4096;
+const STEP = 512;
 
 export type CausticWorld = {
 	readonly runtime: CausticTraceRuntime;

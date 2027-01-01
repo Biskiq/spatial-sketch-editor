@@ -924,13 +924,17 @@ export class ResidentSourceAccumulator {
 
 	/**
 	 * Export replicate extensive sums as `Float64Array` in `[rep][leaf][lane]`
-	 * order, compatible with `Ws6ReplicateLeafSums`.
+	 * order, compatible with `Ws6ReplicateLeafSums`. Pauses after every replicate.
 	 */
-	toReplicateLeafSums(): {
-		readonly roots: readonly number[];
-		readonly dimension: number;
-		readonly sums: Float64Array;
-	} {
+	*toReplicateLeafSumsSteps(): Generator<
+		void,
+		{
+			readonly roots: readonly number[];
+			readonly dimension: number;
+			readonly sums: Float64Array;
+		},
+		void
+	> {
 		const { replicates, leafCount, lanes, quantums, words } = this;
 		const sums = new Float64Array(replicates * leafCount * lanes);
 		for (let r = 0; r < replicates; r++) {
@@ -941,6 +945,7 @@ export class ResidentSourceAccumulator {
 					sums[base + l] = limbsToSigned(words[at]!, words[at + 1]!) / quantums[l]!;
 				}
 			}
+			yield;
 		}
 		return {
 			roots: Array.from(this.rootCounts),

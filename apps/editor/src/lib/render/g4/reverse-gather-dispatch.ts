@@ -84,7 +84,7 @@ export function* freezeReverseGatherSteps(input: {
 		const cells: number[] = [];
 		const refused = new Map<ReverseGatherExclusion, number>();
 		for (let i = 0; i < input.count; i++) {
-			if (i % 64 === 63) yield;
+			if (i % 4 === 3) yield;
 			const receiver = input.receiver(i);
 			const found = receiver ? certifyReverseGather(ctx, source, receiver) : null;
 			if (found?.certified) cells.push(i);
