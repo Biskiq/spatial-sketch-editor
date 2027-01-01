@@ -14,12 +14,15 @@ import { mirrorScene } from '../stage-6a-fixtures';
 import { residentLightOf } from './resident-light-fixture';
 
 type Asked = Parameters<typeof residentLightOf>[0];
+type Begun = Parameters<NonNullable<ReturnType<NonNullable<SolveHelp['beginSolve']>>['residentPhotons']>>[0];
 export type Behaviour = {
 	/** Told before it answers; `null` gives nothing, an error fails. */
 	readonly answer?: (asked: Asked, call: number) => 'light' | 'nothing' | 'fault';
 	readonly onAsk?: (asked: Asked) => void;
 	/** The light stays where it was traced until somebody asks for it. */
 	readonly stays?: boolean;
+	/** When its session is open; at once without one. Told what it was begun with. */
+	readonly ready?: (input: Begun) => Promise<boolean>;
 	/** Owners that get no room. */
 	readonly refuse?: RegExp;
 	/** Whether this one gets no room, counted from the first that the continuation asks for. */
@@ -27,7 +30,7 @@ export type Behaviour = {
 };
 
 /** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
-function resident({ answer, onAsk, stays }: Behaviour) {
+function resident({ answer, onAsk, stays, ready }: Behaviour) {
 	const asked: Asked[] = [];
 	const state = { ended: 0, tracing: 0, together: 0, kept: 0, counted: [] as string[] };
 	const help: SolveHelp = {
@@ -40,7 +43,8 @@ function resident({ answer, onAsk, stays }: Behaviour) {
 			smoothers: () => [],
 			end: () => {},
 			...(stays ? { lightSolver: async () => null } : {}),
-			residentPhotons: ({ mesh, replicates }) => {
+			residentPhotons: (begun) => {
+				const { mesh, replicates } = begun;
 				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, scored, stopped }) => {
 					const own = { sourceId, rootsPerReplicate, firstOrdinal };
 					asked.push(own);
@@ -60,7 +64,7 @@ function resident({ answer, onAsk, stays }: Behaviour) {
 					};
 				};
 				return {
-					ready: Promise.resolve(true),
+					ready: ready?.(begun) ?? Promise.resolve(true),
 					accepts: () => true,
 					traceSource,
 					...(stays
@@ -150,7 +154,7 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 	if (begun && !adopted) await begun.end();
 	const opened = adopted ?? (await openCausticContinuation(opening));
 	const [first, final] = again.plan.milestones;
-	const told = { gpu, adopted: adopted !== null, capacity, charged, calls: () => calls };
+	const told = { scene: fixture.world.scene, gpu, adopted: adopted !== null, capacity, charged, calls: () => calls };
 	if (!opened.ok) return { ok: false as const, outcome: opened.outcome, ...told };
 	expect(capacity.stats().used.cpu).toBeGreaterThan(0);
 	const { continuation } = opened;

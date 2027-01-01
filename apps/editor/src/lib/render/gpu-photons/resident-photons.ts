@@ -1050,14 +1050,23 @@ export function createGpuResidentPhotons(options: {
 					replicates: input.replicates,
 				};
 				return true;
-			})();
+			})().finally(() => {
+				// What came only after the session had ended has nobody else to give it back.
+				if (done) for (const table of own.shared.splice(0)) table.release();
+			});
 
+			let endWaits!: (came: false) => void;
+			const ending = new Promise<false>((resolve) => (endWaits = resolve));
+			/** Whether `buffer` can be read; `false` once the session has ended, however busy the GPU is. */
+			const readable = async (buffer: GpuBuffer, bytes: number): Promise<boolean> =>
+				Promise.race([buffer.mapAsync(MAP_READ, 0, bytes).then(() => true), ending]);
 			/** Traces that are still at it, which use what the session has until they notice that it ended. */
 			let tracing = 0;
 			let letGoOfAll: (() => void) | null = null;
 			const end = () => {
 				if (done) return;
 				done = true;
+				endWaits(false);
 				const device = state?.held.device ?? own.device;
 				const tables = own.shared.splice(0);
 				const made = { buffers: [...own.buffers], leases: [own.lease] };
@@ -1067,7 +1076,7 @@ export function createGpuResidentPhotons(options: {
 				state = null;
 				const all = () => {
 					for (const table of tables) table.release();
-					if (device) void letGo(device, { ...made, objects });
+					if (device) void letGo(device, { ...made, objects, hostGone: true });
 					else made.leases[0]?.release();
 				};
 				if (tracing) letGoOfAll = all;
@@ -1695,7 +1704,7 @@ export function createGpuResidentPhotons(options: {
 								checkEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
 								device.queue.submit([checkEnc.finish()]);
 								try {
-									await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+									if (!(await readable(readbackMeta, activeMetaBytes))) return null;
 									const checkedMeta = new Uint32Array(
 										readbackMeta.getMappedRange(0, activeMetaBytes),
 									).slice();
@@ -1832,7 +1841,7 @@ export function createGpuResidentPhotons(options: {
 						const finalEnc = device.createCommandEncoder();
 						finalEnc.copyBufferToBuffer(metaOut, 0, readbackMeta, 0, activeMetaBytes);
 						device.queue.submit([finalEnc.finish()]);
-						await readbackMeta.mapAsync(MAP_READ, 0, activeMetaBytes);
+						if (!(await readable(readbackMeta, activeMetaBytes))) return null;
 						metaAll = new Uint32Array(readbackMeta.getMappedRange(0, activeMetaBytes)).slice();
 						readbackMeta.unmap();
 					}

@@ -4015,7 +4015,7 @@ async function runProductionSession(
 				if (candidateSession) {
 					const tResReady0 = performance.now();
 					sliceClock.endUnit();
-					const ready = await candidateSession.ready;
+					const ready = (await untilHalted(candidateSession.ready))?.value ?? false;
 					sliceClock.beginUnit(SESSION_PHASE);
 					timings['resident-ready'] =
 						(timings['resident-ready'] ?? 0) + (performance.now() - tResReady0);
@@ -4871,8 +4871,8 @@ async function runProductionSession(
 			if (!traced && !halted()) {
 				// The session has one set of buffers, so what is traced ahead ends first.
 				await untilHalted(aheadDone);
-				if (!halted())
-					traced = await traceOf(residentSession)({
+				if (!halted()) {
+					const tracing: Promise<Traced | null> = traceOf(residentSession)({
 						sourceId,
 						replicates,
 						rootsPerReplicate,
@@ -4881,6 +4881,15 @@ async function runProductionSession(
 						stopped: halted,
 						clock: sliceClock,
 					});
+					const came = await untilHalted(tracing);
+					traced = came?.value ?? null;
+					// Nobody is left to take light that comes after the solve has gone.
+					if (!came)
+						void tracing.then(
+							(late) => late && 'kept' in late && late.kept.letGo(),
+							() => {},
+						);
+				}
 			}
 			tracedAhead.delete(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
 			timings['resident-trace'] = (timings['resident-trace'] ?? 0) + (performance.now() - tRes0);
