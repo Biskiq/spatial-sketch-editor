@@ -23,9 +23,18 @@ const EPOCH0 = 1_000_000;
 function status(
 	partial: Partial<Omit<CausticWorkerStatus, 'jobScratch'>> & { scratch?: number },
 ): CausticWorkerStatus {
+	const cpu = partial.scratch ?? 0;
+	const activeObj = partial.active
+		? {
+				...partial.active,
+				...(partial.active.scratch !== undefined
+					? {}
+					: { scratch: { gpu: 0, cpu } }),
+			}
+		: null;
 	return {
-		active: partial.active ?? null,
-		jobScratch: { gpu: 0, cpu: partial.scratch ?? 0 },
+		active: activeObj,
+		jobScratch: { gpu: 0, cpu },
 		lastExit: partial.lastExit ?? null,
 		recentExits: partial.recentExits ?? (partial.lastExit ? [partial.lastExit] : []),
 		exits: partial.exits ?? 0,
@@ -44,9 +53,10 @@ function exit(
 		tokenId,
 		epoch: 1,
 		aborted,
-		stopObservedAtMs: at - 1,
+		stopObservedAtMs: aborted ? at - 1 : null,
 		producerExitedAtMs: at,
 		jobScratchAtExit: { gpu: 0, cpu: scratchAtExit },
+		tokenScratchAtExit: { gpu: 0, cpu: scratchAtExit },
 	} as unknown as CausticWorkerExit;
 }
 
@@ -292,6 +302,123 @@ describe('measureWorkerCancellation (fake worker)', () => {
 			exitScratch: { gpu: 4096, cpu: 4380 },
 		});
 	});
+
+	it('never falls back to worker-wide jobScratch when token-specific ownership evidence is missing', async () => {
+		// Missing `active.scratch` at arming must NOT arm even when worker-wide jobScratch.cpu > 0.
+		const fArm = fake(() => ({
+			active: active(21),
+			jobScratch: { gpu: 4096, cpu: 65_552 },
+			lastExit: null,
+			recentExits: [],
+			exits: 0,
+			sampledAtMs: EPOCH0,
+		}));
+		const rArm = await measureWorkerCancellation(fArm.deps, { armTimeoutMs: 15 });
+		expect(rArm).toMatchObject({
+			armed: false,
+			aborted: false,
+			confirmed: false,
+			reason: 'missing-token-scratch',
+		});
+		expect(fArm.triggeredAt()).toBeNull();
+
+		// Missing `tokenScratchAtExit` at exit must NOT confirm even when worker-wide jobScratchAtExit.cpu === 0.
+		const fExit = fake((t, trig) =>
+			trig === null
+				? status({
+						active: { ...active(22), scratch: { gpu: 1024, cpu: 2048 } },
+						scratch: 2048,
+					})
+				: ({
+						active: null,
+						jobScratch: { gpu: 0, cpu: 0 },
+						lastExit: {
+							serial: 1,
+							tokenId: 22,
+							epoch: 1 as unknown as CausticWorkerExit['epoch'],
+							aborted: true,
+							stopObservedAtMs: EPOCH0 + trig + 1,
+							producerExitedAtMs: EPOCH0 + trig + 2,
+							jobScratchAtExit: { gpu: 0, cpu: 0 },
+						},
+						recentExits: [],
+						exits: 1,
+						sampledAtMs: EPOCH0 + t,
+					} as CausticWorkerStatus),
+		);
+		const rExit = await measureWorkerCancellation(fExit.deps, { releaseTimeoutMs: 50 });
+		expect(rExit).toMatchObject({
+			armed: true,
+			aborted: true,
+			confirmed: false,
+			reason: 'missing-token-scratch',
+			requestEpochMs: EPOCH0,
+			producerExitedAtMs: EPOCH0 + 2,
+			stopObservedAtMs: EPOCH0 + 1,
+			workerReportedMs: 2,
+		});
+	});
+
+	it('preserves full timestamps and post-exit ownership clearance on a natural-completion race', async () => {
+		// Simulates an `allocate` token completing normally right as the superseding swap is
+		// triggered, leaving early-look scratch (12 MB) that is subsequently cleared when the
+		// superseding allocation runs `endLook()`.
+		const f = fake((t, trig) => {
+			if (trig === null) {
+				return status({
+					active: { ...active(268), kind: 'allocate', scratch: { gpu: 37_000_000, cpu: 12_672_824 } },
+					scratch: 12_672_824 + 65_552,
+				});
+			}
+			const naturalExit: CausticWorkerExit = {
+				...exit(268, EPOCH0 + trig + 1, 12_672_824 + 65_552, false),
+				serial: 5,
+				kind: 'allocate',
+				stopObservedAtMs: null,
+				tokenScratchAtExit: { gpu: 37_000_000, cpu: 12_672_824 },
+				tokenScratchOwnersAtExit: {
+					'g4-caustic-producer': { gpu: 0, cpu: 2_718_872 },
+					'gpu-resident-photons': { gpu: 37_000_000, cpu: 9_953_952 },
+				},
+			};
+			// At trig + 15 ms, the superseding allocate runs `endLook()`, clearing token 268's CPU scratch.
+			const cleared = t >= trig + 15;
+			return {
+				...status({
+					active: cleared ? { ...active(269), kind: 'allocate', scratch: { gpu: 0, cpu: 1_290_240 } } : null,
+					scratch: cleared ? 1_290_240 + 65_552 : 12_672_824 + 65_552,
+					lastExit: naturalExit,
+					recentExits: [naturalExit],
+					exits: 5,
+					sampledAtMs: EPOCH0 + t,
+				}),
+				pendingRetirement: cleared
+					? { 268: { gpu: 37_000_000, cpu: 0 } }
+					: { 268: { gpu: 37_000_000, cpu: 12_672_824 } },
+			};
+		});
+
+		const r = await measureWorkerCancellation(f.deps, {
+			releaseTimeoutMs: 100,
+			gpuRetirementTimeoutMs: 100,
+		});
+		expect(r.armed).toBe(true);
+		expect(r.aborted).toBe(false);
+		expect(r.confirmed).toBe(false);
+		if (r.confirmed || !r.armed) return;
+		expect(r.reason).toBe('exit-not-aborted');
+		expect(r.requestEpochMs).toBe(EPOCH0);
+		expect(r.producerExitedAtMs).toBe(EPOCH0 + 1);
+		expect(r.stopObservedAtMs).toBeNull();
+		expect(r.workerReportedMs).toBe(1);
+		expect(r.exitSerial).toBe(5);
+		expect(r.exitScratch).toEqual({ gpu: 37_000_000, cpu: 12_672_824 });
+		expect(r.postExit).toMatchObject({
+			cleared: true,
+			remainingScratch: { gpu: 37_000_000, cpu: 0 },
+		});
+		expect(r.postExit?.clearedAfterExitMs).toBeGreaterThanOrEqual(14);
+	});
 });
 
 describe('OpticalCapacity explicit token ownership scoping', () => {
@@ -344,6 +471,51 @@ describe('OpticalCapacity explicit token ownership scoping', () => {
 		expect(cap.scratchFor('caustic:10')).toEqual({ gpu: 0, cpu: 0, owners: {} });
 		solveB!.release();
 		tile!.release();
+		expect(cap.held()).toEqual({ gpu: 0, cpu: 0 });
+	});
+
+	it('transfers continuation and background-gap scratch across successive milestones so leaks cannot hide under an earlier token', () => {
+		const cap = createOpticalCapacity({ gpu: 1 << 26, cpu: 1 << 26 });
+		let activeTag: string | null = 'caustic:100'; // allocate
+		let fallbackTag: string | null = null;
+		const scoped = cap.scoped(() => activeTag ?? fallbackTag);
+
+		// Allocate starts early look under caustic:100.
+		const lookLease = scoped.reserve('g4-caustic-producer', { gpu: 0, cpu: 2_700_000 }, 'job-scratch');
+		fallbackTag = 'caustic:100';
+		activeTag = null; // allocate completed normally, look stays open
+
+		// Background traceAhead allocates during the gap between allocate and milestone 0.
+		const gapLease = scoped.reserve('gpu-resident-photons', { gpu: 37_000_000, cpu: 9_950_000 }, 'job-scratch');
+		expect(cap.scratchFor('caustic:100').cpu).toBe(12_650_000);
+
+		// Milestone 0 (token 101) adopts look and allocates operator topology.
+		activeTag = 'caustic:101';
+		fallbackTag = null;
+		cap.retag('caustic:100', 'caustic:101', { onlyJobScratch: true, onlyWithCpu: true });
+		const topoLease = scoped.reserve('g4-operator-topology', { gpu: 0, cpu: 3_000_000 }, 'job-scratch');
+		expect(cap.scratchFor('caustic:100').cpu).toBe(0);
+		expect(cap.scratchFor('caustic:101').cpu).toBe(15_650_000);
+
+		// Milestone 0 completes normally; continuation stays open with ownerTag caustic:101.
+		fallbackTag = 'caustic:101';
+		activeTag = null;
+
+		// Milestone 1 (token 102) resumes the continuation and retags all carried CPU scratch.
+		activeTag = 'caustic:102';
+		cap.retag('caustic:101', 'caustic:102', { onlyJobScratch: true, onlyWithCpu: true });
+		fallbackTag = 'caustic:102';
+		const lightLease = scoped.reserve('gpu-resident-light', { gpu: 4096, cpu: 1740 }, 'job-scratch');
+		expect(cap.scratchFor('caustic:101').cpu).toBe(0);
+		expect(cap.scratchFor('caustic:102').cpu).toBe(15_651_740);
+
+		// If Milestone 1 releases only its own lightLease and leaks topoLease, caustic:102 catches it.
+		lightLease!.release();
+		lookLease!.release();
+		gapLease!.release();
+		expect(cap.scratchFor('caustic:102').cpu).toBe(3_000_000);
+		topoLease!.release();
+		expect(cap.scratchFor('caustic:102').cpu).toBe(0);
 		expect(cap.held()).toEqual({ gpu: 0, cpu: 0 });
 	});
 });

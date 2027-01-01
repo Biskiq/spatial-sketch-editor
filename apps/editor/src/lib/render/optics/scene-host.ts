@@ -278,7 +278,14 @@ export function createSceneHost(
 	const causticTag = (tokenId: number): string => `${CAUSTIC_TAG_PREFIX}${tokenId}`;
 	/** Active caustic solve token scope for explicit `job-scratch` ownership attribution. */
 	let activeCausticTag: string | null = null;
-	const causticCapacity = capacity.scoped(() => activeCausticTag);
+	/** Fallback tag for background `traceAhead` work running between `allocate`/`milestone` steps. */
+	let lookOwnerTag: string | null = null;
+	const fallbackCausticTag = (): string | null => {
+		if (lookOwnerTag) return lookOwnerTag;
+		for (const cont of activeContinuations.values()) return cont.ownerTag;
+		return null;
+	};
+	const causticCapacity = capacity.scoped(() => activeCausticTag ?? fallbackCausticTag());
 	const gpuPhotons = hostOptions.spawnTileWorker
 		? createGpuTransport({ capacity: causticCapacity, device })
 		: null;
@@ -334,7 +341,6 @@ export function createSceneHost(
 		| null = null;
 	/** The first look of the plan that is being made, or that was made last and is not opened yet. */
 	let look: CausticLook | null = null;
-	let lookOwnerTag: string | null = null;
 	let unclaimed: ReturnType<typeof setTimeout> | null = null;
 	const takeLook = (): { readonly look: CausticLook; readonly ownerTag: string | null } | null => {
 		if (unclaimed !== null) clearTimeout(unclaimed);
@@ -420,6 +426,8 @@ export function createSceneHost(
 		readonly epochKey: string;
 		readonly captureKey: string;
 		readonly continuation: CausticContinuation;
+		/** Explicit capacity ownership tag for continuation-lived `job-scratch` leases. */
+		ownerTag: string;
 		step: number;
 		stopped: boolean;
 		stopReason: string | null;
@@ -1080,6 +1088,8 @@ export function createSceneHost(
 		context.signal.addEventListener('abort', stop, { once: true });
 		try {
 			if (previous) await previous.settled;
+			// Release any unclaimed early look from a prior naturally completed allocation before starting anew.
+			await endLook();
 			if (deviceLost()) {
 				// Not a failure of the solve, which would have the next one do with less.
 				reply = {
@@ -1403,6 +1413,7 @@ export function createSceneHost(
 							epochKey: request.epochKey,
 							captureKey: request.captureKey,
 							continuation: opened.continuation,
+							ownerTag: causticTag(id),
 							step: 0,
 							stopped: false,
 							stopReason: null,
@@ -1413,6 +1424,15 @@ export function createSceneHost(
 						entryRef = entry;
 						addedEntry = true;
 					}
+				} else if (entry.ownerTag !== causticTag(id)) {
+					// Transfer continuation-lived CPU scratch ownership from the previous
+					// milestone token to this active milestone token so leaks cannot hide
+					// under a prior token's tag.
+					capacity.retag(entry.ownerTag, causticTag(id), {
+						onlyJobScratch: true,
+						onlyWithCpu: true,
+					});
+					entry.ownerTag = causticTag(id);
 				}
 				if (entry && reply === null) {
 					entry.busy = true;

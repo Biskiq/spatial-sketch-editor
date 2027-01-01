@@ -3,9 +3,11 @@
  *
  * Measures from a superseding request (issued on the main thread) until the
  * caustic WORKER reports that the armed job exited aborted with its own
- * `job-scratch` CPU lease released (`exit.tokenScratchAtExit.cpu === 0`,
- * falling back to `exit.jobScratchAtExit.cpu === 0` only when token-scoped
- * telemetry is absent).
+ * `job-scratch` CPU lease released (`exit.tokenScratchAtExit.cpu === 0`).
+ *
+ * Token-specific ownership evidence (`active.scratch` at arming and
+ * `exit.tokenScratchAtExit` at exit) is strictly required — missing or stale
+ * token evidence NEVER falls back to worker-wide `jobScratch`.
  *
  * The exit sample is taken inside the worker's `finally` before the next job
  * may start, so a replacement job that acquires fresh scratch after the exit
@@ -20,6 +22,18 @@ import type {
 
 export type ScratchBytes = { readonly gpu: number; readonly cpu: number };
 export type ScratchOwnerMap = Readonly<Record<string, ScratchBytes>>;
+
+export type PostExitObservation = {
+	readonly cleared: boolean;
+	readonly clearedAfterExitMs: number | null;
+	readonly remainingScratch: ScratchBytes;
+	readonly subsequentExits: readonly {
+		readonly tokenId: number;
+		readonly kind: CausticWorkerJobKind | null;
+		readonly aborted: boolean;
+		readonly tokenScratchCpuAtExit: number | null;
+	}[];
+};
 
 export type CancellationLatencyDeps = {
 	/** Monotonic ms on the caller's thread (e.g. `performance.now`). */
@@ -39,8 +53,9 @@ export type CancellationLatencyOptions = {
 	readonly releaseTimeoutMs?: number;
 	readonly pollMs?: number;
 	/**
-	 * Optional window (ms) after confirmed CPU release to observe when the armed
-	 * token's remaining GPU scratch finishes retiring (`pendingRetirement[tokenId]`).
+	 * Optional window (ms) after exit to observe when the armed token's
+	 * remaining GPU scratch finishes retiring (for confirmed aborts) or when a
+	 * naturally completed token's carried scratch is adopted/released.
 	 * Does not affect CPU cancellation latency or confirmation.
 	 */
 	readonly gpuRetirementTimeoutMs?: number;
@@ -51,7 +66,7 @@ export type CancellationLatencyResult =
 			readonly armed: false;
 			readonly aborted: false;
 			readonly confirmed: false;
-			readonly reason: 'status-unavailable' | 'no-active-scratch';
+			readonly reason: 'status-unavailable' | 'no-active-scratch' | 'missing-token-scratch';
 			readonly lastWorkerScratch?: ScratchBytes;
 			readonly lastWorkerScratchOwners?: ScratchOwnerMap;
 	  }
@@ -101,7 +116,18 @@ export type CancellationLatencyResult =
 			readonly exitScratchOwners?: ScratchOwnerMap;
 			readonly exitWorkerScratch?: ScratchBytes;
 			readonly exitWorkerScratchOwners?: ScratchOwnerMap;
-			readonly reason: 'timeout-no-exit' | 'scratch-not-released' | 'exit-not-aborted';
+			readonly requestEpochMs: number;
+			readonly stopObservedAtMs?: number | null;
+			readonly producerExitedAtMs?: number;
+			readonly workerReportedMs?: number;
+			readonly stopObservedMs?: number | null;
+			readonly exitSerial?: number;
+			readonly postExit?: PostExitObservation;
+			readonly reason:
+				| 'timeout-no-exit'
+				| 'scratch-not-released'
+				| 'exit-not-aborted'
+				| 'missing-token-scratch';
 			readonly waitedMs: number;
 	  };
 
@@ -114,11 +140,14 @@ export async function measureWorkerCancellation(
 	const pollMs = options.pollMs ?? 1;
 	const gpuRetirementTimeoutMs = options.gpuRetirementTimeoutMs ?? 0;
 
-	// 1. Arm: wait for a worker job that is executing AND demonstrably owns CPU job scratch.
+	// 1. Arm: wait for a worker job that is executing AND explicitly reports its own CPU job scratch.
+	//    NEVER fall back to worker-wide `jobScratch`.
 	let armed: CausticWorkerStatus | null = null;
 	let armedOwnScratch: ScratchBytes | null = null;
 	let lastStatus: CausticWorkerStatus | null = null;
 	let sawStatus = false;
+	let sawActiveWithTokenScratch = false;
+	let sawActiveMissingTokenScratch = false;
 	const armStart = deps.now();
 	while (deps.now() - armStart <= armTimeoutMs) {
 		const status = await deps.queryStatus();
@@ -126,11 +155,16 @@ export async function measureWorkerCancellation(
 			sawStatus = true;
 			lastStatus = status;
 			if (status.active !== null) {
-				const own = status.active.scratch ?? status.jobScratch;
-				if (own.cpu > 0) {
-					armed = status;
-					armedOwnScratch = { gpu: own.gpu, cpu: own.cpu };
-					break;
+				const own = status.active.scratch;
+				if (own === undefined) {
+					sawActiveMissingTokenScratch = true;
+				} else {
+					sawActiveWithTokenScratch = true;
+					if (own.cpu > 0) {
+						armed = status;
+						armedOwnScratch = { gpu: own.gpu, cpu: own.cpu };
+						break;
+					}
 				}
 			}
 		}
@@ -141,7 +175,11 @@ export async function measureWorkerCancellation(
 			armed: false,
 			aborted: false,
 			confirmed: false,
-			reason: sawStatus ? 'no-active-scratch' : 'status-unavailable',
+			reason: !sawStatus
+				? 'status-unavailable'
+				: sawActiveMissingTokenScratch && !sawActiveWithTokenScratch
+					? 'missing-token-scratch'
+					: 'no-active-scratch',
 			...(lastStatus
 				? {
 						lastWorkerScratch: { gpu: lastStatus.jobScratch.gpu, cpu: lastStatus.jobScratch.cpu },
@@ -163,17 +201,26 @@ export async function measureWorkerCancellation(
 	const triggerEpochMs = deps.epochNow();
 	deps.trigger();
 
-	// 3. Confirm: the armed token's exit must be aborted with its own CPU scratch released.
-	//    Live worker-wide `jobScratch` is deliberately ignored: unrelated resident
-	//    display tiles or a replacement job may legitimately hold their own leases.
-	let lastReason: 'timeout-no-exit' | 'scratch-not-released' | 'exit-not-aborted' =
-		'timeout-no-exit';
+	// 3. Confirm: the armed token's exit must be aborted with explicit token CPU scratch == 0.
+	//    Live worker-wide `jobScratch` is deliberately ignored; missing `tokenScratchAtExit`
+	//    is refused and NEVER falls back to `jobScratchAtExit`.
+	let lastReason:
+		| 'timeout-no-exit'
+		| 'scratch-not-released'
+		| 'exit-not-aborted'
+		| 'missing-token-scratch' = 'timeout-no-exit';
 	let exitAborted = false;
 	let exitKind: CausticWorkerJobKind | null = armedKind;
 	let exitScratch: ScratchBytes | undefined;
 	let exitScratchOwners: ScratchOwnerMap | undefined;
 	let exitWorkerScratch: ScratchBytes | undefined;
 	let exitWorkerScratchOwners: ScratchOwnerMap | undefined;
+	let exitStopObservedAtMs: number | null | undefined;
+	let exitProducerExitedAtMs: number | undefined;
+	let exitWorkerReportedMs: number | undefined;
+	let exitStopObservedMs: number | null | undefined;
+	let exitSerial: number | undefined;
+	let postExit: PostExitObservation | undefined;
 
 	while (deps.now() - t0 <= releaseTimeoutMs) {
 		const status = await deps.queryStatus();
@@ -182,63 +229,107 @@ export async function measureWorkerCancellation(
 			status?.recentExits?.find((e) => e.tokenId === tokenId) ??
 			(status?.lastExit?.tokenId === tokenId ? status.lastExit : undefined);
 		if (exit) {
-			const ownExit = exit.tokenScratchAtExit ?? exit.jobScratchAtExit;
+			const ownExit = exit.tokenScratchAtExit;
 			exitAborted = exit.aborted;
 			exitKind = exit.kind ?? armedKind;
-			exitScratch = { gpu: ownExit.gpu, cpu: ownExit.cpu };
-			exitScratchOwners = exit.tokenScratchOwnersAtExit;
 			exitWorkerScratch = { gpu: exit.jobScratchAtExit.gpu, cpu: exit.jobScratchAtExit.cpu };
 			exitWorkerScratchOwners = exit.scratchOwnersAtExit;
+			exitStopObservedAtMs = exit.stopObservedAtMs;
+			exitProducerExitedAtMs = exit.producerExitedAtMs;
+			exitWorkerReportedMs = exit.producerExitedAtMs - triggerEpochMs;
+			exitStopObservedMs =
+				exit.stopObservedAtMs === null ? null : exit.stopObservedAtMs - triggerEpochMs;
+			exitSerial = exit.serial;
 
-			if (!exit.aborted) {
-				lastReason = 'exit-not-aborted';
-			} else if (ownExit.cpu !== 0) {
-				lastReason = 'scratch-not-released';
+			if (ownExit === undefined) {
+				lastReason = 'missing-token-scratch';
 			} else {
-				const latencyMs = deps.now() - t0;
-				const workerReportedMs = exit.producerExitedAtMs - triggerEpochMs;
-				const stopObservedMs =
-					exit.stopObservedAtMs === null ? null : exit.stopObservedAtMs - triggerEpochMs;
+				exitScratch = { gpu: ownExit.gpu, cpu: ownExit.cpu };
+				exitScratchOwners = exit.tokenScratchOwnersAtExit;
 
-				// 4. Optional independent observation of GPU retirement for `tokenId`.
-				let gpuRetiredMs: number | null = ownExit.gpu === 0 ? 0 : null;
-				if (ownExit.gpu > 0 && gpuRetirementTimeoutMs > 0) {
-					const retireStart = deps.now();
-					while (deps.now() - retireStart <= gpuRetirementTimeoutMs) {
-						const after = await deps.queryStatus();
-						if (after?.pendingRetirement) {
-							const pending = after.pendingRetirement[tokenId];
-							if (!pending || pending.gpu === 0) {
-								gpuRetiredMs = Math.max(0, after.sampledAtMs - exit.producerExitedAtMs);
-								break;
+				if (!exit.aborted) {
+					lastReason = 'exit-not-aborted';
+					// For a naturally completed allocation/milestone carrying scratch, observe
+					// whether subsequent adoption or superseding release clears its tag.
+					if (ownExit.cpu > 0 && gpuRetirementTimeoutMs > 0) {
+						let cleared = false;
+						let clearedAfterExitMs: number | null = null;
+						let remainingScratch: ScratchBytes = { gpu: ownExit.gpu, cpu: ownExit.cpu };
+						let latestStatus = status;
+						const obsStart = deps.now();
+						while (deps.now() - obsStart <= gpuRetirementTimeoutMs) {
+							const after = await deps.queryStatus();
+							if (after) {
+								latestStatus = after;
+								if (after.pendingRetirement) {
+									const pending = after.pendingRetirement[tokenId];
+									remainingScratch = pending
+										? { gpu: pending.gpu, cpu: pending.cpu }
+										: { gpu: 0, cpu: 0 };
+									if (remainingScratch.cpu === 0) {
+										cleared = true;
+										clearedAfterExitMs = Math.max(0, after.sampledAtMs - exit.producerExitedAtMs);
+										break;
+									}
+								}
 							}
+							await deps.sleep(Math.max(pollMs, 5));
 						}
-						await deps.sleep(Math.max(pollMs, 5));
+						const subsequentExits = (latestStatus?.recentExits ?? [])
+							.filter((e) => e.serial > exit.serial)
+							.map((e) => ({
+								tokenId: e.tokenId,
+								kind: e.kind ?? null,
+								aborted: e.aborted,
+								tokenScratchCpuAtExit: e.tokenScratchAtExit?.cpu ?? null,
+							}));
+						postExit = { cleared, clearedAfterExitMs, remainingScratch, subsequentExits };
 					}
-				}
+				} else if (ownExit.cpu !== 0) {
+					lastReason = 'scratch-not-released';
+				} else {
+					const latencyMs = deps.now() - t0;
 
-				return {
-					armed: true,
-					aborted: true,
-					confirmed: true,
-					tokenId,
-					kind: exitKind,
-					armedScratch,
-					...(armedScratchOwners ? { armedScratchOwners } : {}),
-					armedWorkerScratch,
-					exitScratch,
-					...(exitScratchOwners ? { exitScratchOwners } : {}),
-					exitWorkerScratch,
-					...(exitWorkerScratchOwners ? { exitWorkerScratchOwners } : {}),
-					latencyMs,
-					workerReportedMs,
-					stopObservedMs,
-					requestEpochMs: triggerEpochMs,
-					stopObservedAtMs: exit.stopObservedAtMs,
-					producerExitedAtMs: exit.producerExitedAtMs,
-					exitSerial: exit.serial,
-					gpuRetiredMs,
-				};
+					// 4. Optional independent observation of GPU retirement for `tokenId`.
+					let gpuRetiredMs: number | null = ownExit.gpu === 0 ? 0 : null;
+					if (ownExit.gpu > 0 && gpuRetirementTimeoutMs > 0) {
+						const retireStart = deps.now();
+						while (deps.now() - retireStart <= gpuRetirementTimeoutMs) {
+							const after = await deps.queryStatus();
+							if (after?.pendingRetirement) {
+								const pending = after.pendingRetirement[tokenId];
+								if (!pending || pending.gpu === 0) {
+									gpuRetiredMs = Math.max(0, after.sampledAtMs - exit.producerExitedAtMs);
+									break;
+								}
+							}
+							await deps.sleep(Math.max(pollMs, 5));
+						}
+					}
+
+					return {
+						armed: true,
+						aborted: true,
+						confirmed: true,
+						tokenId,
+						kind: exitKind,
+						armedScratch,
+						...(armedScratchOwners ? { armedScratchOwners } : {}),
+						armedWorkerScratch,
+						exitScratch,
+						...(exitScratchOwners ? { exitScratchOwners } : {}),
+						exitWorkerScratch,
+						...(exitWorkerScratchOwners ? { exitWorkerScratchOwners } : {}),
+						latencyMs,
+						workerReportedMs: exitWorkerReportedMs,
+						stopObservedMs: exitStopObservedMs,
+						requestEpochMs: triggerEpochMs,
+						stopObservedAtMs: exitStopObservedAtMs,
+						producerExitedAtMs: exitProducerExitedAtMs,
+						exitSerial,
+						gpuRetiredMs,
+					};
+				}
 			}
 			// The armed token's exit is final; it will not be rewritten.
 			break;
@@ -258,6 +349,13 @@ export async function measureWorkerCancellation(
 		...(exitScratchOwners ? { exitScratchOwners } : {}),
 		...(exitWorkerScratch ? { exitWorkerScratch } : {}),
 		...(exitWorkerScratchOwners ? { exitWorkerScratchOwners } : {}),
+		requestEpochMs: triggerEpochMs,
+		...(exitStopObservedAtMs !== undefined ? { stopObservedAtMs: exitStopObservedAtMs } : {}),
+		...(exitProducerExitedAtMs !== undefined ? { producerExitedAtMs: exitProducerExitedAtMs } : {}),
+		...(exitWorkerReportedMs !== undefined ? { workerReportedMs: exitWorkerReportedMs } : {}),
+		...(exitStopObservedMs !== undefined ? { stopObservedMs: exitStopObservedMs } : {}),
+		...(exitSerial !== undefined ? { exitSerial } : {}),
+		...(postExit ? { postExit } : {}),
 		reason: lastReason,
 		waitedMs: deps.now() - t0,
 	};
