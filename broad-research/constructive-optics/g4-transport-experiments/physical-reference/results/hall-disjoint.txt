@@ -1,0 +1,6 @@
+65913 cells, 636 cut; 245 regions, 173 whole with 599 cells
+53 tiles more than 5 errors high in hall-a. As boxes: reference 21.43, fresh captures +79.98% ±1.17%
+52 of them lie in 43 whole regions, 1 do not
+Those regions: reference 109.82, fresh captures +0.47% ±0.50%; largest |z| 2.5, smallest p after Bonferroni 1
+All whole regions: reference 185.96, fresh captures +2.68% ±2.76%
+  outside: cell 13465 wall-chain-1.hall-upper-shell at [18.942  7.75   0.1  ], cut False: reference 0.412, fresh +90.7% ±7.0%

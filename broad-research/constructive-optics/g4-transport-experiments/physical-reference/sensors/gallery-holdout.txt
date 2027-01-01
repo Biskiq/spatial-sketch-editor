@@ -1,0 +1,12 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+h-under-sill 2 1 0.1 7.5 0.2 8.1 0.8
+h-ball-floor 1 1 0 2.8 2.4 3.6 3.2
+h-orb-wall 0 1 4.7 0.4 2.6 1.4 3.6
+h-amber-floor 1 1 0 12.2 5.2 13.2 6.2
+h-amber-ceiling 1 -1 3.2 11.0 2.4 12.0 3.2
+h-mirror-side 0 -1 13.9 0.95 1.2 1.95 2.0
+h-east-corner 1 1 0 12.9 8.0 13.8 8.8
+h-bench 1 1 0.44 6.4 7.2 7.2 7.6
+h-south-wall 2 -1 8.9 10.5 0.8 11.7 1.8
+# seen by an eye
+h-eye-print 1 1 0.04 7.1 3.0 7.9 3.6 9.0 1.6 6.5

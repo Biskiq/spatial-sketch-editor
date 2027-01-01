@@ -1,0 +1,44 @@
+Thu Dec 31 17:04:39 EST 2026
+passed materials
+passed places gallery
+passed places hall
+gallery-frozen-F moon: 47 s
+gallery-frozen-F sun: 64 s
+gallery-frozen-F sky: 64 s
+gallery-frozen-F sky-ground: 59 s
+gallery-frozen-F gallery-light-centre: 50 s
+gallery-frozen-F gallery-light-east: 57 s
+gallery-frozen-F gallery-light-west: 212 s
+gallery-frozen-R day: 217 s
+gallery-frozen-R lamps: 1022 s
+gallery-frozen-R-glass glass: 413 s
+gallery-frozen-no-side-exit sun: 64 s
+gallery-frozen-hide-sliver sun: 60 s
+gallery-frozen-no-next-side-exit sun: 58 s
+gallery-frozen-direct-twice gallery-light-centre: 42 s
+gallery-frozen-direct-twice gallery-light-east: 48 s
+gallery-frozen-direct-twice gallery-light-west: 209 s
+passed judge gallery-frozen
+passed controls
+hall-holdout-3-F all: 529 s
+hall-holdout-3-R day: 558 s
+hall-holdout-3-R lamps: 870 s
+hall-holdout-3-R-glass glass: 276 s
+hall-holdout-3-N all: 560 s
+passed judge hall-holdout-3
+passed returned hall-holdout-3
+passed planted hall-holdout-3
+gallery-holdout-3-F all: 399 s
+gallery-holdout-3-R day: 140 s
+gallery-holdout-3-R lamps: 180 s
+gallery-holdout-3-R-glass glass: 255 s
+gallery-holdout-3-N all: 369 s
+passed judge gallery-holdout-3
+passed returned gallery-holdout-3
+passed planted gallery-holdout-3
+hall-frozen-F all: 541 s
+hall-frozen-R day: 179 s
+hall-frozen-R lamps: 273 s
+hall-frozen-R-glass glass: 321 s
+passed judge hall-frozen
+run exit 0, Thu Dec 31 19:23:27 EST 2026

@@ -1,0 +1,20 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+sun-upper 1 1 4.5 19.0 7.2 19.8 8.0
+sun-cross 0 1 5.1 0.1 10.6 0.9 11.6
+sun-west 0 1 0.1 0.1 0.2 1.1 1.2
+door-floor 1 1 0 3.0 12.0 4.0 13.0
+amber-floor 1 1 0 5.2 0.2 6.0 1.0
+amber-wall 2 -1 2.4 5.1 0.1 6.1 1.1
+orb-floor 1 1 0 9.6 8.1 10.4 8.9
+brass-floor 1 1 0 16.6 7.6 17.4 8.4
+marble-wall 0 1 0.1 0.2 13.2 1.2 14.2
+under-gallery 1 -1 4.2 9.0 13.0 11.0 15.0
+roof 1 -1 8.5 11.0 7.0 14.0 10.0
+north-corridor 1 1 0 14.0 0.4 16.0 1.4
+west-room 1 1 0 1.0 6.0 3.0 8.0
+alcove-floor 1 1 0 21.0 14.0 23.0 15.6
+alcove-corner 2 -1 15.9 22.9 0.1 23.9 1.1
+well-edge 0 1 6.5 4.2 7.0 4.5 10.0
+# seen by an eye: the light that leaves toward it, by the lobe that it leaves by
+eye-orb 1 1 0 9.6 8.1 10.4 8.9 11.2 1.6 11
+eye-upper 1 1 4.5 19 7.2 19.8 8 20.5 6.1 10

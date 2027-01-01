@@ -1,0 +1,6323 @@
+{
+ "room": "hall",
+ "authority": "none",
+ "use": "total light of this source at this sensor, within 3%. No component, no other place, no sum over sources, no map.",
+ "components": "diagnosis only: none is qualified",
+ "pairs": [
+  {
+   "light": "moon",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 9.045598966450859e-07,
+   "reverse": 9.042184271289169e-07,
+   "diff": -0.0003774979605390764,
+   "half": 0.017297019998570556,
+   "system": 0.6804164197535687,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 9.519732818667603e-11,
+     "share": 0.0,
+     "difference_of_total": 0.00010524159709020104,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 9.045598966450859e-07,
+     "reverse": 9.041232298007302e-07,
+     "share": 1.0,
+     "difference_of_total": -0.0004827395576292773,
+     "qualified": false,
+     "p": 0.9530778691255001,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 1.439713771478327e-05,
+   "reverse": 1.4386802701068762e-05,
+   "diff": -0.0007178519730276718,
+   "half": 0.009985020469567877,
+   "system": 0.1741995744034207,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 2.126419358109785e-07,
+     "reverse": 2.0341133016301292e-07,
+     "share": 0.014769736875728672,
+     "difference_of_total": -0.0006411417207246274,
+     "qualified": false,
+     "p": 0.4214495905152971,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.418449577897229e-05,
+     "reverse": 1.4183391370905749e-05,
+     "share": 0.9852302631242713,
+     "difference_of_total": -7.671025230298382e-05,
+     "qualified": false,
+     "p": 0.9877812472899246,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 6.433916154148987e-06,
+   "reverse": 6.389412455354143e-06,
+   "diff": -0.006917046745494957,
+   "half": 0.016186909406164286,
+   "system": 0.14597138765219894,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 9.210198723329854e-08,
+     "reverse": 9.800335822539427e-08,
+     "share": 0.014315074214000363,
+     "difference_of_total": 0.0009172284578639032,
+     "qualified": false,
+     "p": 0.13374705372132104,
+     "parted": false
+    },
+    "returned": {
+     "forward": 6.341814166915687e-06,
+     "reverse": 6.291409097128748e-06,
+     "share": 0.9856849257859994,
+     "difference_of_total": -0.007834275203358726,
+     "qualified": false,
+     "p": 0.30515828177317544,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 7.566612885267987e-07,
+   "reverse": 7.463347126158083e-07,
+   "diff": -0.013647554153452155,
+   "half": 0.02963118499730858,
+   "system": 2.2073992741279085,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.716481966657275e-10,
+     "reverse": 4.1975056631140005e-10,
+     "share": 0.00022684944937505978,
+     "difference_of_total": 0.0003278909247871289,
+     "qualified": false,
+     "p": 0.19247477086279485,
+     "parted": false
+    },
+    "returned": {
+     "forward": 7.564896403301328e-07,
+     "reverse": 7.45914962049497e-07,
+     "share": 0.9997731505506248,
+     "difference_of_total": -0.013975445078238932,
+     "qualified": false,
+     "p": 0.3234600213741559,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 1.2248744892087333e-06,
+   "reverse": 1.2487147924645648e-06,
+   "diff": 0.019463466229288802,
+   "half": 0.028201224973895912,
+   "system": 2.783130700334538,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 7.057912167142551e-10,
+     "reverse": 6.115416791660945e-10,
+     "share": 0.0005762151330053376,
+     "difference_of_total": -7.694628174438156e-05,
+     "qualified": false,
+     "p": 0.7729451428299935,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.2241686979920189e-06,
+     "reverse": 1.2481032507853987e-06,
+     "share": 0.9994237848669946,
+     "difference_of_total": 0.01954041251103329,
+     "qualified": false,
+     "p": 0.15973329726177865,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 8.128902476353596e-07,
+   "reverse": 8.075829197867186e-07,
+   "diff": -0.006528959923039622,
+   "half": 0.021586643286322687,
+   "system": 0.7079365548747085,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 5.264581992357577e-11,
+     "share": 0.0,
+     "difference_of_total": 6.476374895223402e-05,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 8.128902476353596e-07,
+     "reverse": 8.075302739667951e-07,
+     "share": 1.0,
+     "difference_of_total": -0.006593723671991782,
+     "qualified": false,
+     "p": 0.5164002207584412,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 1.1500346412261902e-06,
+   "reverse": 1.1457415011132572e-06,
+   "diff": -0.0037330528655689595,
+   "half": 0.028557334579930517,
+   "system": 0.5274044816214255,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 7.577790909490672e-11,
+     "share": 0.0,
+     "difference_of_total": 6.589184914822286e-05,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 1.1500346412261902e-06,
+     "reverse": 1.1456657232041624e-06,
+     "share": 1.0,
+     "difference_of_total": -0.003798944714717048,
+     "qualified": false,
+     "p": 0.7750805578444202,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 9.143210612894045e-06,
+   "reverse": 9.155674846475176e-06,
+   "diff": 0.0013632228446705237,
+   "half": 0.012832218153493854,
+   "system": 0.1457647347140687,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.5921380283050973e-07,
+     "reverse": 1.4532423504926226e-07,
+     "share": 0.017413336471324568,
+     "difference_of_total": -0.0015191127459822434,
+     "qualified": false,
+     "p": 0.04775333222883035,
+     "parted": false
+    },
+    "returned": {
+     "forward": 8.983996810063537e-06,
+     "reverse": 9.010350611425914e-06,
+     "share": 0.9825866635286756,
+     "difference_of_total": 0.0028823355906526485,
+     "qualified": false,
+     "p": 0.6475176635960705,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 5.899149251796031e-07,
+   "reverse": 5.922797214743567e-07,
+   "diff": 0.004008707347137694,
+   "half": 0.032002252054555834,
+   "system": 0.962740229828758,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 2.41590114590047e-11,
+     "share": 0.0,
+     "difference_of_total": 4.095338230618482e-05,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 5.899149251796031e-07,
+     "reverse": 5.922555624628978e-07,
+     "share": 1.0,
+     "difference_of_total": 0.003967753964831605,
+     "qualified": false,
+     "p": 0.7940408668463099,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 1.3224390722413583e-06,
+   "reverse": 1.3254114792553532e-06,
+   "diff": 0.0022476702907431732,
+   "half": 0.01269869458490626,
+   "system": 0.35531493429416217,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 5.191582402921101e-09,
+     "reverse": 5.193078956837707e-09,
+     "share": 0.003925763017665577,
+     "difference_of_total": 1.1316619026305809e-06,
+     "qualified": false,
+     "p": 0.997655303907004,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.3172474898384373e-06,
+     "reverse": 1.3202184002985155e-06,
+     "share": 0.9960742369823345,
+     "difference_of_total": 0.0022465386288404764,
+     "qualified": false,
+     "p": 0.7098015081145482,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 8.378310478873333e-08,
+   "reverse": 8.440155564924132e-08,
+   "diff": 0.0073815700918158575,
+   "half": 0.010077912860162417,
+   "system": 0.17646959158016481,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 3.4015548728102844e-10,
+     "reverse": 3.3403740428596874e-10,
+     "share": 0.004059953234470855,
+     "difference_of_total": -7.302287269595702e-05,
+     "qualified": false,
+     "p": 0.83635236469356,
+     "parted": false
+    },
+    "returned": {
+     "forward": 8.344294930145232e-08,
+     "reverse": 8.406751824495534e-08,
+     "share": 0.9959400467655293,
+     "difference_of_total": 0.007454592964511569,
+     "qualified": false,
+     "p": 0.13226346678067372,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 3.076195784721012e-07,
+   "reverse": 3.088648958999772e-07,
+   "diff": 0.004048238522597746,
+   "half": 0.029815732708871785,
+   "system": 1.7174089150296112,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.69150551466923e-09,
+     "reverse": 1.2982376804174922e-09,
+     "share": 0.005498692648467552,
+     "difference_of_total": -0.0012784226420341587,
+     "qualified": false,
+     "p": 0.3720442679847765,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3.059280729574319e-07,
+     "reverse": 3.075666582195598e-07,
+     "share": 0.9945013073515324,
+     "difference_of_total": 0.0053266611646321516,
+     "qualified": false,
+     "p": 0.7048159925150167,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 1.3219158275709805e-08,
+   "reverse": 1.3062696895786084e-08,
+   "diff": -0.01183595631888442,
+   "half": 0.03141604235213741,
+   "system": 1.00066126014456,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 5.5526127472784e-11,
+     "reverse": 4.413595049985098e-11,
+     "share": 0.004200428371813448,
+     "difference_of_total": -0.0008616416216047933,
+     "qualified": false,
+     "p": 0.42596290757381816,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.316363214823702e-08,
+     "reverse": 1.3018560945286232e-08,
+     "share": 0.9957995716281866,
+     "difference_of_total": -0.010974314697279674,
+     "qualified": false,
+     "p": 0.4522381261164782,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 7.649485157410914e-07,
+   "reverse": 7.731304919267898e-07,
+   "diff": 0.010696113551866502,
+   "half": 0.0157058929622302,
+   "system": 0.7090801913394165,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.1929001428350522e-09,
+     "reverse": 8.976246586305803e-10,
+     "share": 0.0015594515425385932,
+     "difference_of_total": -0.000386007003253553,
+     "qualified": false,
+     "p": 0.3709302092345565,
+     "parted": false
+    },
+    "returned": {
+     "forward": 7.637556155982564e-07,
+     "reverse": 7.722328672681593e-07,
+     "share": 0.9984405484574616,
+     "difference_of_total": 0.01108212055511997,
+     "qualified": false,
+     "p": 0.1473029477519199,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "moon",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 2.2302044692377944e-08,
+   "reverse": 2.2538181146931736e-08,
+   "diff": 0.010588107853379715,
+   "half": 0.02474985568974884,
+   "system": 0.06513325927581703,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 3.303148611465883e-11,
+     "reverse": 2.5768191506479495e-11,
+     "share": 0.0014810967590764372,
+     "difference_of_total": -0.00032567841686110855,
+     "qualified": false,
+     "p": 0.41558087627625667,
+     "parted": false
+    },
+    "returned": {
+     "forward": 2.2269013206263283e-08,
+     "reverse": 2.2512412955425254e-08,
+     "share": 0.9985189032409234,
+     "difference_of_total": 0.010913786270240835,
+     "qualified": false,
+     "p": 0.34573115642110125,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 33.551676798257986,
+   "reverse": 33.413377730367856,
+   "diff": -0.004121971868103812,
+   "half": 0.022274568630437926,
+   "system": 0.7555796010770524,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.04218476295388411,
+     "reverse": 0.0353898750547873,
+     "share": 0.0012573071446633141,
+     "difference_of_total": -0.00020252006896566204,
+     "qualified": false,
+     "p": 0.4698431887708754,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.06297404707366687,
+     "reverse": 0.08256913664347518,
+     "share": 0.0018769269700683485,
+     "difference_of_total": 0.0005840271318667951,
+     "qualified": false,
+     "p": 0.22663283349662286,
+     "parted": false
+    },
+    "returned": {
+     "forward": 33.44651798823044,
+     "reverse": 33.295418718669595,
+     "share": 0.9968657658852684,
+     "difference_of_total": -0.004503478931005028,
+     "qualified": false,
+     "p": 0.6691561547310458,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 185.9781029475939,
+   "reverse": 185.5885841420258,
+   "diff": -0.002094433696196206,
+   "half": 0.009951978835210656,
+   "system": 0.1433055651069121,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.00220034926871078,
+     "reverse": 0.003550460897413721,
+     "share": 1.1831227622161565e-05,
+     "difference_of_total": 7.259519305255975e-06,
+     "qualified": false,
+     "p": 0.6084714076936811,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 8.404479968031243,
+     "reverse": 8.535410967235379,
+     "share": 0.04519069629610918,
+     "difference_of_total": 0.0007040129839426861,
+     "qualified": false,
+     "p": 0.4245157354485557,
+     "parted": false
+    },
+    "returned": {
+     "forward": 177.5714226302939,
+     "reverse": 177.04962271389303,
+     "share": 0.9547974724762684,
+     "difference_of_total": -0.002805706199443901,
+     "qualified": false,
+     "p": 0.557326598326283,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 57.512148529751926,
+   "reverse": 56.95150109256311,
+   "diff": -0.00974833059660049,
+   "half": 0.02267189261583146,
+   "system": 0.253101402932988,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0005108755240195133,
+     "reverse": 0.0002326978502890909,
+     "share": 8.882914950660023e-06,
+     "difference_of_total": -4.8368506627172296e-06,
+     "qualified": false,
+     "p": 0.6040934619766988,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 1.276918408007403,
+     "reverse": 1.27156378167931,
+     "share": 0.022202585725811186,
+     "difference_of_total": -9.310426518534593e-05,
+     "qualified": false,
+     "p": 0.9617484551021536,
+     "parted": false
+    },
+    "returned": {
+     "forward": 56.23471924622051,
+     "reverse": 55.67970461303352,
+     "share": 0.9777885313592383,
+     "difference_of_total": -0.009650389480752362,
+     "qualified": false,
+     "p": 0.3450752315278298,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 685.7733312578459,
+   "reverse": 683.2994946220075,
+   "diff": -0.0036073678037332325,
+   "half": 0.007280346840657004,
+   "system": 0.09331878643206463,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.013949200850193981,
+     "reverse": 0.012715099309353214,
+     "share": 2.034083306303024e-05,
+     "difference_of_total": -1.7995764556448669e-06,
+     "qualified": false,
+     "p": 0.8237599838002789,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 16.149550524047243,
+     "reverse": 15.832699635820852,
+     "share": 0.023549400053842463,
+     "difference_of_total": -0.0004620344270973947,
+     "qualified": false,
+     "p": 0.2557221752647054,
+     "parted": false
+    },
+    "returned": {
+     "forward": 669.6098315329485,
+     "reverse": 667.4540798868774,
+     "share": 0.9764302591130946,
+     "difference_of_total": -0.003143533800180135,
+     "qualified": false,
+     "p": 0.35462037139808056,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 5331.512152585955,
+   "reverse": 5323.349027310376,
+   "diff": -0.0015311088190278948,
+   "half": 0.002562930508711004,
+   "system": 0.03599896308069904,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 1600.532201369963,
+     "reverse": 1602.8948678550692,
+     "share": 0.3002022982529738,
+     "difference_of_total": 0.00044315128944422973,
+     "qualified": false,
+     "p": 0.4032556913116272,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.024668236333416405,
+     "reverse": 0.025701186682993392,
+     "share": 4.626874257700326e-06,
+     "difference_of_total": 1.9374434869776532e-07,
+     "qualified": false,
+     "p": 0.8882954073632273,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 118.22494529481216,
+     "reverse": 117.40214515872248,
+     "share": 0.02217474928524157,
+     "difference_of_total": -0.0001543277240192725,
+     "qualified": false,
+     "p": 0.3804485181294974,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3612.7303376848467,
+     "reverse": 3603.0263131099014,
+     "share": 0.677618325587527,
+     "difference_of_total": -0.0018201261288016786,
+     "qualified": false,
+     "p": 0.09190807241943862,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 47.53201837922559,
+   "reverse": 47.55007884975292,
+   "diff": 0.0003799643091786861,
+   "half": 0.01823586070825467,
+   "system": 0.22612417824488548,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.01738303220304597,
+     "reverse": 0.01865337334681913,
+     "share": 0.000365712056752116,
+     "difference_of_total": 2.6726008848140527e-05,
+     "qualified": false,
+     "p": 0.8057994608928061,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.460265602162526,
+     "reverse": 0.501976913042172,
+     "share": 0.009683274934600512,
+     "difference_of_total": 0.0008775413353344231,
+     "qualified": false,
+     "p": 0.5358496022551995,
+     "parted": false
+    },
+    "returned": {
+     "forward": 47.05436974486002,
+     "reverse": 47.02944856336392,
+     "share": 0.9899510130086474,
+     "difference_of_total": -0.0005243030350040704,
+     "qualified": false,
+     "p": 0.9432867315048333,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 74.21634157993954,
+   "reverse": 73.75840280781823,
+   "diff": -0.006170322632085776,
+   "half": 0.021036624462804205,
+   "system": 0.16742018902655914,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.03810204119195282,
+     "reverse": 0.024791184750523387,
+     "share": 0.0005133915305015747,
+     "difference_of_total": -0.0001793520962912475,
+     "qualified": false,
+     "p": 0.06041566279770211,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.8577011666425054,
+     "reverse": 0.9186004628194331,
+     "share": 0.011556769686884426,
+     "difference_of_total": 0.0008205645128887435,
+     "qualified": false,
+     "p": 0.5393698782809032,
+     "parted": false
+    },
+    "returned": {
+     "forward": 73.32053837210508,
+     "reverse": 72.81501116024826,
+     "share": 0.987929838782614,
+     "difference_of_total": -0.0068115350486833755,
+     "qualified": false,
+     "p": 0.46326585193541187,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 178.18485552395998,
+   "reverse": 179.066173256084,
+   "diff": 0.004946086633078137,
+   "half": 0.01269005455461123,
+   "system": 0.3241381153472232,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.005503313471884475,
+     "reverse": 0.004227150551063826,
+     "share": 3.088541647213369e-05,
+     "difference_of_total": -7.162016755397302e-06,
+     "qualified": false,
+     "p": 0.585847284768503,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 11.665622802494333,
+     "reverse": 11.85600922424663,
+     "share": 0.06546921604639791,
+     "difference_of_total": 0.0010684770105318887,
+     "qualified": false,
+     "p": 0.1733431179816506,
+     "parted": false
+    },
+    "returned": {
+     "forward": 166.5137294079938,
+     "reverse": 167.2059368812863,
+     "share": 0.9344998985371301,
+     "difference_of_total": 0.0038847716393014863,
+     "qualified": false,
+     "p": 0.5008868315505861,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 25.186642242693303,
+   "reverse": 25.41866404505642,
+   "diff": 0.00921209743352859,
+   "half": 0.023242149873919933,
+   "system": 0.5701628821060907,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.02799394297864423,
+     "reverse": 0.01351578981155948,
+     "share": 0.001111459904377104,
+     "difference_of_total": -0.0005748345900011699,
+     "qualified": false,
+     "p": 0.03418334228516055,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.10170551566152508,
+     "reverse": 0.13650324335308398,
+     "share": 0.004038073621783787,
+     "difference_of_total": 0.0013815945514394157,
+     "qualified": false,
+     "p": 0.1345591266317208,
+     "parted": false
+    },
+    "returned": {
+     "forward": 25.056942784053135,
+     "reverse": 25.268645011891774,
+     "share": 0.9948504664738391,
+     "difference_of_total": 0.008405337472090175,
+     "qualified": false,
+     "p": 0.44048188348543216,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 7.27127455464961,
+   "reverse": 7.240075736231793,
+   "diff": -0.004290694593270014,
+   "half": 0.015764412827358652,
+   "system": 0.8286754154833995,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0003685668057485449,
+     "reverse": 0.000178082575910811,
+     "share": 5.0688060666457053e-05,
+     "difference_of_total": -2.6196814383240272e-05,
+     "qualified": false,
+     "p": 0.5206461159423806,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.21660013367854408,
+     "reverse": 0.22165778341035094,
+     "share": 0.029788468589738416,
+     "difference_of_total": 0.0006955657765078824,
+     "qualified": false,
+     "p": 0.7043825138831776,
+     "parted": false
+    },
+    "returned": {
+     "forward": 7.054305854165317,
+     "reverse": 7.018239870245532,
+     "share": 0.9701608433495952,
+     "difference_of_total": -0.004960063555394574,
+     "qualified": false,
+     "p": 0.4585233609061758,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 0.46269161040293505,
+   "reverse": 0.46104040800949564,
+   "diff": -0.003568688855199818,
+   "half": 0.01619289401997604,
+   "system": 0.3980789689919105,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 1.3267164799880001e-05,
+     "reverse": 2.419082884864568e-05,
+     "share": 2.8673882347523633e-05,
+     "difference_of_total": 2.3608952060429203e-05,
+     "qualified": false,
+     "p": 0.5439608688124259,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.01731340778597924,
+     "reverse": 0.01760744346500018,
+     "share": 0.037418892836422635,
+     "difference_of_total": 0.0006354895407869632,
+     "qualified": false,
+     "p": 0.7984048876791641,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.44536493545215594,
+     "reverse": 0.4434087737156468,
+     "share": 0.9625524332812299,
+     "difference_of_total": -0.004227787348047266,
+     "qualified": false,
+     "p": 0.5619342140154857,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 4.341364168423619,
+   "reverse": 4.410967298428056,
+   "diff": 0.016032548135603817,
+   "half": 0.022908343116400026,
+   "system": 1.9242030180585679,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0026488958508701956,
+     "reverse": 0.002031071725667243,
+     "share": 0.0006101528800870048,
+     "difference_of_total": -0.0001423110573622505,
+     "qualified": false,
+     "p": 0.5498492828276388,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.003124194977454725,
+     "reverse": 0.004942324379848571,
+     "share": 0.0007196343951466166,
+     "difference_of_total": 0.0004187921887819933,
+     "qualified": false,
+     "p": 0.31958541505224347,
+     "parted": false
+    },
+    "returned": {
+     "forward": 4.335591077595293,
+     "reverse": 4.403993902322541,
+     "share": 0.9986702127247662,
+     "difference_of_total": 0.01575606700418447,
+     "qualified": false,
+     "p": 0.15920928652475458,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.22324467625406197,
+   "reverse": 0.22592470073683668,
+   "diff": 0.012004875223652501,
+   "half": 0.033027042903698234,
+   "system": 1.0185457234422977,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.00011073686272400925,
+     "reverse": 0.0001370931266231818,
+     "share": 0.0004960336102169173,
+     "difference_of_total": 0.0001180599884459417,
+     "qualified": false,
+     "p": 0.5698713580681475,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.00011171935301642214,
+     "reverse": 0.000174836949699327,
+     "share": 0.000500434567538268,
+     "difference_of_total": 0.0002827283397838986,
+     "qualified": false,
+     "p": 0.3410486803208157,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.22302222003832153,
+     "reverse": 0.22561277066051416,
+     "share": 0.9990035318222448,
+     "difference_of_total": 0.011604086895422628,
+     "qualified": false,
+     "p": 0.45035888302372923,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 23.325104671727757,
+   "reverse": 23.395935567875497,
+   "diff": 0.003036680741398504,
+   "half": 0.015506846533142538,
+   "system": 0.4802710434640429,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0022967734601274546,
+     "reverse": 0.0014533444952136232,
+     "share": 9.846787366880981e-05,
+     "difference_of_total": -3.6159707610493485e-05,
+     "qualified": false,
+     "p": 0.32500318943940504,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.09477575576540317,
+     "reverse": 0.09051793713719551,
+     "share": 0.00406325103785195,
+     "difference_of_total": -0.00018254231602092417,
+     "qualified": false,
+     "p": 0.7240874283029316,
+     "parted": false
+    },
+    "returned": {
+     "forward": 23.228032142502226,
+     "reverse": 23.303964286243087,
+     "share": 0.9958382810884792,
+     "difference_of_total": 0.0032553827650298973,
+     "qualified": false,
+     "p": 0.660174433097443,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sun",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.7243860187979204,
+   "reverse": 0.7210076753162145,
+   "diff": -0.004663733691757522,
+   "half": 0.02436878594572171,
+   "system": 0.27838549066392937,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 6.532218787546056e-05,
+     "reverse": 4.455182360880365e-05,
+     "share": 9.017593683525147e-05,
+     "difference_of_total": -2.8673060671607398e-05,
+     "qualified": false,
+     "p": 0.4137872747983072,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.003325453323922172,
+     "reverse": 0.003293189512918243,
+     "share": 0.004590719916765625,
+     "difference_of_total": -4.453952749870747e-05,
+     "qualified": false,
+     "p": 0.9416797287449167,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.7209952432861229,
+     "reverse": 0.7176699339796874,
+     "share": 0.9953191041463992,
+     "difference_of_total": -0.004590521103587364,
+     "qualified": false,
+     "p": 0.6925769700207111,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-1",
+   "verdict": "agrees",
+   "forward": 1.5943260078567436,
+   "reverse": 1.6014705669246843,
+   "diff": 0.004481240996341204,
+   "half": 0.0073289447643619145,
+   "system": 0.0173001501409953,
+   "components": {
+    "direct": {
+     "forward": 0.04798901856691096,
+     "reverse": 0.05013615889993893,
+     "share": 0.030099878149402275,
+     "difference_of_total": 0.0013467385731945614,
+     "qualified": false,
+     "p": 0.026671512310157942,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.030474067247288412,
+     "reverse": 0.029733885209571882,
+     "share": 0.01911407522496279,
+     "difference_of_total": -0.00046426015386373754,
+     "qualified": false,
+     "p": 0.4675271684643236,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.5158629220425444,
+     "reverse": 1.5216005228151734,
+     "share": 0.950786046625635,
+     "difference_of_total": 0.0035987625770103017,
+     "qualified": false,
+     "p": 0.3077331250153642,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 1.6178988012672324,
+   "reverse": 1.6161388629900528,
+   "diff": -0.0010877925589666594,
+   "half": 0.006757128517687744,
+   "system": 0.05797141114644119,
+   "components": {
+    "direct": {
+     "forward": 0.7961859665319794,
+     "reverse": 0.7943758333377369,
+     "share": 0.4921111047912022,
+     "difference_of_total": -0.0011188173159067186,
+     "qualified": false,
+     "p": 0.6846646377550349,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.012410412934751069,
+     "reverse": 0.012393615749630774,
+     "share": 0.0076706978984288215,
+     "difference_of_total": -1.0382098748783452e-05,
+     "qualified": false,
+     "p": 0.9729775527194607,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.8093024218005019,
+     "reverse": 0.8093694139026854,
+     "share": 0.500218197310369,
+     "difference_of_total": 4.140685568896165e-05,
+     "qualified": false,
+     "p": 0.9813717494289924,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 0.7301444018377716,
+   "reverse": 0.7334743794577142,
+   "diff": 0.004560711020396836,
+   "half": 0.010831176173632006,
+   "system": 0.05360167465626863,
+   "components": {
+    "direct": {
+     "forward": 0.26611596837570073,
+     "reverse": 0.26739908956017916,
+     "share": 0.36447032628872794,
+     "difference_of_total": 0.0017573526294919443,
+     "qualified": false,
+     "p": 0.5357322851877035,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.004398620733360907,
+     "reverse": 0.004588759385930704,
+     "share": 0.006024316179497631,
+     "difference_of_total": 0.00026041239526211217,
+     "qualified": false,
+     "p": 0.4963988084650218,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.018169681225585148,
+     "reverse": 0.0175580410694726,
+     "share": 0.024885051751204427,
+     "difference_of_total": -0.0008376975219874999,
+     "qualified": false,
+     "p": 0.4159716393931048,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.44146013150312485,
+     "reverse": 0.44392848944213176,
+     "share": 0.60462030578057,
+     "difference_of_total": 0.0033806435176302846,
+     "qualified": false,
+     "p": 0.35116194777150933,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 1.02995491708509,
+   "reverse": 1.0267118186568522,
+   "diff": -0.0031487770721227966,
+   "half": 0.0070105854288022825,
+   "system": 0.04423094729097631,
+   "components": {
+    "direct": {
+     "forward": 0.10195326468536423,
+     "reverse": 0.10225538935361558,
+     "share": 0.09898808481239703,
+     "difference_of_total": 0.00029333775997342784,
+     "qualified": false,
+     "p": 0.7909813512732701,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.009562458476074892,
+     "reverse": 0.009500047448720213,
+     "share": 0.009284346642218019,
+     "difference_of_total": -6.0595882712333564e-05,
+     "qualified": false,
+     "p": 0.8895453148860866,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.9184391939236507,
+     "reverse": 0.9149563818545166,
+     "share": 0.8917275685453848,
+     "difference_of_total": -0.003381518949383696,
+     "qualified": false,
+     "p": 0.27809765138916354,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 1.14890369386075,
+   "reverse": 1.151025786738792,
+   "diff": 0.0018470589740303388,
+   "half": 0.004224267755452344,
+   "system": 0.16384277681272855,
+   "components": {
+    "direct": {
+     "forward": 0.12400546373894714,
+     "reverse": 0.1234464621783957,
+     "share": 0.10793373230635371,
+     "difference_of_total": -0.000486552148398954,
+     "qualified": false,
+     "p": 0.713608958387643,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.01334955021601541,
+     "reverse": 0.013376760768697024,
+     "share": 0.011619381404507356,
+     "difference_of_total": 2.3683928276160403e-05,
+     "qualified": false,
+     "p": 0.9424148261330223,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.0115486799057876,
+     "reverse": 1.0142025637916992,
+     "share": 0.880446886289139,
+     "difference_of_total": 0.002309927194152835,
+     "qualified": false,
+     "p": 0.23948345832971563,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-6",
+   "verdict": "agrees",
+   "forward": 1.3271704224591427,
+   "reverse": 1.3165321238761076,
+   "diff": -0.008015774314291286,
+   "half": 0.007005789968709355,
+   "system": 0.013967854396718563,
+   "components": {
+    "direct": {
+     "forward": 0.12055489143211755,
+     "reverse": 0.11750470006108249,
+     "share": 0.09083602933882357,
+     "difference_of_total": -0.0022982665371514928,
+     "qualified": false,
+     "p": 0.045228381219919324,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.05707740007722768,
+     "reverse": 0.05629812821224375,
+     "share": 0.04300683552867893,
+     "difference_of_total": -0.0005871678962977491,
+     "qualified": false,
+     "p": 0.6158142496152492,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.1495381309497974,
+     "reverse": 1.1427292956027815,
+     "share": 0.8661571351324975,
+     "difference_of_total": -0.005130339880841897,
+     "qualified": false,
+     "p": 0.1362464541555554,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-7",
+   "verdict": "agrees",
+   "forward": 1.5703378767251372,
+   "reverse": 1.5715592143628574,
+   "diff": 0.0007777546831304759,
+   "half": 0.005577444592193739,
+   "system": 0.013459342003296177,
+   "components": {
+    "direct": {
+     "forward": 0.09072828835001281,
+     "reverse": 0.09018208358226489,
+     "share": 0.05777628476950592,
+     "difference_of_total": -0.0003478262709213972,
+     "qualified": false,
+     "p": 0.6656919450811973,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.06762570961275666,
+     "reverse": 0.06632609921403178,
+     "share": 0.04306443257535554,
+     "difference_of_total": -0.0008275992179690354,
+     "qualified": false,
+     "p": 0.4218802719933934,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.4119838787623675,
+     "reverse": 1.4150510315665608,
+     "share": 0.8991592826551383,
+     "difference_of_total": 0.0019531801720210854,
+     "qualified": false,
+     "p": 0.4391899121409699,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-8",
+   "verdict": "agrees",
+   "forward": 4.605701882147282,
+   "reverse": 4.602189567101994,
+   "diff": -0.0007626014742514643,
+   "half": 0.002286116703403798,
+   "system": 0.007791553363058131,
+   "components": {
+    "direct": {
+     "forward": 2.8034355565905535,
+     "reverse": 2.802370305471721,
+     "share": 0.6086880193998854,
+     "difference_of_total": -0.0002312896375168435,
+     "qualified": false,
+     "p": 0.8018580127711092,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.08343935079502163,
+     "reverse": 0.0856089256714094,
+     "share": 0.018116533143070112,
+     "difference_of_total": 0.0004710628112508816,
+     "qualified": false,
+     "p": 0.16892669009132452,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.7188269747617064,
+     "reverse": 1.714210335958863,
+     "share": 0.37319544745704436,
+     "difference_of_total": -0.0010023746479854844,
+     "qualified": false,
+     "p": 0.3357190765248081,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-9",
+   "verdict": "agrees",
+   "forward": 1.9860779559065107,
+   "reverse": 1.9940736318383456,
+   "diff": 0.004025862080617795,
+   "half": 0.004387616100068762,
+   "system": 0.012760148105006024,
+   "components": {
+    "direct": {
+     "forward": 0.16303454836850717,
+     "reverse": 0.1634889278885678,
+     "share": 0.08208869540274057,
+     "difference_of_total": 0.00022878231879535895,
+     "qualified": false,
+     "p": 0.8413879504135993,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0788012711241847,
+     "reverse": 0.07888728535675996,
+     "share": 0.03967682682838964,
+     "difference_of_total": 4.3308588325779125e-05,
+     "qualified": false,
+     "p": 0.9316628182425323,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.7442421364138188,
+     "reverse": 1.7516974185930179,
+     "share": 0.8782344777688698,
+     "difference_of_total": 0.0037537711734966987,
+     "qualified": false,
+     "p": 0.056696349407701796,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 0.13936109440361377,
+   "reverse": 0.13994691076315485,
+   "diff": 0.0042035861016163885,
+   "half": 0.007277147747101136,
+   "system": 0.08327378554442375,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0034228490927621213,
+     "reverse": 0.003529391612442475,
+     "share": 0.024561008991856505,
+     "difference_of_total": 0.0007645069101695498,
+     "qualified": false,
+     "p": 0.3452820934724393,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.13593824531085164,
+     "reverse": 0.13641751915071237,
+     "share": 0.9754389910081434,
+     "difference_of_total": 0.0034390791914469263,
+     "qualified": false,
+     "p": 0.38730953195787826,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 0.007265627553639796,
+   "reverse": 0.0073031523759351374,
+   "diff": 0.0051647049092880225,
+   "half": 0.00855703206768898,
+   "system": 0.1996980157377546,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.00014063999220492173,
+     "reverse": 0.00014535993441304836,
+     "share": 0.01935689534959256,
+     "difference_of_total": 0.0006496262261285502,
+     "qualified": false,
+     "p": 0.43348510314175026,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.007124987561434874,
+     "reverse": 0.007157792441522089,
+     "share": 0.9806431046504074,
+     "difference_of_total": 0.004515078683159558,
+     "qualified": false,
+     "p": 0.32238989680105323,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 0.4640337393656989,
+   "reverse": 0.46425097648418384,
+   "diff": 0.00046814940392453575,
+   "half": 0.007059862331832756,
+   "system": 0.0317759813596576,
+   "components": {
+    "direct": {
+     "forward": 0.1687084736833036,
+     "reverse": 0.16901093339487777,
+     "share": 0.3635694118145721,
+     "difference_of_total": 0.0006518054311904271,
+     "qualified": false,
+     "p": 0.7057009683314971,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.01722033512860604,
+     "reverse": 0.017136059237048154,
+     "share": 0.03711009279658201,
+     "difference_of_total": -0.00018161587058967721,
+     "qualified": false,
+     "p": 0.7615324776392968,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.27810493055378926,
+     "reverse": 0.27810398385225793,
+     "share": 0.5993204953888459,
+     "difference_of_total": -2.0401566761692075e-06,
+     "qualified": false,
+     "p": 0.9991599223704419,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.020024656410609923,
+   "reverse": 0.019985092876245353,
+   "diff": -0.001975740984180228,
+   "half": 0.007992167827265447,
+   "system": 0.13294894014757166,
+   "components": {
+    "direct": {
+     "forward": 0.005307380001287524,
+     "reverse": 0.005317049251457629,
+     "share": 0.26504225053646596,
+     "difference_of_total": 0.0004828672198830543,
+     "qualified": false,
+     "p": 0.7015151652372161,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0006261229408809402,
+     "reverse": 0.0006306311836932535,
+     "share": 0.031267599705191114,
+     "difference_of_total": 0.00022513459007090063,
+     "qualified": false,
+     "p": 0.6215283036935161,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.014091153468441454,
+     "reverse": 0.014037412441094473,
+     "share": 0.7036901497583428,
+     "difference_of_total": -0.002683742794133912,
+     "qualified": false,
+     "p": 0.34018341398477087,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 0.5807341181762358,
+   "reverse": 0.5791395715199033,
+   "diff": -0.0027457430283932796,
+   "half": 0.005450106430993166,
+   "system": 0.03320011488185197,
+   "components": {
+    "direct": {
+     "forward": 0.14029876693789392,
+     "reverse": 0.1399884466128817,
+     "share": 0.24158864193909366,
+     "difference_of_total": -0.0005343586941073114,
+     "qualified": false,
+     "p": 0.5238893171506007,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.010472917709076615,
+     "reverse": 0.010508451307880782,
+     "share": 0.018033928748609172,
+     "difference_of_total": 6.118737937381415e-05,
+     "qualified": false,
+     "p": 0.889874102043635,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.4299624335292652,
+     "reverse": 0.4286426735991407,
+     "share": 0.7403774293122971,
+     "difference_of_total": -0.002272571713659848,
+     "qualified": false,
+     "p": 0.3296486912867413,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-east",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.01597305503202537,
+   "reverse": 0.015926732653935585,
+   "diff": -0.002900032460722668,
+   "half": 0.006837307425427947,
+   "system": 0.012509806826458683,
+   "components": {
+    "direct": {
+     "forward": 0.003709061568813167,
+     "reverse": 0.0037014467057043905,
+     "share": 0.2322073993595239,
+     "difference_of_total": -0.0004767317894735343,
+     "qualified": false,
+     "p": 0.5536362266899759,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0002858641587395649,
+     "reverse": 0.00028902377479652665,
+     "share": 0.017896648960791666,
+     "difference_of_total": 0.00019780912609559386,
+     "qualified": false,
+     "p": 0.6740630207298877,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.011978129304472633,
+     "reverse": 0.011936262173434667,
+     "share": 0.7498959516796843,
+     "difference_of_total": -0.0026211097973446017,
+     "qualified": false,
+     "p": 0.4013475933172153,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 0.3570913455667617,
+   "reverse": 0.35628011176807517,
+   "diff": -0.0022717823009655103,
+   "half": 0.009551378244709084,
+   "system": 0.13887727206765196,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.014666055622584391,
+     "reverse": 0.014160974975478576,
+     "share": 0.04107087949529269,
+     "difference_of_total": -0.0014144298185221214,
+     "qualified": false,
+     "p": 0.21991848081881268,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.3424252899441773,
+     "reverse": 0.34211913679259665,
+     "share": 0.9589291205047074,
+     "difference_of_total": -0.0008573524824432628,
+     "qualified": false,
+     "p": 0.8328110317109291,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 0.8808414588270506,
+   "reverse": 0.8830536020897236,
+   "diff": 0.0025113977555266216,
+   "half": 0.009148720083974035,
+   "system": 0.041710539488340685,
+   "components": {
+    "direct": {
+     "forward": 0.03902150037935449,
+     "reverse": 0.0391294533754484,
+     "share": 0.044300254022235114,
+     "difference_of_total": 0.00012255667011594,
+     "qualified": false,
+     "p": 0.9210091156620984,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.009818627803030971,
+     "reverse": 0.009894872697200397,
+     "share": 0.011146872918658585,
+     "difference_of_total": 8.655915704848309e-05,
+     "qualified": false,
+     "p": 0.7621939221604592,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.832001330644665,
+     "reverse": 0.8340292760170748,
+     "share": 0.9445528730591062,
+     "difference_of_total": 0.002302281928362297,
+     "qualified": false,
+     "p": 0.5388340762208077,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 0.35321009113575347,
+   "reverse": 0.35500882899000197,
+   "diff": 0.00509254378453522,
+   "half": 0.012120057021104559,
+   "system": 0.1095602335531001,
+   "components": {
+    "direct": {
+     "forward": 0.01892848622515078,
+     "reverse": 0.01861330347619569,
+     "share": 0.05358987950849844,
+     "difference_of_total": -0.0008923378942589486,
+     "qualified": false,
+     "p": 0.5743090686199301,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.004526605281846747,
+     "reverse": 0.00467416380286334,
+     "share": 0.012815617094323,
+     "difference_of_total": 0.0004177641712956625,
+     "qualified": false,
+     "p": 0.6129389859812493,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.329754999628756,
+     "reverse": 0.3317213617109429,
+     "share": 0.9335945033971786,
+     "difference_of_total": 0.0055671175074983,
+     "qualified": false,
+     "p": 0.2682794735930057,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 0.27300445007462615,
+   "reverse": 0.271791436103173,
+   "diff": -0.00444320219366954,
+   "half": 0.011519492842911018,
+   "system": 0.1456018711929311,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.00155574808756534,
+     "reverse": 0.0018737913726600565,
+     "share": 0.005698618052343374,
+     "difference_of_total": 0.0011649747284624078,
+     "qualified": false,
+     "p": 0.09827205036576647,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.27144870198706084,
+     "reverse": 0.26991764473051294,
+     "share": 0.9943013819476567,
+     "difference_of_total": -0.005608176922132147,
+     "qualified": false,
+     "p": 0.32315135301445025,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 0.44387434901298495,
+   "reverse": 0.44140220651180895,
+   "diff": -0.005569464661954775,
+   "half": 0.011763592281990688,
+   "system": 0.12144128217932088,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.00731436609743101,
+     "reverse": 0.007219433785610581,
+     "share": 0.01647846088357099,
+     "difference_of_total": -0.00021387203840799647,
+     "qualified": false,
+     "p": 0.7807188052479967,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.436559982915554,
+     "reverse": 0.4341827727261983,
+     "share": 0.9835215391164291,
+     "difference_of_total": -0.005355592623546982,
+     "qualified": false,
+     "p": 0.35273809012453217,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 0.2801622132663084,
+   "reverse": 0.2807975148319801,
+   "diff": 0.0022676204555388143,
+   "half": 0.013009667084405995,
+   "system": 0.07176454463709046,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0015365705133161102,
+     "reverse": 0.00136369858199327,
+     "share": 0.005484574437793729,
+     "difference_of_total": -0.000617042281710263,
+     "qualified": false,
+     "p": 0.23058817061402997,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.27862564275299234,
+     "reverse": 0.27943381624998687,
+     "share": 0.9945154255622064,
+     "difference_of_total": 0.002884662737248989,
+     "qualified": false,
+     "p": 0.6484032026163937,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 0.37880286979830124,
+   "reverse": 0.3771981102670664,
+   "diff": -0.004236397501659164,
+   "half": 0.009806641899707657,
+   "system": 0.06732151411270677,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0017832028468676249,
+     "reverse": 0.0018076545657975053,
+     "share": 0.0047074692116696884,
+     "difference_of_total": 6.454998332747613e-05,
+     "qualified": false,
+     "p": 0.8906425820568439,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.3770196669514336,
+     "reverse": 0.37539045570126883,
+     "share": 0.9952925307883302,
+     "difference_of_total": -0.004300947484986683,
+     "qualified": false,
+     "p": 0.315182543105381,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-8",
+   "verdict": "agrees",
+   "forward": 1.4955931821121058,
+   "reverse": 1.4904598801958209,
+   "diff": -0.0034322849138932066,
+   "half": 0.005389979663199748,
+   "system": 0.011339806181890774,
+   "components": {
+    "direct": {
+     "forward": 0.3267611194957907,
+     "reverse": 0.3270315020416429,
+     "share": 0.21848262174766822,
+     "difference_of_total": 0.00018078615835248108,
+     "qualified": false,
+     "p": 0.9265806395312168,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.021290404218977217,
+     "reverse": 0.021089444814853975,
+     "share": 0.014235424762307684,
+     "difference_of_total": -0.0001343676920480766,
+     "qualified": false,
+     "p": 0.6908755925577977,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.147541658397338,
+     "reverse": 1.142338933339324,
+     "share": 0.7672819534900241,
+     "difference_of_total": -0.00347870338019769,
+     "qualified": false,
+     "p": 0.04284832127498952,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 0.31896309005137424,
+   "reverse": 0.3197887013397622,
+   "diff": 0.002588422654969281,
+   "half": 0.007817766140306166,
+   "system": 0.18045849737379727,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.015975645426657085,
+     "reverse": 0.015903476512178806,
+     "share": 0.05008618841786348,
+     "difference_of_total": -0.00022626102119419135,
+     "qualified": false,
+     "p": 0.8307074189569349,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.30298744462471716,
+     "reverse": 0.30388522482758346,
+     "share": 0.9499138115821365,
+     "difference_of_total": 0.0028146836761635706,
+     "qualified": false,
+     "p": 0.44622787423247956,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 0.2281388231823006,
+   "reverse": 0.22814920028130553,
+   "diff": 4.5485896964714e-05,
+   "half": 0.008534242593255319,
+   "system": 0.04346568444211884,
+   "components": {
+    "direct": {
+     "forward": 0.08609453509454004,
+     "reverse": 0.08638389927034616,
+     "share": 0.37737783466053837,
+     "difference_of_total": 0.001268368845643144,
+     "qualified": false,
+     "p": 0.6574638589705589,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0005559384809776542,
+     "reverse": 0.00048472584322860096,
+     "share": 0.002436842941604096,
+     "difference_of_total": -0.00031214607297307205,
+     "qualified": false,
+     "p": 0.08277981587157036,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.004536193121619935,
+     "reverse": 0.004632721483533833,
+     "share": 0.019883477342193374,
+     "difference_of_total": 0.00042311238642957645,
+     "qualified": false,
+     "p": 0.397565918287659,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.13695215648516296,
+     "reverse": 0.1366478536841969,
+     "share": 0.6003018450556641,
+     "difference_of_total": -0.00133384926213496,
+     "qualified": false,
+     "p": 0.43786378412085164,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 0.013226699815805954,
+   "reverse": 0.013196106124873989,
+   "diff": -0.002313025271459286,
+   "half": 0.010623242920846078,
+   "system": 0.24101634011579273,
+   "components": {
+    "direct": {
+     "forward": 0.004295252048691374,
+     "reverse": 0.004309191929668654,
+     "share": 0.32474102448129444,
+     "difference_of_total": 0.0010539198115482875,
+     "qualified": false,
+     "p": 0.6643696012837224,
+     "parted": false
+    },
+    "pane": {
+     "forward": 3.6300505229947425e-05,
+     "reverse": 3.162481942720717e-05,
+     "share": 0.0027444869646597856,
+     "difference_of_total": -0.0003535035850101321,
+     "qualified": false,
+     "p": 0.08198057153748362,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.00021793877360075836,
+     "reverse": 0.00022337327254368225,
+     "share": 0.016477184530968244,
+     "difference_of_total": 0.0004108733863022762,
+     "qualified": false,
+     "p": 0.4419042908299073,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.008677208488283874,
+     "reverse": 0.008631916103234443,
+     "share": 0.6560373040230775,
+     "difference_of_total": -0.003424314884299852,
+     "qualified": false,
+     "p": 0.3150542972846352,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 0.1395959268288948,
+   "reverse": 0.13938113313261352,
+   "diff": -0.0015386816876437233,
+   "half": 0.008174750803875905,
+   "system": 0.11459835251080297,
+   "components": {
+    "direct": {
+     "forward": 0.03262435619367432,
+     "reverse": 0.03237099267520719,
+     "share": 0.23370564553550743,
+     "difference_of_total": -0.0018149778738005874,
+     "qualified": false,
+     "p": 0.35633847499708365,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0029206519055070797,
+     "reverse": 0.0029662943416630247,
+     "share": 0.020922185710239058,
+     "difference_of_total": 0.0003269610882836839,
+     "qualified": false,
+     "p": 0.751451664214624,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.005207377543042216,
+     "reverse": 0.005066924075615535,
+     "share": 0.037303219809736936,
+     "difference_of_total": -0.0010061430201959794,
+     "qualified": false,
+     "p": 0.12964160661203075,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.09884354118667119,
+     "reverse": 0.09897692204012778,
+     "share": 0.7080689489445167,
+     "difference_of_total": 0.0009554781180692093,
+     "qualified": false,
+     "p": 0.7892037064847098,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.005774764506558675,
+   "reverse": 0.0057767810219806065,
+   "diff": 0.00034919439912070783,
+   "half": 0.009938318582594172,
+   "system": 0.2000675542718125,
+   "components": {
+    "direct": {
+     "forward": 0.0010864756472157265,
+     "reverse": 0.0010781587701385155,
+     "share": 0.18814198327598716,
+     "difference_of_total": -0.0014402106038722585,
+     "qualified": false,
+     "p": 0.36296313038602457,
+     "parted": false
+    },
+    "pane": {
+     "forward": 9.172998832533343e-05,
+     "reverse": 9.324674663376779e-05,
+     "share": 0.015884628407124016,
+     "difference_of_total": 0.00026265284181055436,
+     "qualified": false,
+     "p": 0.7381904441541767,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0001878317167805729,
+     "reverse": 0.0001823135479769521,
+     "share": 0.032526298962882984,
+     "difference_of_total": -0.0009555660317149829,
+     "qualified": false,
+     "p": 0.09949633250540167,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.004408727154237043,
+     "reverse": 0.00442306195723137,
+     "share": 0.763447089354006,
+     "difference_of_total": 0.0024823181928972093,
+     "qualified": false,
+     "p": 0.5121495326892764,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 0.4729813815802414,
+   "reverse": 0.47158080550992454,
+   "diff": -0.0029611653330570732,
+   "half": 0.005356879073373078,
+   "system": 0.02166276422779737,
+   "components": {
+    "direct": {
+     "forward": 0.16014812258248423,
+     "reverse": 0.15989840759240498,
+     "share": 0.3385928681746959,
+     "difference_of_total": -0.0005279594499998063,
+     "qualified": false,
+     "p": 0.6968857103086433,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.015557628085984505,
+     "reverse": 0.01519539336147622,
+     "share": 0.03289268603767472,
+     "difference_of_total": -0.0007658540877403041,
+     "qualified": false,
+     "p": 0.12316237151537142,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.29727563091177267,
+     "reverse": 0.2964870045560433,
+     "share": 0.6285144457876294,
+     "difference_of_total": -0.00166735179531704,
+     "qualified": false,
+     "p": 0.3861569115812059,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-gallery",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.013888558690883018,
+   "reverse": 0.013847963976018968,
+   "diff": -0.002922888959723195,
+   "half": 0.005646521948439682,
+   "system": 0.0014451745621595566,
+   "components": {
+    "direct": {
+     "forward": 0.004772009507305121,
+     "reverse": 0.004765702995662157,
+     "share": 0.3435928531905655,
+     "difference_of_total": -0.00045407963369907756,
+     "qualified": false,
+     "p": 0.7403329477310073,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.00045750956191310566,
+     "reverse": 0.0004464069335746115,
+     "share": 0.032941471616736766,
+     "difference_of_total": -0.0007994082457081999,
+     "qualified": false,
+     "p": 0.10466733854884845,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.008659039621664791,
+     "reverse": 0.008635854046782198,
+     "share": 0.6234656751926978,
+     "difference_of_total": -0.0016694010803160618,
+     "qualified": false,
+     "p": 0.44171501216363923,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 0.6932112285862034,
+   "reverse": 0.6914482956492296,
+   "diff": -0.0025431396149905258,
+   "half": 0.007603873447213066,
+   "system": 0.03732773143478355,
+   "components": {
+    "direct": {
+     "forward": 0.008929022725138049,
+     "reverse": 0.00805963784114537,
+     "share": 0.01288066660914984,
+     "difference_of_total": -0.0012541413758772766,
+     "qualified": false,
+     "p": 0.016596077610845594,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.019909802088954945,
+     "reverse": 0.019392167215396057,
+     "share": 0.028721118856601276,
+     "difference_of_total": -0.0007467202668003495,
+     "qualified": false,
+     "p": 0.33764470239555977,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.6643724037721104,
+     "reverse": 0.6639964905926882,
+     "share": 0.9583982145342488,
+     "difference_of_total": -0.0005422779723128195,
+     "qualified": false,
+     "p": 0.87441955748177,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 0.37608487729936024,
+   "reverse": 0.37651597007982296,
+   "diff": 0.0011462645973918547,
+   "half": 0.011529620142608965,
+   "system": 0.18576785513143876,
+   "components": {
+    "direct": {
+     "forward": 0.0186391229375467,
+     "reverse": 0.01853589402362137,
+     "share": 0.0495609477078498,
+     "difference_of_total": -0.00027448302273308983,
+     "qualified": false,
+     "p": 0.5193859010573963,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.012857748964799921,
+     "reverse": 0.014182979853080641,
+     "share": 0.03418842325469329,
+     "difference_of_total": 0.0035237547911979666,
+     "qualified": false,
+     "p": 0.08985916651024338,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.3445880053970136,
+     "reverse": 0.34379709620312093,
+     "share": 0.9162506290374569,
+     "difference_of_total": -0.0021030071710730586,
+     "qualified": false,
+     "p": 0.7007464682970473,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 0.28228868479661423,
+   "reverse": 0.28224786579710837,
+   "diff": -0.00014460019726003049,
+   "half": 0.018693044019192997,
+   "system": 0.2595530941802631,
+   "components": {
+    "direct": {
+     "forward": 0.031432928690036714,
+     "reverse": 0.03168141686496084,
+     "share": 0.11135029628510891,
+     "difference_of_total": 0.0008802626116706085,
+     "qualified": false,
+     "p": 0.25481828521224664,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.01081027107436102,
+     "reverse": 0.010763744603033674,
+     "share": 0.03829509171488647,
+     "difference_of_total": -0.00016481876119430218,
+     "qualified": false,
+     "p": 0.8994388712698804,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.24004548503221648,
+     "reverse": 0.23980270432911382,
+     "share": 0.8503546120000046,
+     "difference_of_total": -0.0008600440477363737,
+     "qualified": false,
+     "p": 0.920488902342284,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-4",
+   "verdict": "agrees",
+   "forward": 3.5199760004206575,
+   "reverse": 3.5090501404493732,
+   "diff": -0.0031039586548256446,
+   "half": 0.0051423065372730725,
+   "system": 0.015284339736642517,
+   "components": {
+    "direct": {
+     "forward": 0.2213107026774901,
+     "reverse": 0.21832576517401506,
+     "share": 0.06287278738577826,
+     "difference_of_total": -0.0008479993906544577,
+     "qualified": false,
+     "p": 0.3491074888590392,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.05316308820342838,
+     "reverse": 0.05090065143606409,
+     "share": 0.015103253032712463,
+     "difference_of_total": -0.0006427421002569095,
+     "qualified": false,
+     "p": 0.0774626298750871,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3.2455022095397394,
+     "reverse": 3.239823723839294,
+     "share": 0.9220239595815094,
+     "difference_of_total": -0.0016132171639143722,
+     "qualified": false,
+     "p": 0.38948266921566,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-5",
+   "verdict": "agrees",
+   "forward": 7.086725985652235,
+   "reverse": 7.073664105148801,
+   "diff": -0.0018431473899060298,
+   "half": 0.004081771705171047,
+   "system": 0.008125671837391891,
+   "components": {
+    "direct": {
+     "forward": 3.558885663084121,
+     "reverse": 3.54364460372529,
+     "share": 0.502190386687651,
+     "difference_of_total": -0.0021506488877498305,
+     "qualified": false,
+     "p": 0.14927958726488513,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.06535459062143492,
+     "reverse": 0.06551731880074307,
+     "share": 0.009222113392524508,
+     "difference_of_total": 2.2962391891207807e-05,
+     "qualified": false,
+     "p": 0.8776973540602024,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3.4624857319466793,
+     "reverse": 3.464502182622767,
+     "share": 0.4885874999198245,
+     "difference_of_total": 0.0002845391059524949,
+     "qualified": false,
+     "p": 0.7701607310327356,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-6",
+   "verdict": "agrees",
+   "forward": 1.2515091930470337,
+   "reverse": 1.248279537887362,
+   "diff": -0.0025806084187113103,
+   "half": 0.006872334473585803,
+   "system": 0.014187818681294212,
+   "components": {
+    "direct": {
+     "forward": 0.08551794457984219,
+     "reverse": 0.08525682658739267,
+     "share": 0.06833185489563423,
+     "difference_of_total": -0.00020864248852521484,
+     "qualified": false,
+     "p": 0.8974419341988774,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.05060584125923093,
+     "reverse": 0.05196204169466642,
+     "share": 0.040435852601307325,
+     "difference_of_total": 0.0010836519963018177,
+     "qualified": false,
+     "p": 0.16941592749433587,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.1153854072079605,
+     "reverse": 1.111060669605303,
+     "share": 0.8912322925030585,
+     "difference_of_total": -0.0034556179264878025,
+     "qualified": false,
+     "p": 0.2513671697522371,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-7",
+   "verdict": "agrees",
+   "forward": 1.6835848267862672,
+   "reverse": 1.6860867119330123,
+   "diff": 0.0014860463856287262,
+   "half": 0.008070216131892972,
+   "system": 0.01269857838056597,
+   "components": {
+    "direct": {
+     "forward": 0.08856223844226771,
+     "reverse": 0.08762589803983925,
+     "share": 0.052603371706147345,
+     "difference_of_total": -0.0005561587319694517,
+     "qualified": false,
+     "p": 0.6247829542002492,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.06586716675787521,
+     "reverse": 0.06635705854403795,
+     "share": 0.0391231648740899,
+     "difference_of_total": 0.0002909813502524103,
+     "qualified": false,
+     "p": 0.7033713469205761,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.5291554215861245,
+     "reverse": 1.532103755349135,
+     "share": 0.9082734634197629,
+     "difference_of_total": 0.0017512237673455863,
+     "qualified": false,
+     "p": 0.5775502790483912,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 1.4004502286354064,
+   "reverse": 1.3965259386334044,
+   "diff": -0.00280216313422707,
+   "half": 0.00718887107965243,
+   "system": 0.10251218880722865,
+   "components": {
+    "direct": {
+     "forward": 0.518503592213248,
+     "reverse": 0.5173941403095379,
+     "share": 0.3702406423386257,
+     "difference_of_total": -0.0007922108769200543,
+     "qualified": false,
+     "p": 0.7873140177803106,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.04402329473379534,
+     "reverse": 0.04221405033130131,
+     "share": 0.03143510125075383,
+     "difference_of_total": -0.0012919019651679831,
+     "qualified": false,
+     "p": 0.1410492512059309,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.837923341688363,
+     "reverse": 0.8369177479925651,
+     "share": 0.5983242564106205,
+     "difference_of_total": -0.000718050292139077,
+     "qualified": false,
+     "p": 0.7851066613009343,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 0.5341847620914566,
+   "reverse": 0.534860992104391,
+   "diff": 0.0012659103383757693,
+   "half": 0.01059602858422268,
+   "system": 0.04008168226014948,
+   "components": {
+    "direct": {
+     "forward": 0.006229893215408529,
+     "reverse": 0.00603665175647556,
+     "share": 0.0116624315358923,
+     "difference_of_total": -0.00036175022697462246,
+     "qualified": false,
+     "p": 0.38614686174979074,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.021048230853852653,
+     "reverse": 0.022648335065855688,
+     "share": 0.03940252951327921,
+     "difference_of_total": 0.002995413432869664,
+     "qualified": false,
+     "p": 0.028332456485302596,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.5069066380221954,
+     "reverse": 0.5061760052820597,
+     "share": 0.9489350389508284,
+     "difference_of_total": -0.0013677528675191566,
+     "qualified": false,
+     "p": 0.7480856886734017,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 0.04272815146721226,
+   "reverse": 0.04256803435034036,
+   "diff": -0.003747344815391073,
+   "half": 0.01286968198753378,
+   "system": 0.22877820674124785,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0009523166381428551,
+     "reverse": 0.0009574235997750324,
+     "share": 0.022287803367145937,
+     "difference_of_total": 0.00011952217582115917,
+     "qualified": false,
+     "p": 0.941159686653485,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.04177583482906941,
+     "reverse": 0.041610610750565324,
+     "share": 0.9777121966328541,
+     "difference_of_total": -0.0038668669912123284,
+     "qualified": false,
+     "p": 0.46908491942011177,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 0.002458019396020997,
+   "reverse": 0.0024473087887733674,
+   "diff": -0.004357413641636701,
+   "half": 0.015804644063967116,
+   "system": 0.5157677195525866,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 3.999180130776919e-05,
+     "reverse": 4.069873424283316e-05,
+     "share": 0.016269929103288318,
+     "difference_of_total": 0.00028760266750064756,
+     "qualified": false,
+     "p": 0.8127953068618206,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.002418027594713228,
+     "reverse": 0.0024066100545305337,
+     "share": 0.9837300708967118,
+     "difference_of_total": -0.004645016309137671,
+     "qualified": false,
+     "p": 0.5157883215666812,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 0.1769538441911201,
+   "reverse": 0.17554698531241303,
+   "diff": -0.007950428458550896,
+   "half": 0.010015308022613348,
+   "system": 0.06829648983946895,
+   "components": {
+    "direct": {
+     "forward": 0.03178327148243026,
+     "reverse": 0.03146126298690735,
+     "share": 0.1796133428336405,
+     "difference_of_total": -0.001819731563305959,
+     "qualified": false,
+     "p": 0.3601873274329787,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.007527520786319138,
+     "reverse": 0.00749825741702219,
+     "share": 0.04253945892347494,
+     "difference_of_total": -0.0001653728938792753,
+     "qualified": false,
+     "p": 0.880809713971425,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.1376430519223707,
+     "reverse": 0.13658746490848345,
+     "share": 0.7778471982428845,
+     "difference_of_total": -0.005965324001365893,
+     "qualified": false,
+     "p": 0.21463607997007092,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.007827583319968131,
+   "reverse": 0.0077571929539530775,
+   "diff": -0.008992605142316128,
+   "half": 0.010741245204788611,
+   "system": 0.47825135693664944,
+   "components": {
+    "direct": {
+     "forward": 0.0010946935786376598,
+     "reverse": 0.0010835759150418984,
+     "share": 0.13985077307897845,
+     "difference_of_total": -0.0014203187805615926,
+     "qualified": false,
+     "p": 0.35770167887222026,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0002735745519445127,
+     "reverse": 0.00027090604547792553,
+     "share": 0.0349500657816858,
+     "difference_of_total": -0.00034091064349067344,
+     "qualified": false,
+     "p": 0.716316894849051,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.00645931518938596,
+     "reverse": 0.006402710993433253,
+     "share": 0.825199161139336,
+     "difference_of_total": -0.007231375718264175,
+     "qualified": false,
+     "p": 0.20164330777218736,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-12-eye.matte",
+   "verdict": "agrees",
+   "forward": 1.6882615691135845,
+   "reverse": 1.690772964027322,
+   "diff": 0.0014875626855949922,
+   "half": 0.005108040604784421,
+   "system": 0.010429647623249851,
+   "components": {
+    "direct": {
+     "forward": 0.8185389156010425,
+     "reverse": 0.8202887755551316,
+     "share": 0.48484128915569247,
+     "difference_of_total": 0.0010364862803859285,
+     "qualified": false,
+     "p": 0.31628479287256506,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.03880738554221397,
+     "reverse": 0.0387852751382727,
+     "share": 0.02298659535476463,
+     "difference_of_total": -1.3096551118484031e-05,
+     "qualified": false,
+     "p": 0.9715519980612497,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.830915267970328,
+     "reverse": 0.8316989133339174,
+     "share": 0.49217211548954287,
+     "difference_of_total": 0.00046417295632742854,
+     "qualified": false,
+     "p": 0.8199382366852834,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-lamp-west",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.05043145547850214,
+   "reverse": 0.05045880061003185,
+   "diff": 0.0005422237226796963,
+   "half": 0.004119410881426763,
+   "system": 0.005462043081951419,
+   "components": {
+    "direct": {
+     "forward": 0.02467578203373272,
+     "reverse": 0.024737005188897734,
+     "share": 0.4892934736783768,
+     "difference_of_total": 0.0012139874723844431,
+     "qualified": false,
+     "p": 0.25056135926067097,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0011740065099161996,
+     "reverse": 0.001156078792292693,
+     "share": 0.023279250990815716,
+     "difference_of_total": -0.0003554868177688955,
+     "qualified": false,
+     "p": 0.31212419491809157,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.024581666934853228,
+     "reverse": 0.02456571662884142,
+     "share": 0.4874272753308076,
+     "difference_of_total": -0.0003162769319359846,
+     "qualified": false,
+     "p": 0.8371343000852726,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 0.011117607492871646,
+   "reverse": 0.011217313476432837,
+   "diff": 0.008968294988388489,
+   "half": 0.04142456319336769,
+   "system": 1.5683932443209296,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 4.3243031566839624e-06,
+     "reverse": 7.86630750477691e-06,
+     "share": 0.0003889598692395469,
+     "difference_of_total": 0.0003185941175171006,
+     "qualified": false,
+     "p": 0.4419552693282742,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.011113283189714962,
+     "reverse": 0.011209447168928058,
+     "share": 0.9996110401307605,
+     "difference_of_total": 0.00864970087087118,
+     "qualified": false,
+     "p": 0.6589492623720938,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 0.0038654880721553414,
+   "reverse": 0.0038014704362273146,
+   "diff": -0.01656133319597374,
+   "half": 0.07644838203331822,
+   "system": 2.4515484155098295,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 9.538728949570962e-06,
+     "reverse": 2.2629263879742582e-06,
+     "share": 0.0024676648256354086,
+     "difference_of_total": -0.0018822468018999264,
+     "qualified": false,
+     "p": 0.4707149270612062,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.0038559493432057702,
+     "reverse": 0.0037992075098393398,
+     "share": 0.9975323351743646,
+     "difference_of_total": -0.01467908639407391,
+     "qualified": false,
+     "p": 0.6764270426382762,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 0.0037191735472919705,
+   "reverse": 0.003961518565061831,
+   "diff": 0.06516098662465447,
+   "half": 0.10482991159184492,
+   "system": 2.5001901513808567,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 2.759112910982252e-06,
+     "share": 0.0,
+     "difference_of_total": 0.0007418618345979676,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 0.0037191735472919705,
+     "reverse": 0.003958759452150849,
+     "share": 1.0,
+     "difference_of_total": 0.06441912479005647,
+     "qualified": false,
+     "p": 0.20784422625970492,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 0.8438303783152745,
+   "reverse": 0.8409886792313943,
+   "diff": -0.0033676188448604144,
+   "half": 0.008131707676273194,
+   "system": 0.04312755978670488,
+   "components": {
+    "direct": {
+     "forward": 0.005031694255776545,
+     "reverse": 0.005351377660077126,
+     "share": 0.00596292144141863,
+     "difference_of_total": 0.0003788479444634785,
+     "qualified": false,
+     "p": 0.15114762858526792,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.009276428387118663,
+     "reverse": 0.009339787627562327,
+     "share": 0.010993238244917483,
+     "difference_of_total": 7.508528025521196e-05,
+     "qualified": false,
+     "p": 0.7863068928801056,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.8295222556723792,
+     "reverse": 0.826297513943755,
+     "share": 0.9830438403136638,
+     "difference_of_total": -0.003821552069578923,
+     "qualified": false,
+     "p": 0.29868350602493354,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-5",
+   "verdict": "agrees",
+   "forward": 2.523504559309756,
+   "reverse": 2.5239955660520788,
+   "diff": 0.00019457335256697317,
+   "half": 0.005552016540035207,
+   "system": 0.01448475279678345,
+   "components": {
+    "direct": {
+     "forward": 0.5325238931412684,
+     "reverse": 0.5351924118514443,
+     "share": 0.21102553239964325,
+     "difference_of_total": 0.001057465380964414,
+     "qualified": false,
+     "p": 0.2654729364463437,
+     "parted": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.025364312887575215,
+     "reverse": 0.025807601799150155,
+     "share": 0.010051225306489248,
+     "difference_of_total": 0.00017566400264249635,
+     "qualified": false,
+     "p": 0.2764617767772042,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.9656163532809119,
+     "reverse": 1.962995552401484,
+     "share": 0.7789232422938673,
+     "difference_of_total": -0.0010385560310399481,
+     "qualified": false,
+     "p": 0.664162917658512,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 0.018007412809222932,
+   "reverse": 0.01802145719608751,
+   "diff": 0.0007799225248717114,
+   "half": 0.03172609070776813,
+   "system": 1.3719405358842827,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 2.3425311261457947e-05,
+     "reverse": 2.9648131592154533e-05,
+     "share": 0.001300870453164716,
+     "difference_of_total": 0.00034556992704190233,
+     "qualified": false,
+     "p": 0.6116615050310126,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.017983987497961474,
+     "reverse": 0.01799180906449535,
+     "share": 0.9986991295468353,
+     "difference_of_total": 0.00043435259782965426,
+     "qualified": false,
+     "p": 0.9754043470601305,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 0.02428129921515968,
+   "reverse": 0.024486172531103273,
+   "diff": 0.008437493979551238,
+   "half": 0.028622907455976246,
+   "system": 1.078183201858378,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 3.6728585336184366e-05,
+     "reverse": 4.299103618734557e-05,
+     "share": 0.0015126285052017893,
+     "difference_of_total": 0.00025791251100976224,
+     "qualified": false,
+     "p": 0.6873604665850159,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.024244570629823495,
+     "reverse": 0.024443181494915922,
+     "share": 0.9984873714947982,
+     "difference_of_total": 0.008179581468541303,
+     "qualified": false,
+     "p": 0.5511482406185335,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 0.013172449664276779,
+   "reverse": 0.013254929573607768,
+   "diff": 0.006261546745907975,
+   "half": 0.046610565924246,
+   "system": 1.484323233992759,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 7.024102455632885e-06,
+     "reverse": 1.1119627867930726e-05,
+     "share": 0.0005332419280129803,
+     "difference_of_total": 0.00031091600398403966,
+     "qualified": false,
+     "p": 0.5791521649819703,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.013165425561821147,
+     "reverse": 0.013243809945739836,
+     "share": 0.999466758071987,
+     "difference_of_total": 0.005950630741923804,
+     "qualified": false,
+     "p": 0.7870139792968721,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 0.009777505325162701,
+   "reverse": 0.009765192547293002,
+   "diff": -0.0012592964626684828,
+   "half": 0.03641287735418828,
+   "system": 1.6335884001155518,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.7325977782493828e-05,
+     "reverse": 1.1181377876115273e-05,
+     "share": 0.0017720243770059534,
+     "difference_of_total": -0.0006284425016435679,
+     "qualified": false,
+     "p": 0.6058040540855438,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.009760179347380207,
+     "reverse": 0.009754011169416887,
+     "share": 0.998227975622994,
+     "difference_of_total": -0.0006308539610248309,
+     "qualified": false,
+     "p": 0.9705470355641256,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 0.00029119112938174425,
+   "reverse": 0.00029507677278063047,
+   "diff": 0.013343962115659911,
+   "half": 0.11444590236724729,
+   "system": 7.701508945744557,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 1.4145187025759113e-08,
+     "share": 0.0,
+     "difference_of_total": 4.857698466224611e-05,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 0.00029119112938174425,
+     "reverse": 0.0002950626275936047,
+     "share": 1.0,
+     "difference_of_total": 0.013295385130997654,
+     "qualified": false,
+     "p": 0.8026923709534272,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 1.742372117822744e-05,
+   "reverse": 1.8248062874879923e-05,
+   "diff": 0.047311460520992214,
+   "half": 0.10858054275592151,
+   "system": 1.061102453253279,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 0.0,
+     "reverse": 6.945086062245014e-10,
+     "share": 0.0,
+     "difference_of_total": 3.985994720188444e-05,
+     "qualified": false,
+     "one_side_only": "reverse"
+    },
+    "returned": {
+     "forward": 1.742372117822744e-05,
+     "reverse": 1.82473683662737e-05,
+     "share": 1.0,
+     "difference_of_total": 0.047271600573790366,
+     "qualified": false,
+     "p": 0.3637977818251812,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 0.002470506756665639,
+   "reverse": 0.002482789373333212,
+   "diff": 0.004971699281709526,
+   "half": 0.045121276923038835,
+   "system": 3.1716357242123867,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.037981408194003e-05,
+     "reverse": 4.831820341842526e-06,
+     "share": 0.004201491881750334,
+     "difference_of_total": -0.002245690575477497,
+     "qualified": false,
+     "p": 0.07999215900276214,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.002460126942583699,
+     "reverse": 0.0024779575529913695,
+     "share": 0.9957985081182497,
+     "difference_of_total": 0.0072173898571869935,
+     "qualified": false,
+     "p": 0.7429038890598718,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.00011686728331099754,
+   "reverse": 0.00011557724939895923,
+   "diff": -0.011038452126977027,
+   "half": 0.05840704894163946,
+   "system": 1.0116283768670726,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 3.462463155651411e-07,
+     "reverse": 1.6881560843946558e-07,
+     "share": 0.0029627309350876165,
+     "difference_of_total": -0.001518223938289997,
+     "qualified": false,
+     "p": 0.09825906782038056,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.00011652103699543238,
+     "reverse": 0.00011540843379051977,
+     "share": 0.9970372690649123,
+     "difference_of_total": -0.009520228188686869,
+     "qualified": false,
+     "p": 0.7332089750942944,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 0.010794134541118687,
+   "reverse": 0.01099260258984432,
+   "diff": 0.018386656935727268,
+   "half": 0.029288367019051808,
+   "system": 1.1410448204132453,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 1.170882725125763e-05,
+     "reverse": 9.012991024332768e-06,
+     "share": 0.0010847397914723552,
+     "difference_of_total": -0.0002497501042492537,
+     "qualified": false,
+     "p": 0.41521684174219786,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.010782425713867429,
+     "reverse": 0.010983589598819985,
+     "share": 0.9989152602085276,
+     "difference_of_total": 0.01863640703997637,
+     "qualified": false,
+     "p": 0.19022981205894784,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "hall-west-fixture",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.00033752650181969945,
+   "reverse": 0.00034264356472205157,
+   "diff": 0.015160477398854932,
+   "half": 0.031171919651490607,
+   "system": 1.0184685494845376,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "gloss": {
+     "forward": 4.625612781746913e-07,
+     "reverse": 3.988025584382945e-07,
+     "share": 0.0013704443226854619,
+     "difference_of_total": -0.0001888998919867203,
+     "qualified": false,
+     "p": 0.619766034144954,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.0003370639405415248,
+     "reverse": 0.00034224476216361327,
+     "share": 0.9986295556773146,
+     "difference_of_total": 0.015349377290841543,
+     "qualified": false,
+     "p": 0.3038314064787661,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 24.11535544888323,
+   "reverse": 23.771588537722263,
+   "diff": -0.014255104466100062,
+   "half": 0.013244014242114042,
+   "system": 0.3913399314785965,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.03918155780299744,
+     "reverse": 0.05165379937870056,
+     "share": 0.0016247555581774317,
+     "difference_of_total": 0.0005171908662984564,
+     "qualified": false,
+     "p": 0.1991839574911195,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.391052149696548,
+     "reverse": 0.41385186873346325,
+     "share": 0.016215898228224435,
+     "difference_of_total": 0.0009454440381458731,
+     "qualified": false,
+     "p": 0.5910644041194535,
+     "parted": false
+    },
+    "returned": {
+     "forward": 23.685121741383682,
+     "reverse": 23.3060828696101,
+     "share": 0.9821593462135981,
+     "difference_of_total": -0.015717739370544256,
+     "qualified": false,
+     "p": 0.007664011602207912,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 70.28623903283622,
+   "reverse": 70.24747367059078,
+   "diff": -0.0005515355890266359,
+   "half": 0.012959830466746546,
+   "system": 0.19103126027655776,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.00925466382929354,
+     "reverse": 0.007236896256244256,
+     "share": 0.0001316710633068581,
+     "difference_of_total": -2.870786089588071e-05,
+     "qualified": false,
+     "p": 0.51186964675496,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 1.7391363693357946,
+     "reverse": 1.7100577079627288,
+     "share": 0.024743625399038745,
+     "difference_of_total": -0.00041371770311228175,
+     "qualified": false,
+     "p": 0.6522438609030919,
+     "parted": false
+    },
+    "returned": {
+     "forward": 68.53784799967111,
+     "reverse": 68.5301790663718,
+     "share": 0.9751247035376541,
+     "difference_of_total": -0.00010911002501828703,
+     "qualified": false,
+     "p": 0.9855266436642381,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 37.7278166805382,
+   "reverse": 37.44604695265217,
+   "diff": -0.007468487516039581,
+   "half": 0.01447753938784512,
+   "system": 0.254288705266847,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.003977716886982802,
+     "reverse": 0.0022259720037334082,
+     "share": 0.0001054319395332171,
+     "difference_of_total": -4.64311226404211e-05,
+     "qualified": false,
+     "p": 0.2695614706239261,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.9987473600218897,
+     "reverse": 0.9905656543872319,
+     "share": 0.026472439910287495,
+     "difference_of_total": -0.0002168613599863658,
+     "qualified": false,
+     "p": 0.849458741705878,
+     "parted": false
+    },
+    "returned": {
+     "forward": 36.725091603629316,
+     "reverse": 36.45325532626121,
+     "share": 0.973422128150179,
+     "difference_of_total": -0.0072051950334124535,
+     "qualified": false,
+     "p": 0.26880955199742923,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 19.088040856798216,
+   "reverse": 19.307406571647373,
+   "diff": 0.011492311678022747,
+   "half": 0.026899482967664957,
+   "system": 1.9985639852862276,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 1.4131326256552075,
+     "reverse": 1.414807186560946,
+     "share": 0.07403235545527029,
+     "difference_of_total": 8.772827543179111e-05,
+     "qualified": false,
+     "p": 0.9732374089615211,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.15384227225090474,
+     "reverse": 0.13583956261959945,
+     "share": 0.008059615620327726,
+     "difference_of_total": -0.0009431407741823654,
+     "qualified": false,
+     "p": 0.1688093947890582,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.144762627448773,
+     "reverse": 0.17335639231706418,
+     "share": 0.007583943712967049,
+     "difference_of_total": 0.0014979936957808585,
+     "qualified": false,
+     "p": 0.23893775604871384,
+     "parted": false
+    },
+    "returned": {
+     "forward": 17.37630333144333,
+     "reverse": 17.583403430149765,
+     "share": 0.910324085211435,
+     "difference_of_total": 0.010849730480992498,
+     "qualified": false,
+     "p": 0.3361767891906331,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 30.321414625642014,
+   "reverse": 30.18999893735555,
+   "diff": -0.004334088297296269,
+   "half": 0.014586690930816255,
+   "system": 1.5248094739307894,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 5.51421860271375,
+     "reverse": 5.538555164741693,
+     "share": 0.18185888326102442,
+     "difference_of_total": 0.0008026196115323203,
+     "qualified": false,
+     "p": 0.8387875677721537,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.2745639198036197,
+     "reverse": 0.25777682344648795,
+     "share": 0.009055115771921416,
+     "difference_of_total": -0.0005536382970382711,
+     "qualified": false,
+     "p": 0.47717617687050873,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.32218615728923544,
+     "reverse": 0.313087951546063,
+     "share": 0.010625696764713978,
+     "difference_of_total": -0.0003000587490887819,
+     "qualified": false,
+     "p": 0.6459018177909835,
+     "parted": false
+    },
+    "returned": {
+     "forward": 24.21044594583541,
+     "reverse": 24.080578997621302,
+     "share": 0.7984603042023403,
+     "difference_of_total": -0.004283010862701732,
+     "qualified": false,
+     "p": 0.4937378025797625,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 16.439448217110495,
+   "reverse": 16.384002369382493,
+   "diff": -0.003372731675403381,
+   "half": 0.023125495884583087,
+   "system": 0.7016801692297272,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.037566322486821895,
+     "reverse": 0.043111810136235426,
+     "share": 0.002285132809246124,
+     "difference_of_total": 0.00033732808888571337,
+     "qualified": false,
+     "p": 0.5032302782950584,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.8421284018742629,
+     "reverse": 0.880366579926214,
+     "share": 0.05122607466823365,
+     "difference_of_total": 0.0023260013077660443,
+     "qualified": false,
+     "p": 0.41417405280669806,
+     "parted": false
+    },
+    "returned": {
+     "forward": 15.559753492749413,
+     "reverse": 15.460523979320044,
+     "share": 0.9464887925225204,
+     "difference_of_total": -0.006036061072055295,
+     "qualified": false,
+     "p": 0.47001386142078005,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 27.92031444548072,
+   "reverse": 28.17440441370766,
+   "diff": 0.009100541067440127,
+   "half": 0.025658775113412108,
+   "system": 0.40320105949106383,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.06149859780666454,
+     "reverse": 0.06440097484985155,
+     "share": 0.002202647034178332,
+     "difference_of_total": 0.00010395216174425271,
+     "qualified": false,
+     "p": 0.8107430624319152,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 1.3690507473480382,
+     "reverse": 1.4168849157814134,
+     "share": 0.04903421664613944,
+     "difference_of_total": 0.001713238886574137,
+     "qualified": false,
+     "p": 0.4899576423539695,
+     "parted": false
+    },
+    "returned": {
+     "forward": 26.489765100326018,
+     "reverse": 26.693118523076397,
+     "share": 0.9487631363196822,
+     "difference_of_total": 0.007283350019121797,
+     "qualified": false,
+     "p": 0.5044122822568646,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 54.250692996582295,
+   "reverse": 54.360060319531094,
+   "diff": 0.0020159617676347285,
+   "half": 0.02199336953341187,
+   "system": 0.24282607920372937,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.014034780881398163,
+     "reverse": 0.01603124520301788,
+     "share": 0.00025870233366940274,
+     "difference_of_total": 3.680071555483155e-05,
+     "qualified": false,
+     "p": 0.5122613481345772,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 1.626663961764883,
+     "reverse": 1.6187309208080922,
+     "share": 0.029984206134792787,
+     "difference_of_total": -0.000146229301758239,
+     "qualified": false,
+     "p": 0.8339876706627489,
+     "parted": false
+    },
+    "returned": {
+     "forward": 52.60999425393601,
+     "reverse": 52.72529815351999,
+     "share": 0.9697570915315377,
+     "difference_of_total": 0.0021253903538382794,
+     "qualified": false,
+     "p": 0.836287126983556,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 8.848246184124136,
+   "reverse": 8.772885583395862,
+   "diff": -0.008517009942997405,
+   "half": 0.0248959985676468,
+   "system": 1.2600851232940438,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.021847209901650746,
+     "reverse": 0.019479070004333195,
+     "share": 0.0024691005931604675,
+     "difference_of_total": -0.00026763946753273656,
+     "qualified": false,
+     "p": 0.6359655406848685,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.038674067654467605,
+     "reverse": 0.042830207363979654,
+     "share": 0.0043708173178836395,
+     "difference_of_total": 0.00046971338986579684,
+     "qualified": false,
+     "p": 0.7954572259733654,
+     "parted": false
+    },
+    "returned": {
+     "forward": 8.787724906568016,
+     "reverse": 8.710576306027551,
+     "share": 0.9931600820889557,
+     "difference_of_total": -0.008719083865330022,
+     "qualified": false,
+     "p": 0.4260323466684053,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 16.13886786434786,
+   "reverse": 16.12940057504623,
+   "diff": -0.0005866142149005891,
+   "half": 0.012462885940038759,
+   "system": 0.17129912272669368,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 11.437367057311157,
+     "reverse": 11.417129243558175,
+     "share": 0.7086845963078539,
+     "difference_of_total": -0.0012539797663061823,
+     "qualified": false,
+     "p": 0.7641595051059168,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.00031216189204838924,
+     "reverse": 0.0009364799585285114,
+     "share": 1.9342242260870207e-05,
+     "difference_of_total": 3.8684130245548034e-05,
+     "qualified": false,
+     "p": 0.12974287484124172,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.04044155475421208,
+     "reverse": 0.04034573619123462,
+     "share": 0.002505848309443746,
+     "difference_of_total": -5.937130397425967e-06,
+     "qualified": false,
+     "p": 0.9821208610254271,
+     "parted": false
+    },
+    "returned": {
+     "forward": 4.6607470903904415,
+     "reverse": 4.6709891153382905,
+     "share": 0.2887902131404416,
+     "difference_of_total": 0.000634618551557417,
+     "qualified": false,
+     "p": 0.8122303323535732,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 1.2589502138549922,
+   "reverse": 1.2601231252297311,
+   "diff": 0.0009316582672061555,
+   "half": 0.014049259752976698,
+   "system": 0.24193870464595418,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.8211783364150038,
+     "reverse": 0.8211383781152453,
+     "share": 0.6522722879568837,
+     "difference_of_total": -3.173938041298937e-05,
+     "qualified": false,
+     "p": 0.9928031867420475,
+     "parted": false
+    },
+    "glass": {
+     "forward": 1.2408294063566592e-05,
+     "reverse": 2.3432725546623834e-05,
+     "share": 9.856064145357696e-06,
+     "difference_of_total": 8.756844680378325e-06,
+     "qualified": false,
+     "p": 0.35279884928854494,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.006312637986254654,
+     "reverse": 0.0056872437504020745,
+     "share": 0.00501420780328153,
+     "difference_of_total": -0.0004967585127433904,
+     "qualified": false,
+     "p": 0.5337521571263208,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.4314468311596703,
+     "reverse": 0.4332740706385373,
+     "share": 0.3427036481756895,
+     "difference_of_total": 0.0014513993156821104,
+     "qualified": false,
+     "p": 0.7328929215242839,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 7.297636227496046,
+   "reverse": 7.274477298204731,
+   "diff": -0.0031734836554412407,
+   "half": 0.010878076178766264,
+   "system": 0.8268763944845884,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 4.669278063088658,
+     "reverse": 4.6070347122222755,
+     "share": 0.6398343131294685,
+     "difference_of_total": -0.008529248228606142,
+     "qualified": false,
+     "p": 0.1012324911893865,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.00593541225343189,
+     "reverse": 0.004129794430356508,
+     "share": 0.0008133335327223402,
+     "difference_of_total": -0.000247425024595248,
+     "qualified": false,
+     "p": 0.14219428056927277,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.05192684135639544,
+     "reverse": 0.05602725049006804,
+     "share": 0.007115569992478579,
+     "difference_of_total": 0.0005618818211605385,
+     "qualified": false,
+     "p": 0.5779423797618908,
+     "parted": false
+    },
+    "returned": {
+     "forward": 2.57049591079756,
+     "reverse": 2.6072855410620304,
+     "share": 0.35223678334533054,
+     "difference_of_total": 0.005041307776599571,
+     "qualified": false,
+     "p": 0.2284720337887621,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.298747115965176,
+   "reverse": 0.29362282521443284,
+   "diff": -0.017152603245015052,
+   "half": 0.021220649206357682,
+   "system": 0.4805313932691841,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.15591522834550645,
+     "reverse": 0.15266931090481844,
+     "share": 0.5218970159487029,
+     "difference_of_total": -0.01086510050549364,
+     "qualified": false,
+     "p": 0.02661571593040878,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0004112030169073343,
+     "reverse": 0.0002534127179305459,
+     "share": 0.001376425059632264,
+     "difference_of_total": -0.0005281734635897925,
+     "qualified": false,
+     "p": 0.14740868776563712,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.0021299288625668917,
+     "reverse": 0.002222802179134187,
+     "share": 0.007129537822266946,
+     "difference_of_total": 0.0003108760272622051,
+     "qualified": false,
+     "p": 0.7688501983969241,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.14029075574019534,
+     "reverse": 0.13847729941254963,
+     "share": 0.46959702116939794,
+     "difference_of_total": -0.006070205303193943,
+     "qualified": false,
+     "p": 0.5185083384238504,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 11.26853879168684,
+   "reverse": 11.340199173074746,
+   "diff": 0.0063593321825161486,
+   "half": 0.013622114630011244,
+   "system": 0.7128502678831807,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 4.178020686560343,
+     "reverse": 4.215101131102682,
+     "share": 0.37076862970402175,
+     "difference_of_total": 0.0032906169316020647,
+     "qualified": false,
+     "p": 0.42194582019743654,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.042576441300112726,
+     "reverse": 0.04289021729122325,
+     "share": 0.003778346251203636,
+     "difference_of_total": 2.7845313124537924e-05,
+     "qualified": false,
+     "p": 0.9248783531831394,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.11045014916271378,
+     "reverse": 0.1169098633681376,
+     "share": 0.00980163898838387,
+     "difference_of_total": 0.0005732521602702703,
+     "qualified": false,
+     "p": 0.554029623803519,
+     "parted": false
+    },
+    "returned": {
+     "forward": 6.937491514663671,
+     "reverse": 6.965297961312704,
+     "share": 0.6156513850563908,
+     "difference_of_total": 0.002467617777519311,
+     "qualified": false,
+     "p": 0.5986900707694746,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.3202173515014981,
+   "reverse": 0.32082144730060747,
+   "diff": 0.001886518004963684,
+   "half": 0.01360853345771516,
+   "system": 0.4271860810562389,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.11521307547078832,
+     "reverse": 0.11591866354648162,
+     "share": 0.35979647864350445,
+     "difference_of_total": 0.002203466090718669,
+     "qualified": false,
+     "p": 0.5557058826815022,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0011863129787150224,
+     "reverse": 0.0013125028215100415,
+     "share": 0.0037047117314299325,
+     "difference_of_total": 0.00039407559335343764,
+     "qualified": false,
+     "p": 0.3016901357880397,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.003012432648329612,
+     "reverse": 0.0027271072190060467,
+     "share": 0.009407462257133554,
+     "difference_of_total": -0.0008910367535852611,
+     "qualified": false,
+     "p": 0.3821547475759324,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.20080553040366522,
+     "reverse": 0.2008631737136098,
+     "share": 0.6270913473679323,
+     "difference_of_total": 0.0001800130744766854,
+     "qualified": false,
+     "p": 0.9758728128926086,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-1",
+   "verdict": "open",
+   "forward": 5.424307796721931,
+   "reverse": 5.390956513125274,
+   "diff": -0.00614848656206643,
+   "half": 0.02476664981972279,
+   "system": 0.990129017205344,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.008681084111379661,
+     "reverse": 0.009694978340884057,
+     "share": 0.0016004040398713908,
+     "difference_of_total": 0.00018691679519313454,
+     "qualified": false,
+     "p": 0.7261155379202301,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.01626025199671287,
+     "reverse": 0.023305786780074226,
+     "share": 0.0029976639612043065,
+     "difference_of_total": 0.0012988818200211983,
+     "qualified": false,
+     "p": 0.185262066765753,
+     "parted": false
+    },
+    "returned": {
+     "forward": 5.399366460613839,
+     "reverse": 5.357955748004316,
+     "share": 0.9954019319989245,
+     "difference_of_total": -0.0076342851772808785,
+     "qualified": false,
+     "p": 0.4988308659981458,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-2",
+   "verdict": "open",
+   "forward": 43.336746058577376,
+   "reverse": 42.99392745608374,
+   "diff": -0.007910575520143018,
+   "half": 0.009053503823079439,
+   "system": 0.1644627104998454,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 20.08488314654563,
+     "reverse": 19.797211185091342,
+     "share": 0.4634608034345105,
+     "difference_of_total": -0.006638060944064565,
+     "qualified": false,
+     "p": 0.16663062212831334,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0003094519258524875,
+     "reverse": 0.000688277743579497,
+     "share": 7.140635926707736e-06,
+     "difference_of_total": 8.741445820942774e-06,
+     "qualified": false,
+     "p": 0.34725775657723285,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.2479491239298879,
+     "reverse": 0.2533313249485847,
+     "share": 0.005721452265814795,
+     "difference_of_total": 0.0001241948579023852,
+     "qualified": false,
+     "p": 0.7906289266330743,
+     "parted": false
+    },
+    "returned": {
+     "forward": 23.00360433617601,
+     "reverse": 22.942696668300236,
+     "share": 0.5308106036637481,
+     "difference_of_total": -0.001405450879801794,
+     "qualified": false,
+     "p": 0.7702770886985708,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-3",
+   "verdict": "open",
+   "forward": 21.550362298100584,
+   "reverse": 21.60567993980635,
+   "diff": 0.0025669007759856538,
+   "half": 0.014215302533801986,
+   "system": 0.2277131487775659,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 11.984058507481512,
+     "reverse": 11.998050419337357,
+     "share": 0.5560954540675063,
+     "difference_of_total": 0.0006492657368028632,
+     "qualified": false,
+     "p": 0.9158718644306846,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0005359287162865026,
+     "reverse": 0.00048336240049561165,
+     "share": 2.486866387085003e-05,
+     "difference_of_total": -2.439231186174726e-06,
+     "qualified": false,
+     "p": 0.8843194373994276,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.0963896560345373,
+     "reverse": 0.08343733942229303,
+     "share": 0.004472762671049522,
+     "difference_of_total": -0.000601025469227766,
+     "qualified": false,
+     "p": 0.2792351296611227,
+     "parted": false
+    },
+    "returned": {
+     "forward": 9.469378205868246,
+     "reverse": 9.523708818646202,
+     "share": 0.43940691459757325,
+     "difference_of_total": 0.002521099739596731,
+     "qualified": false,
+     "p": 0.6897529253048535,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-4",
+   "verdict": "open",
+   "forward": 5.1505731233268115,
+   "reverse": 5.133504534918876,
+   "diff": -0.003313920218049638,
+   "half": 0.02897923518746489,
+   "system": 2.466257640711675,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.008204163319109049,
+     "reverse": 0.01047888685208776,
+     "share": 0.0015928641575735732,
+     "difference_of_total": 0.0004416447409855317,
+     "qualified": false,
+     "p": 0.5564052085562906,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.06817721753497097,
+     "reverse": 0.06545406919111907,
+     "share": 0.013236821592959845,
+     "difference_of_total": -0.0005287078308856217,
+     "qualified": false,
+     "p": 0.8744052266784679,
+     "parted": false
+    },
+    "returned": {
+     "forward": 5.074191742472731,
+     "reverse": 5.057571578875669,
+     "share": 0.9851703142494665,
+     "difference_of_total": -0.0032268571281493835,
+     "qualified": false,
+     "p": 0.7820570159777882,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-5",
+   "verdict": "open",
+   "forward": 7.660468180196464,
+   "reverse": 7.811736972780262,
+   "diff": 0.01974667722983989,
+   "half": 0.02728296078937229,
+   "system": 1.928829090987252,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.019813493696800893,
+     "reverse": 0.020859987925821326,
+     "share": 0.002586459891318646,
+     "difference_of_total": 0.00013660969596163692,
+     "qualified": false,
+     "p": 0.7832103091354987,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.14576102052796436,
+     "reverse": 0.1632172249658947,
+     "share": 0.019027690879883808,
+     "difference_of_total": 0.0022787385871606927,
+     "qualified": false,
+     "p": 0.2606579455804074,
+     "parted": false
+    },
+    "returned": {
+     "forward": 7.4948936659716985,
+     "reverse": 7.627659759888546,
+     "share": 0.9783858492287976,
+     "difference_of_total": 0.017331328946717565,
+     "qualified": false,
+     "p": 0.19025625999823922,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-6",
+   "verdict": "open",
+   "forward": 9.54541506172274,
+   "reverse": 9.536668463269471,
+   "diff": -0.0009163141043852294,
+   "half": 0.02894567867318462,
+   "system": 0.5059791097970936,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 4.722732358250401,
+     "reverse": 4.737826785889882,
+     "share": 0.4947644840703292,
+     "difference_of_total": 0.0015813275317917218,
+     "qualified": false,
+     "p": 0.8924285160348677,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.005265125366137361,
+     "reverse": 0.00692212604478612,
+     "share": 0.0005515868437456004,
+     "difference_of_total": 0.00017359126532835197,
+     "qualified": false,
+     "p": 0.3153538429101932,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.01752252615112377,
+     "reverse": 0.0183477444453714,
+     "share": 0.0018357008090082293,
+     "difference_of_total": 8.645179794818633e-05,
+     "qualified": false,
+     "p": 0.8443878379677509,
+     "parted": false
+    },
+    "returned": {
+     "forward": 4.799895051955078,
+     "reverse": 4.773571806889432,
+     "share": 0.502848228276917,
+     "difference_of_total": -0.002757684699453486,
+     "qualified": false,
+     "p": 0.74426056858533,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-7",
+   "verdict": "open",
+   "forward": 14.385450449538354,
+   "reverse": 14.401966957570659,
+   "diff": 0.0011481397882007474,
+   "half": 0.03005977630483134,
+   "system": 0.29130773374167107,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 6.814488340394013,
+     "reverse": 6.777900131705994,
+     "share": 0.4737069836150107,
+     "difference_of_total": -0.0025434176577482904,
+     "qualified": false,
+     "p": 0.847744829178707,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.009768633334182975,
+     "reverse": 0.008058716666505266,
+     "share": 0.0006790634306829414,
+     "difference_of_total": -0.00011886431180419395,
+     "qualified": false,
+     "p": 0.38764394342071895,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.02323517398824391,
+     "reverse": 0.026496047182518103,
+     "share": 0.0016151857093212926,
+     "difference_of_total": 0.00022667856009881405,
+     "qualified": false,
+     "p": 0.5989684432754789,
+     "parted": false
+    },
+    "returned": {
+     "forward": 7.537958301821915,
+     "reverse": 7.5895120620156415,
+     "share": 0.5239987672449852,
+     "difference_of_total": 0.003583743197654352,
+     "qualified": false,
+     "p": 0.46794396600129906,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-8",
+   "verdict": "open",
+   "forward": 45.12400363678282,
+   "reverse": 44.98947109504752,
+   "diff": -0.002981396394216061,
+   "half": 0.015439170669084741,
+   "system": 0.17478975441669956,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 30.856791204576886,
+     "reverse": 30.536260291618174,
+     "share": 0.6838221061444997,
+     "difference_of_total": -0.007103334968651411,
+     "qualified": false,
+     "p": 0.2435850122005981,
+     "parted": false
+    },
+    "glass": {
+     "forward": 0.0033575993193943558,
+     "reverse": 0.0009215994516274869,
+     "share": 7.440827605681269e-05,
+     "difference_of_total": -5.398456855413345e-05,
+     "qualified": false,
+     "p": 0.08324483612011452,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.07953592902918441,
+     "reverse": 0.08191863494686585,
+     "share": 0.001762607982868584,
+     "difference_of_total": 5.2803513111571104e-05,
+     "qualified": false,
+     "p": 0.8414076975753669,
+     "parted": false
+    },
+    "returned": {
+     "forward": 14.184318903857351,
+     "reverse": 14.370370569030852,
+     "share": 0.314340877596575,
+     "difference_of_total": 0.004123119629877903,
+     "qualified": false,
+     "p": 0.18093502256402583,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-9",
+   "verdict": "open",
+   "forward": 3.1185931150802486,
+   "reverse": 3.14118505842223,
+   "diff": 0.007244274103196012,
+   "half": 0.023658344398283536,
+   "system": 1.3481582799281073,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.005023416739886363,
+     "reverse": 0.005775063557849449,
+     "share": 0.0016107958154576696,
+     "difference_of_total": 0.0002410211240217352,
+     "qualified": false,
+     "p": 0.6803722179920642,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.010276259612717647,
+     "reverse": 0.007182196739746978,
+     "share": 0.003295158821144648,
+     "difference_of_total": -0.0009921341960286638,
+     "qualified": false,
+     "p": 0.26632242036357445,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3.103293438727645,
+     "reverse": 3.128227798124633,
+     "share": 0.9950940453633978,
+     "difference_of_total": 0.007995387175202597,
+     "qualified": false,
+     "p": 0.4991298567324701,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-10-eye.matte",
+   "verdict": "open",
+   "forward": 4.745155069891558,
+   "reverse": 4.752138814158812,
+   "diff": 0.001471763127735594,
+   "half": 0.014342674908603631,
+   "system": 0.41445530510165146,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.00017481264494431146,
+     "reverse": 1.400225585668403e-05,
+     "share": 3.684023859483827e-05,
+     "difference_of_total": -3.388938542977953e-05,
+     "qualified": false,
+     "p": 0.14069054984772406,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.18672047682124165,
+     "reverse": 0.18884511617926675,
+     "share": 0.039349710193034605,
+     "difference_of_total": 0.0004477491940160447,
+     "qualified": false,
+     "p": 0.7385312563474374,
+     "parted": false
+    },
+    "returned": {
+     "forward": 4.558259780425372,
+     "reverse": 4.563279695723688,
+     "share": 0.9606134495683706,
+     "difference_of_total": 0.0010579033191492426,
+     "qualified": false,
+     "p": 0.8578241328460716,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-10-eye.gloss",
+   "verdict": "open",
+   "forward": 0.26626691229039,
+   "reverse": 0.26512701811526107,
+   "diff": -0.004281020744649549,
+   "half": 0.012570811815133564,
+   "system": 0.28855665376048545,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 8.861815195180807e-06,
+     "reverse": 6.424394140338504e-06,
+     "share": 3.328169887483479e-05,
+     "difference_of_total": -9.154051601364792e-06,
+     "qualified": false,
+     "p": 0.726195658908807,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.008091676987983843,
+     "reverse": 0.008153498471381238,
+     "share": 0.03038934473074552,
+     "difference_of_total": 0.00023217861680828287,
+     "qualified": false,
+     "p": 0.8752085189811629,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.25816637348721094,
+     "reverse": 0.2569670952497395,
+     "share": 0.9695773735703794,
+     "difference_of_total": -0.004504045309856327,
+     "qualified": false,
+     "p": 0.3873686283331663,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-11-eye.matte",
+   "verdict": "open",
+   "forward": 1.3075449227510134,
+   "reverse": 1.3287566222194598,
+   "diff": 0.016222539737921923,
+   "half": 0.02769294544932382,
+   "system": 2.5564418238962343,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.001359190838475438,
+     "reverse": 0.0005918087935698306,
+     "share": 0.001039498387264404,
+     "difference_of_total": -0.000586887709594766,
+     "qualified": false,
+     "p": 0.06838730604226702,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.05303548866801021,
+     "reverse": 0.05657055331242909,
+     "share": 0.04056112164500323,
+     "difference_of_total": 0.002703589439192095,
+     "qualified": false,
+     "p": 0.35439250363415825,
+     "parted": false
+    },
+    "returned": {
+     "forward": 1.2531502432445278,
+     "reverse": 1.2715942601134609,
+     "share": 0.9583993799677324,
+     "difference_of_total": 0.014105838008324559,
+     "qualified": false,
+     "p": 0.32188634734557553,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-11-eye.gloss",
+   "verdict": "open",
+   "forward": 0.05709130368198956,
+   "reverse": 0.05793615561502381,
+   "diff": 0.014798259604304287,
+   "half": 0.03184999011454032,
+   "system": 1.0165176132203695,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 8.134170568413817e-05,
+     "reverse": 4.842284190362043e-05,
+     "share": 0.0014247652521166515,
+     "difference_of_total": -0.0005766003166416142,
+     "qualified": false,
+     "p": 0.1696533303365409,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.0018289322286541942,
+     "reverse": 0.0019201818357971155,
+     "share": 0.03203521571064005,
+     "difference_of_total": 0.001598310097299592,
+     "qualified": false,
+     "p": 0.478165110253826,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.055181029747651225,
+     "reverse": 0.05596755093732307,
+     "share": 0.9665400190372433,
+     "difference_of_total": 0.01377654982364622,
+     "qualified": false,
+     "p": 0.3646668215309646,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-12-eye.matte",
+   "verdict": "open",
+   "forward": 3.322915689901439,
+   "reverse": 3.3327763036309537,
+   "diff": 0.0029674582955810705,
+   "half": 0.013363410176135468,
+   "system": 1.1334025326467185,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 0.002226534335369018,
+     "reverse": 0.0017863722604735395,
+     "share": 0.0006700544170096171,
+     "difference_of_total": -0.00013246260693076278,
+     "qualified": false,
+     "p": 0.3966093255579068,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.1254217707380183,
+     "reverse": 0.1259527707203108,
+     "share": 0.03774449382486091,
+     "difference_of_total": 0.00015979941468459332,
+     "qualified": false,
+     "p": 0.9157384243129454,
+     "parted": false
+    },
+    "returned": {
+     "forward": 3.1952673848280515,
+     "reverse": 3.2050371606501695,
+     "share": 0.9615854517581294,
+     "difference_of_total": 0.002940121487827397,
+     "qualified": false,
+     "p": 0.6443277441025714,
+     "parted": false
+    }
+   }
+  },
+  {
+   "light": "sky-ground",
+   "sensor": "k-12-eye.gloss",
+   "verdict": "open",
+   "forward": 0.09735999937228357,
+   "reverse": 0.09739751550371353,
+   "diff": 0.0003853341379606207,
+   "half": 0.016891883657661512,
+   "system": 0.2201251495534605,
+   "components": {
+    "direct": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "pane": {
+     "forward": 0.0,
+     "reverse": 0.0,
+     "share": 0.0,
+     "difference_of_total": 0.0,
+     "qualified": false
+    },
+    "glass": {
+     "forward": 6.515097429417511e-05,
+     "reverse": 2.5951635903088883e-05,
+     "share": 0.0006691759933671721,
+     "difference_of_total": -0.00040262262370397556,
+     "qualified": false,
+     "p": 0.006676471604861131,
+     "parted": false
+    },
+    "gloss": {
+     "forward": 0.0037461338499603578,
+     "reverse": 0.003925377202826513,
+     "share": 0.03847713510798159,
+     "difference_of_total": 0.0018410369147679193,
+     "qualified": false,
+     "p": 0.30074202410350387,
+     "parted": false
+    },
+    "returned": {
+     "forward": 0.09354871454802902,
+     "reverse": 0.09344618666498392,
+     "share": 0.9608536888986511,
+     "difference_of_total": -0.0010530801531032882,
+     "qualified": false,
+     "p": 0.8975696188733914,
+     "parted": false
+    }
+   }
+  }
+ ]
+}

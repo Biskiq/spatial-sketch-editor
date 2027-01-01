@@ -1,0 +1,12 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+j-north-wall 2 1 0.1 12.0 0.2 13.0 0.7
+j-south-floor 1 1 0 10.2 7.6 11.2 8.6
+j-west-ceiling 1 -1 3.2 1.0 3.0 2.4 4.4
+j-mid-wall 0 1 4.7 1.0 5.5 2.0 6.5
+j-east-ceiling 1 -1 3.2 12.4 6.0 13.6 7.2
+j-panel-floor 1 1 0 12.6 3.3 13.6 4.3
+j-ball-plinth 1 1 0.84 1.65 2.45 1.85 2.65
+j-partition 0 -1 9.3 0.5 6.5 1.5 7.5
+j-bench 1 1 0.44 1.6 7.2 2.8 7.6
+# seen by an eye
+j-eye-floor 1 1 0 10.2 5.6 11.4 6.8 12.8 1.6 8.2

@@ -1,0 +1,5 @@
+agree: 12 of 120 totals. Diagnosis: this file alone qualifies nothing
+total light of this source at this sensor, within 3%. No component, no other place, no sum over sources, no map.
+share of the light in agreeing totals (diagnosis): {'direct': '29.2%', 'pane': '0.0%', 'glass': '0.0%', 'gloss': '2.1%', 'returned': '68.7%'}
+exit 0
+

@@ -6,6 +6,15 @@
 
 [Draft #647](https://github.com/Biskiq/spatial-sketch-editor/pull/647) retains the reviewed sequence, including the C1 corrections in `99f371596`, the [checkpoint decisions](#checkpoint-decisions), the [open evidence](#open-items) and each transfer. These reviews stand within their original scope. The [reconciliation](./g4-roadmap.md#decision-and-qualification) maps outstanding claims to their new owners.
 
+**Checkpoint 05 has a restricted qualification, accepted by independent review of [#648](https://github.com/Biskiq/spatial-sketch-editor/pull/648).** [Result, restrictions and replay](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md#result-of-g4-cp05-v2).
+The one formal v2 run passed every gate. It qualifies [62 totals of 553](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/results/qualified-v2.md), each the light of one source at one sensor within 3%: 54 lamp, 7 sun, 1 moon, **no sky**. No component, map or sum over sources is qualified. None differed. Controls 5/5, 1/1, 29/29.
+
+**Still open, with no waiver beyond the owner's for the 244.** 491 v2 pairs, all sky among them. Light through two separate glass bodies is in forward alone and has no bound. Inputs that both references share. The 159 Hall tiles. Moonlight by way of the Gallery's flat panel, +1.9 standard errors at the frozen sensors and −3.5 on the holdout, is an unresolved diagnostic without a gate. A consumer takes only qualified totals, and a checkpoint that needs more declares its own comparison first. No production adoption follows.
+
+**v1 is history and qualifies nothing.** The first Gallery failure, the original control failures and the **28/29** under the room-wide Holm family (west lamp at `sill`) stand as recorded. Of its 244 open canonical pairs, which the owner keeps as unresolved evidence, v2 leaves 240 open and qualifies 4. Of its 84 agreements v2 qualifies 34 and leaves 50 open.
+
+On fixed v1 surfaces, production is 7.50% and 8.20% below forward in Gallery and Hall. Pane termination is a large contributor in interacting ablations. Aggregate cancellation leaves local discrepancies. CP08 and CP17 own production exchange work. CP05 retains independent qualification.
+
 ## Historical evidence
 
 All instructions, next steps and status claims in the checkpoint records below describe their pinned work. They do not dispatch another pass. See the [earlier C2 dispatch and commands](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
@@ -203,7 +212,7 @@ against shipped code at four times B's count (four salts):
 The paired salts drew low for shipped. No count-dependent bias shows; the test would miss one smaller than about 3% (Hall)
 or 1.3% (Gallery). **This is a convergence control, not an independent physical reference.** No independent tracer covers
 the Gallery or Hall. Other streams' base-tile sums agree within 0.6%; `sky` forward on the Hall, at eight times the roots,
-has 159 of the base tiles beyond |z| = 5 and was not laddered.
+has 159 of the base tiles beyond |z| = 5 and was not laddered. [Checkpoint 05](#current-handoff) later added independent references and found such tiles to be a sampling tail.
 
 **Independent reference.** `c2-oracle` (sun and sky, committed seeds and counts) on `2b884560c` gives probe
 results identical to the committed ones in all 22 tests. The one disagreement, `subset:broad`, is the committed
@@ -745,7 +754,7 @@ Historical IDs trace evidence to the [new owners](./g4-roadmap.md#decision-and-q
 - **Air** — fog and cloud solvers reported publication without a Stage draw. Preserve the [withholding decision](./g4-synthesis.md#cp3c2-transport-and-accuracy). Find the actual missing material in `ws8U`, `ws8Dielectric` and `matteCourt` before assigning a cause.
 - **Eligibility to reconcile** — layered and wet materials, response families, camera media and dispersive replay in view. Emissive meshes, starts inside glass and sky guides in photons. Separate receivers and tilted sheets in gather. Unqualified solids in exchange. Keep explicit safe fallback for unsupported inputs. Distinguish a contract refusal from missing implementation.
 - **Cold misses at the rejected head**, means over eight gallery seeds. Base tiles 3,160/104,055, patches 1,043/6,933, footprints 1,994/26,919, charts 111/399 with 13 unsupported, interior flux 0.8/63 and peaks 12/63. Report all six and separate 5% field noise. Hall also misses, including 52/144 peaks over three diagnostic runs.
-- **Unseen** — nine gallery pairs across seeds. Moon to three north panes and sun to south pane in every round. Moon to mirror sphere, east lamp to mirror sphere and north-west pane, west lamp to north-east pane and mirror panel in some rounds. Hall had 19 unseen in at least one round. Keep seed-level identities in the [rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json). Earlier lamp and pane bounds were withdrawn. Direct occlusion does not cover reflected paths. West lamp offset −0.23 W against 53.05 W remains unresolved.
+- **Unseen** — nine gallery pairs across seeds. Moon to three north panes and sun to south pane in every round. Moon to mirror sphere, east lamp to mirror sphere and north-west pane, west lamp to north-east pane and mirror panel in some rounds. Hall had 19 unseen in at least one round. Keep seed-level identities in the [rows](../../../broad-research/constructive-optics/g4-transport-experiments/live-timeline/cp3c-arms.json). Earlier lamp and pane bounds were withdrawn. Direct occlusion does not cover reflected paths. The west lamp offset of −0.23 W against 53.05 W was noise, see [Checkpoint 05](#current-handoff).
 
 ## CP3C results
 

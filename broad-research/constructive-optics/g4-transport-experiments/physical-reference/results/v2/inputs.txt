@@ -1,0 +1,111 @@
+gallery
+  lid/room.5:4:face28:wall-chain-1.g lid                as authored: matte within 0.0000, head-on 0.00000
+  region/gallery-ground-floor/1      ground             as authored: matte within 0.0000, head-on 0.00000
+  region/gallery-ground-floor/3      wood-walnut-veneer as authored: matte within 0.0001, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.646
+  region/gallery-ground-floor/4      marble-light       as authored: matte within 0.0002, head-on 0.00000
+  region/gallery-ground-floor/5      stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  wall/wall-chain-1.gallery-partitio wall               as authored: matte within 0.0001, head-on 0.00000
+  scene-entity/exhibit-matte-artwork not checked: the picture, a mean of its image
+  scene-entity/exhibit-matte-artwork timber             as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/exhibit-matte-artwork mat                as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/plinth-mirror/0       stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  scene-entity/plinth-glass-orb/0    plaster-warm       as authored: matte within 0.0009, head-on 0.00000; gloss frozen at roughness 0.92, the texture means 0.792
+  scene-entity/plinth-brass/0        stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  scene-entity/plinth-glass-block/0  plaster-warm       as authored: matte within 0.0009, head-on 0.00000; gloss frozen at roughness 0.92, the texture means 0.792
+  scene-entity/gallery-bench-west/0  wood-walnut-veneer as authored: matte within 0.0001, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.646
+  scene-entity/exhibit-mirror-sphere mirror             as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/exhibit-brass-form/0  brass              as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/exhibit-mirror-panel/ mirror             as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/exhibit-glass-orb/0   orb                as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/exhibit-glass-block/0 block              as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/pane-north-west/0     not checked: pane, by its sheet colour
+  sheet colour within 0.0e+00
+  gallery-light-centre               as authored, shadow of things off
+  gallery-light-east                 as authored, shadow of things off
+  gallery-light-west                 as authored, shadow of things off
+hall
+  region/hall-ground-floor/1         ground             as authored: matte within 0.0000, head-on 0.00000
+  region/hall-ground-floor/3         marble-light       as authored: matte within 0.0002, head-on 0.00000
+  region/hall-upper-slab/3           stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  wall/wall-chain-1.hall-alcove/0    wall               as authored: matte within 0.0001, head-on 0.00000
+  scene-entity/hall-column-0/0       stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  scene-entity/hall-pane-corridor-0/ not checked: pane, by its sheet colour
+  scene-entity/hall-plinth-orb/0     stone-travertine   as authored: matte within 0.0003, head-on 0.00000; gloss frozen at roughness 1, the texture means 0.037
+  scene-entity/hall-orb/0            orb                as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/hall-mirror/0         mirror             as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/hall-brass/0          brass              as authored: matte within 0.0000, head-on 0.00000
+  scene-entity/hall-amber/0          block              as authored: matte within 0.0000, head-on 0.00000
+  sheet colour within 0.0e+00
+  hall-lamp-east                     as authored, shadow of things off
+  hall-lamp-gallery                  as authored, shadow of things off
+  hall-lamp-west                     as authored, shadow of things off
+  hall-west-fixture                  as authored, shadow of things on
+exit 0
+
+gallery  sun-floor          100.0% 100.0%
+gallery  sun-wall           100.0% 100.0%
+gallery  amber-floor        100.0% 100.0%
+gallery  amber-ceiling      100.0% 100.0%
+gallery  amber-plinth       100.0% 100.0%
+gallery  orb-floor          100.0% 100.0%
+gallery  brass-floor        100.0% 100.0%
+gallery  mirror-floor       100.0% 100.0%
+gallery  north-floor        100.0% 100.0%
+gallery  print              100.0% 100.0%
+gallery  sill               100.0% 100.0%
+gallery  centre-ceiling     100.0% 100.0%
+gallery  west-floor         100.0% 100.0%
+gallery  west-far           100.0% 100.0%
+gallery  west-corner        100.0% 100.0%
+gallery  door-side          100.0% 100.0%
+gallery  dark-sliver        100.0% 100.0%
+gallery  eye-print          100.0% 100.0% 100.0% 100.0%
+gallery  eye-orb            100.0% 100.0% 100.0% 100.0%
+gallery  eye-floor          100.0% 100.0% 100.0% 100.0%
+gallery  eye-ceiling        100.0% 100.0% 100.0% 100.0%
+gallery  k-1                100.0% 100.0%
+gallery  k-2                100.0% 100.0%
+gallery  k-3                100.0% 100.0%
+gallery  k-4                100.0% 100.0%
+gallery  k-5                100.0% 100.0%
+gallery  k-6                100.0% 100.0%
+gallery  k-7                100.0% 100.0%
+gallery  k-8                100.0% 100.0%
+gallery  k-9                100.0% 100.0%
+gallery  k-10-eye           100.0% 100.0% 100.0% 100.0%
+gallery  k-11-eye           100.0% 100.0% 100.0% 100.0%
+gallery  k-12-eye           100.0% 100.0% 100.0% 100.0%
+exit 0
+
+hall     sun-upper          100.0% 100.0%
+hall     sun-cross          100.0% 100.0%
+hall     sun-west           100.0% 100.0%
+hall     door-floor         100.0% 100.0%
+hall     amber-floor        100.0% 100.0%
+hall     amber-wall         100.0% 100.0%
+hall     orb-floor          100.0% 100.0%
+hall     brass-floor        100.0% 100.0%
+hall     marble-wall        100.0% 100.0%
+hall     under-gallery      100.0% 100.0%
+hall     roof               100.0% 100.0%
+hall     north-corridor     100.0% 100.0%
+hall     west-room          100.0% 100.0%
+hall     alcove-floor       100.0% 100.0%
+hall     alcove-corner      100.0% 100.0%
+hall     well-edge          100.0% 100.0%
+hall     eye-orb            100.0% 100.0% 100.0% 100.0%
+hall     eye-upper          100.0% 100.0% 100.0% 100.0%
+hall     k-1                100.0% 100.0%
+hall     k-2                100.0% 100.0%
+hall     k-3                100.0% 100.0%
+hall     k-4                100.0% 100.0%
+hall     k-5                100.0% 100.0%
+hall     k-6                100.0% 100.0%
+hall     k-7                100.0% 100.0%
+hall     k-8                100.0% 100.0%
+hall     k-9                100.0% 100.0%
+hall     k-10-eye           100.0% 100.0% 100.0% 100.0%
+hall     k-11-eye           100.0% 100.0% 100.0% 100.0%
+hall     k-12-eye           100.0% 100.0% 100.0% 100.0%
+exit 0
+

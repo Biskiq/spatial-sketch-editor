@@ -1,0 +1,30 @@
+gallery frozen    moon                  flat panel 3.2439 / 3.2495 (+0.0056 ±0.0838)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.0000, below 0.0000
+gallery frozen    sun                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.3491, below 0.3522
+gallery frozen    gallery-light-centre  flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0115 / 0.0135 (+0.0020 ±0.0058)   cylinder 0.0539 / 0.0574 (+0.0035 ±0.0102)
+gallery frozen    gallery-light-east    flat panel 2.4519 / 2.4276 (-0.0244 ±0.2358)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)
+gallery frozen    gallery-light-west    flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0864 / 0.1733 (+0.0869 ±0.1086)   cylinder 0.0029 / 0.0021 (-0.0008 ±0.0011)
+gallery frozen    sky                   flat panel 0.5191 / 0.5147 (-0.0044 ±0.0043)   ball 0.1073 / 0.1038 (-0.0035 ±0.0020)   cylinder 0.1907 / 0.1918 (+0.0011 ±0.0015)
+gallery frozen    sky-ground            flat panel 1.0717 / 1.0748 (+0.0030 ±0.0076)   ball 0.0428 / 0.0445 (+0.0017 ±0.0018)   cylinder 0.0238 / 0.0212 (-0.0026 ±0.0010)
+gallery holdout-2 moon                  flat panel 1.8111 / 1.8210 (+0.0100 ±0.0163)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.0000, below 0.0000
+gallery holdout-2 sun                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 2.5132, below 2.5417
+gallery holdout-2 gallery-light-centre  flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0472 / 0.0184 (-0.0288 ±0.0063)   cylinder 0.0065 / 0.0096 (+0.0031 ±0.0068)
+gallery holdout-2 gallery-light-east    flat panel 0.6144 / 0.6820 (+0.0675 ±0.2113)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)
+gallery holdout-2 gallery-light-west    flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.1620 / 0.1094 (-0.0526 ±0.0259)   cylinder 0.0005 / 0.0001 (-0.0004 ±0.0000)
+gallery holdout-2 sky                   flat panel 0.4290 / 0.4262 (-0.0028 ±0.0019)   ball 0.2214 / 0.2226 (+0.0013 ±0.0025)   cylinder 0.0479 / 0.0474 (-0.0006 ±0.0008)
+gallery holdout-2 sky-ground            flat panel 0.2262 / 0.2248 (-0.0015 ±0.0018)   ball 0.1149 / 0.1148 (-0.0001 ±0.0025)   cylinder 0.0149 / 0.0154 (+0.0005 ±0.0007)
+hall frozen    moon                  flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.0000, below 0.0000
+hall frozen    sun                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.1053 / 0.1022 (-0.0031 ±0.0043)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.1348, below 0.1365
+hall frozen    hall-lamp-east        flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0135 / 0.0107 (-0.0028 ±0.0054)   cylinder 0.0517 / 0.0237 (-0.0280 ±0.0136)
+hall frozen    hall-lamp-gallery     flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0063 / 0.0029 (-0.0034 ±0.0007)   cylinder 0.0161 / 0.0046 (-0.0115 ±0.0031)
+hall frozen    hall-lamp-west        flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0061 / 0.0076 (+0.0015 ±0.0031)
+hall frozen    hall-west-fixture     flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)
+hall frozen    sky                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0817 / 0.0767 (-0.0050 ±0.0034)   cylinder 0.0020 / 0.0026 (+0.0006 ±0.0003)
+hall frozen    sky-ground            flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0073 / 0.0077 (+0.0004 ±0.0009)   cylinder 0.0007 / 0.0003 (-0.0004 ±0.0001)
+hall holdout-2 moon                  flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.0000, below 0.0000
+hall holdout-2 sun                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.7432 / 0.7278 (-0.0154 ±0.0273)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)   glass first 0.0040, below 0.0049
+hall holdout-2 hall-lamp-east        flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0164 / 0.0123 (-0.0041 ±0.0059)   cylinder 0.2479 / 0.2022 (-0.0457 ±0.0448)
+hall holdout-2 hall-lamp-gallery     flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0121 / 0.0087 (-0.0034 ±0.0071)   cylinder 0.0358 / 0.0291 (-0.0068 ±0.0103)
+hall holdout-2 hall-lamp-west        flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0104 / 0.0053 (-0.0051 ±0.0024)
+hall holdout-2 hall-west-fixture     flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0000 / 0.0000 (+0.0000 ±0.0000)   cylinder 0.0000 / 0.0000 (+0.0000 ±0.0000)
+hall holdout-2 sky                   flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.1506 / 0.1589 (+0.0083 ±0.0042)   cylinder 0.0044 / 0.0046 (+0.0002 ±0.0006)
+hall holdout-2 sky-ground            flat panel 0.0000 / 0.0000 (+0.0000 ±0.0000)   ball 0.0166 / 0.0179 (+0.0013 ±0.0017)   cylinder 0.0026 / 0.0034 (+0.0008 ±0.0006)

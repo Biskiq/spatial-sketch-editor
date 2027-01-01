@@ -1,0 +1,11 @@
+# name axis side coordinate, then the rectangle on the two other axes in order
+h-upper-floor 1 1 4.5 11.6 12.4 12.8 13.6
+h-well-floor 1 1 0 11.0 9.0 12.0 10.0
+h-orb-floor 1 1 0 7.4 8.1 8.2 8.9
+h-brass-floor 1 1 0 14.4 7.6 15.2 8.4
+h-ball-floor 1 1 4.5 21.3 6.6 22.1 7.4
+h-amber-floor 1 1 0 7.2 0.8 8.0 1.6
+h-amber-ceiling 1 -1 4.2 8.5 0.6 9.5 1.6
+h-upper-wall 0 1 0.1 5.2 3.0 6.2 4.0
+h-alcove-ceiling 1 -1 4.2 21.0 13.2 23.0 14.8
+h-west-wall 0 -1 4.9 1.0 6.0 2.0 7.0

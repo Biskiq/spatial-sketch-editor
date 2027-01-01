@@ -1,0 +1,133 @@
+Holdout, gallery, canonical contact and tints by wavelength. Rules and plan committed in f3ebd0589, run once.
+light                 sensor                 forward     reverse     diff    ±95%   Holm p set aside  verdict
+sun                   h-amber-ceiling         1061.1      1056.9   -0.40%   0.50%        1    3.677%  agrees
+sun                   h-mirror-side            557.3      556.02   -0.23%   0.31%        1    1.988%  agrees
+sun                   h-bench                 8.3423      8.1875   -1.86%   3.90%        1    8.448%  open
+sun                   h-orb-wall                 103      102.62   -0.37%   1.52%        1    6.729%  open
+sun                   h-under-sill            27.176      27.538    1.33%   2.12%        1    3.655%  open
+sun                   h-amber-floor           590.02      588.25   -0.30%   0.46%        1    1.443%  agrees
+sun                   h-ball-floor            62.146      62.982    1.34%   2.83%        1    0.098%  open
+sun                   h-east-corner           363.94      361.98   -0.54%   0.76%        1    1.332%  agrees
+sun                   h-eye-print.matte       7.1431       6.991   -2.13%   1.42%     0.41    3.305%  open
+sun                   h-south-wall            1313.9      1305.3   -0.66%   0.41%      0.3    1.408%  agrees
+moon                  h-amber-ceiling     2.4353e-05  2.4193e-05   -0.66%   1.01%        1    0.000%  open
+moon                  h-mirror-side       9.9902e-06  9.8542e-06   -1.36%   0.61%    0.042    0.000%  DIFFERS
+moon                  h-bench             1.9249e-06  1.9073e-06   -0.91%   1.87%        1    0.000%  open
+moon                  h-orb-wall          8.6768e-07  9.9601e-07   14.79%  34.22%        1    0.000%  open
+moon                  h-under-sill        2.0965e-07  2.0694e-07   -1.29%   4.12%        1    0.000%  open
+moon                  h-amber-floor        9.651e-06  9.5228e-06   -1.33%   1.17%        1    0.000%  open
+moon                  h-ball-floor        6.2157e-08  6.4884e-08    4.39%   9.95%        1    0.000%  open
+moon                  h-east-corner       3.4876e-06  3.4456e-06   -1.20%   1.05%        1    0.000%  open
+moon                  h-eye-print.matte   6.7504e-08  6.7575e-08    0.11%   3.19%        1    0.000%  open
+moon                  h-south-wall        1.1098e-05  1.0938e-05   -1.44%   0.91%     0.36    0.000%  agrees
+sky                   h-amber-ceiling          219.3      218.99   -0.14%   0.48%        1    0.000%  agrees
+sky                   h-mirror-side           390.39       391.9    0.39%   0.39%        1    0.000%  agrees
+sky                   h-bench                 98.757      98.472   -0.29%   0.82%        1    0.000%  agrees
+sky                   h-orb-wall              472.95      474.23    0.27%   0.39%        1    0.000%  agrees
+sky                   h-under-sill            48.866      48.858   -0.01%   0.93%        1    0.000%  agrees
+sky                   h-amber-floor           465.14      466.06    0.20%   0.41%        1    0.000%  agrees
+sky                   h-ball-floor            115.35      114.93   -0.36%   0.89%        1    0.000%  agrees
+sky                   h-east-corner           124.73      124.69   -0.03%   0.71%        1    0.000%  agrees
+sky                   h-eye-print.matte       13.579      13.642    0.47%   0.61%        1    0.000%  agrees
+sky                   h-south-wall            602.75       603.1    0.06%   0.51%        1    0.000%  agrees
+sky-ground            h-amber-ceiling         327.83      326.78   -0.32%   0.39%        1    0.000%  agrees
+sky-ground            h-mirror-side           122.88      123.65    0.63%   0.66%        1    0.000%  agrees
+sky-ground            h-bench                 20.778      20.962    0.88%   1.43%        1    0.000%  open
+sky-ground            h-orb-wall               47.23      47.416    0.39%   1.09%        1    0.000%  open
+sky-ground            h-under-sill            11.376      11.346   -0.26%   1.59%        1    0.000%  open
+sky-ground            h-amber-floor           68.693      68.349   -0.50%   0.56%        1    0.000%  agrees
+sky-ground            h-ball-floor            22.795      22.854    0.26%   1.40%        1    0.000%  open
+sky-ground            h-east-corner           31.986      31.686   -0.94%   1.09%        1    0.000%  open
+sky-ground            h-eye-print.matte       3.4529      3.4532    0.01%   1.15%        1    0.000%  open
+sky-ground            h-south-wall             113.3      114.04    0.65%   0.70%        1    0.000%  agrees
+gallery-light-centre  h-bench                 7.6989      7.7026    0.05%   0.15%        1    0.000%  agrees
+gallery-light-centre  h-under-sill           0.82621     0.82981    0.44%   1.02%        1    0.000%  open
+gallery-light-centre  h-mirror-side          0.24053      0.2394   -0.47%   1.43%        1    0.000%  open
+gallery-light-centre  h-amber-floor         0.066196    0.064918   -1.93%   2.41%        1    0.000%  open
+gallery-light-centre  h-orb-wall               4.042        4.05    0.20%   0.38%        1    0.000%  agrees
+gallery-light-centre  h-ball-floor           0.83478      0.8349    0.01%   0.70%        1    0.000%  agrees
+gallery-light-centre  h-east-corner         0.039353     0.03895   -1.02%   3.26%        1    0.000%  open
+gallery-light-centre  h-amber-ceiling        0.16645     0.16665    0.12%   1.56%        1    0.000%  open
+gallery-light-centre  h-eye-print.matte      0.43239     0.43178   -0.14%   0.42%        1    0.000%  agrees
+gallery-light-centre  h-south-wall           0.10329      0.1029   -0.38%   2.19%        1    0.000%  open
+gallery-light-east    h-bench                0.14951     0.15004    0.36%   1.28%        1    0.000%  open
+gallery-light-east    h-under-sill          0.025756    0.025794    0.15%   4.53%        1    0.000%  open
+gallery-light-east    h-mirror-side           16.274      16.292    0.11%   0.21%        1    0.000%  agrees
+gallery-light-east    h-amber-floor           6.2861      6.3149    0.46%   0.62%        1    0.000%  agrees
+gallery-light-east    h-orb-wall             0.14173     0.14144   -0.21%   1.67%        1    0.000%  open
+gallery-light-east    h-ball-floor         0.0014017   0.0015636   11.55%   6.03%    0.074    0.000%  open
+gallery-light-east    h-east-corner           2.4392      2.4427    0.14%   0.71%        1    0.000%  agrees
+gallery-light-east    h-amber-ceiling         224.47      224.68    0.09%   0.07%        1    0.000%  agrees
+gallery-light-east    h-eye-print.matte    0.0087032   0.0085586   -1.66%   2.20%        1    0.000%  open
+gallery-light-east    h-south-wall            6.1893      6.2125    0.38%   0.51%        1    0.000%  agrees
+gallery-light-west    h-bench               0.016569    0.016459   -0.66%   3.30%        1    0.000%  open
+gallery-light-west    h-under-sill           0.11667     0.11345   -2.77%   1.71%     0.32    0.000%  open
+gallery-light-west    h-mirror-side        0.0015458   0.0015402   -0.36%  10.10%        1    0.000%  open
+gallery-light-west    h-amber-floor        0.0055519   0.0056861    2.42%   4.37%        1    0.000%  open
+gallery-light-west    h-orb-wall             0.10007     0.10021    0.15%   1.73%        1    0.000%  open
+gallery-light-west    h-ball-floor            3.2112      3.2163    0.16%   0.28%        1    0.000%  agrees
+gallery-light-west    h-east-corner        0.0014301   0.0013342   -6.71%  15.53%        1    0.000%  open
+gallery-light-west    h-amber-ceiling       0.002597   0.0025898   -0.28%  12.51%        1    0.000%  open
+gallery-light-west    h-eye-print.matte     0.014887    0.014952    0.44%   1.81%        1    0.000%  open
+gallery-light-west    h-south-wall         0.0037931   0.0035932   -5.27%  12.79%        1    0.000%  open
+{'agrees': 30, 'open': 39, 'DIFFERS': 1}
+
+66 of 70 pairs with an error under 5%: returned light, reverse over forward -0.10% ±0.05% (standard error), plain mean +0.08% ±0.22%
+
+planted +0%: {'agrees': 41, 'open': 36, 'DIFFERS': 0}
+planted +4%: {'agrees': 0, 'open': 19, 'DIFFERS': 58}
+planted -4%: {'agrees': 0, 'open': 20, 'DIFFERS': 57}
+planted +10%: {'agrees': 0, 'open': 8, 'DIFFERS': 69}
+planted -10%: {'agrees': 0, 'open': 7, 'DIFFERS': 70}
+
+The first reverse program (fd4650f6b)
+light                 sensor                 forward     reverse     diff    ±95%   Holm p set aside  verdict
+sun                   h-eye-print.gloss            0      8.6196  100.00%   3.61%  5.1e-10    0.000%  DIFFERS
+sun                   h-eye-print.matte       7.3872      7.0978   -3.92%   3.83%     0.28    0.000%  open
+moon                  h-eye-print.gloss            0  7.7401e-08  100.00%   9.23%  2.8e-07    0.000%  DIFFERS
+moon                  h-eye-print.matte   6.7504e-08  6.4382e-08   -4.62%   8.36%        1    0.000%  open
+sky                   h-eye-print.gloss            0      17.396  100.00%   1.72%  3.7e-12    0.000%  DIFFERS
+sky                   h-eye-print.matte       13.579      13.581    0.01%   1.34%        1    0.000%  open
+sky-ground            h-eye-print.gloss            0      3.5931  100.00%   4.95%  4.1e-09    0.000%  DIFFERS
+sky-ground            h-eye-print.matte       3.4529      3.4151   -1.10%   2.40%        1    0.000%  open
+gallery-light-centre  h-eye-print.gloss            0     0.19658  100.00%   0.71%  8.4e-15    0.000%  DIFFERS
+gallery-light-centre  h-eye-print.matte      0.43239     0.43132   -0.25%   0.44%        1    0.000%  agrees
+gallery-light-east    h-eye-print.gloss            0    0.010624  100.00%   3.30%    3e-10    0.000%  DIFFERS
+gallery-light-east    h-eye-print.matte    0.0087032   0.0083117   -4.50%   2.50%    0.014    0.000%  DIFFERS
+gallery-light-west    h-eye-print.gloss            0    0.019927  100.00%   2.11%  1.4e-11    0.000%  DIFFERS
+gallery-light-west    h-eye-print.matte     0.014887    0.015065    1.20%   3.12%        1    0.000%  open
+{'agrees': 1, 'open': 5, 'DIFFERS': 8}
+
+direct-twice
+light                 sensor                 forward     reverse     diff    ±95%   Holm p set aside  verdict
+gallery-light-centre  h-bench                 13.265      7.7026  -41.93%   0.29%  7.1e-15    0.000%  DIFFERS
+gallery-light-centre  h-under-sill            1.1069     0.82981  -25.03%   1.04%  1.4e-15    0.000%  DIFFERS
+gallery-light-centre  h-mirror-side          0.24007      0.2394   -0.28%   1.31%        1    0.000%  open
+gallery-light-centre  h-amber-floor         0.064326    0.064918    0.92%   4.24%        1    0.000%  open
+gallery-light-centre  h-orb-wall              6.2983        4.05  -35.70%   0.72%  1.1e-11    0.000%  DIFFERS
+gallery-light-centre  h-ball-floor            1.4158      0.8349  -41.03%   1.06%  2.5e-11    0.000%  DIFFERS
+gallery-light-centre  h-east-corner         0.039497     0.03895   -1.39%   2.82%        1    0.000%  open
+gallery-light-centre  h-amber-ceiling        0.16811     0.16665   -0.87%   1.96%        1    0.000%  open
+gallery-light-centre  h-eye-print.matte      0.68311     0.43178  -36.79%   0.62%  2.6e-12    0.000%  DIFFERS
+gallery-light-centre  h-south-wall           0.10397      0.1029   -1.03%   2.68%        1    0.000%  open
+gallery-light-east    h-bench                0.26601     0.15004  -43.59%   1.67%    9e-10    0.000%  DIFFERS
+gallery-light-east    h-under-sill          0.025896    0.025794   -0.39%   5.02%        1    0.000%  open
+gallery-light-east    h-mirror-side           25.702      16.292  -36.61%   0.16%  1.3e-28    0.000%  DIFFERS
+gallery-light-east    h-amber-floor           9.6821      6.3149  -34.78%   0.50%  2.6e-22    0.000%  DIFFERS
+gallery-light-east    h-orb-wall             0.14167     0.14144   -0.16%   2.19%        1    0.000%  open
+gallery-light-east    h-ball-floor         0.0016163   0.0015636   -3.26%  18.60%        1    0.000%  open
+gallery-light-east    h-east-corner            2.891      2.4427  -15.51%   0.90%  8.7e-13    0.000%  DIFFERS
+gallery-light-east    h-amber-ceiling         441.43      224.68  -49.10%   0.06%  6.4e-32    0.000%  DIFFERS
+gallery-light-east    h-eye-print.matte    0.0086474   0.0085586   -1.03%   2.50%        1    0.000%  open
+gallery-light-east    h-south-wall            8.1195      6.2125  -23.49%   0.43%  1.6e-20    0.000%  DIFFERS
+gallery-light-west    h-bench               0.016886    0.016459   -2.53%   4.74%        1    0.000%  open
+gallery-light-west    h-under-sill            0.1402     0.11345  -19.08%   1.74%  2.4e-08    0.000%  DIFFERS
+gallery-light-west    h-mirror-side        0.0016147   0.0015402   -4.61%  15.63%        1    0.000%  open
+gallery-light-west    h-amber-floor        0.0056132   0.0056861    1.30%   6.44%        1    0.000%  open
+gallery-light-west    h-orb-wall             0.10053     0.10021   -0.31%   1.71%        1    0.000%  open
+gallery-light-west    h-ball-floor            4.4386      3.2163  -27.54%   0.28%  2.9e-20    0.000%  DIFFERS
+gallery-light-west    h-east-corner        0.0013763   0.0013342   -3.06%  18.04%        1    0.000%  open
+gallery-light-west    h-amber-ceiling      0.0023597   0.0025898    9.75%  13.46%        1    0.000%  open
+gallery-light-west    h-eye-print.matte     0.014943    0.014952    0.06%   1.79%        1    0.000%  open
+gallery-light-west    h-south-wall         0.0035802   0.0035932    0.36%  10.98%        1    0.000%  open
+{'agrees': 0, 'open': 17, 'DIFFERS': 13}

@@ -1,0 +1,18 @@
+sky tiles 44218 without a cell 905
+replicates to field: scale 0.99984, worst tile gap 0.17 of the light of the brightest tile
+lit 43113, beyond 5: 10179 (10116 low, 63 high); of them the batch spread is under half of the spread between captures in 9797
+  low: reference 2059.73 ±3; first capture -64.89%; others -1.42% ±0.45
+  high: reference 23.7913 ±0.18; first capture +69.79%; others +74.53% ±0.21
+  all tiles: production 120132.7 ±47.1, reference 120186.2 ±11.9
+  hall-roof                            (1, 0, 0)    1.50 m2  reference       54.7  gap    -26.49 ±5.6  -48.43%
+  hall-plinth-amber                    (0, 0, -1)    0.50 m2  reference      489.5  gap    +21.73 ±2.9  +4.44%
+  wall-chain-3.hall-upper-shell        (0, 1, 0)    1.63 m2  reference       1202  gap    -17.82 ±3.9  -1.48%
+  wall-chain-1.hall-corridor-wall-b.hall-cross-west (0, 0, -1)   39.62 m2  reference  1.875e+04  gap    -14.87 ±7.5  -0.08%
+  hall-ground-floor                    (0, 1, 0)  351.43 m2  reference  1.314e+04  gap    +13.75 ±8.8  +0.10%
+  wall-chain-1.hall-ground-shell       (-1, 0, 0)    1.32 m2  reference       1036  gap       -11 ±1.4  -1.06%
+  hall-roof                            (0, 0, -1)    0.86 m2  reference      30.22  gap    -10.41 ±3.6  -34.43%
+  wall-chain-1.hall-ground-shell       (1, 0, 0)    1.14 m2  reference       1618  gap    +9.819 ±12  +0.61%
+  wall-chain-3.hall-ground-shell-b.hall-alcove (0, 0, -1)   62.43 m2  reference       1060  gap    -8.838 ±5.1  -0.83%
+  hall-plinth-amber                    (0, 1, 0)    0.17 m2  reference      132.7  gap    -8.768 ±0.68  -6.61%
+  wall-chain-3.hall-upper-shell        (1, 0, 0)    1.15 m2  reference       1107  gap    -8.235 ±7.2  -0.74%
+  wall-chain-1.hall-upper-shell        (0, 0, 1)   83.92 m2  reference   1.27e+04  gap    +7.681 ±11  +0.06%
