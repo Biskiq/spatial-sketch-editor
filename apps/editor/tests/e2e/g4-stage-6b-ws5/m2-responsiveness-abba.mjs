@@ -482,16 +482,36 @@ async function runBackend(baseUrl, backend) {
 				? pairedBootstrapCI(activeOn.map((on, i) => (on - activeOff[i]) / activeOff[i]))
 				: { n: 0, mean: 0, ci95Low: 0, ci95High: 0 };
 
-		// Calibrate cancellation delay span to actual observed physical solve duration
-		// so early, mid, and late phases (including reconstruction/readback) are exercised.
+		// Measure one warm physical-edit swap duration (with reuse enabled) so the
+		// cancellation schedule spans early, mid, and late phases of the actual solve
+		// rather than cold initial startup time.
+		const warmSwapSolveMs = await page.evaluate(async () => {
+			const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			const before = window.g4Control.readState()?.stage?.caustic?.published ?? 0;
+			const t0 = performance.now();
+			window.g4Exhibition.swapPrepared(0);
+			const deadline = t0 + 60_000;
+			while (performance.now() < deadline) {
+				const c = window.g4Control.readState()?.stage?.caustic;
+				if ((c?.published ?? 0) > before && !c?.running) return Math.round(performance.now() - t0);
+				await pause(25);
+			}
+			return null;
+		});
 		const cancelSpanMs =
 			CANCEL_SPAN_OVERRIDE_MS !== null && Number.isFinite(CANCEL_SPAN_OVERRIDE_MS)
 				? Math.max(0, CANCEL_SPAN_OVERRIDE_MS)
-				: Math.max(400, Math.min(UPDATE_SPAN_MS, Math.round(settledRefinementMs * 0.75)));
+				: Math.max(
+						200,
+						Math.min(
+							UPDATE_SPAN_MS,
+							Math.round((warmSwapSolveMs ?? settledRefinementMs) * 0.85),
+						),
+					);
 
 		// Real WORKER request-to-scratch-release cancellation latency.
 		console.log(
-			`  [${backend}] measuring ${CANCEL_TRIALS} worker cancellations across 0..${cancelSpanMs} ms (swaps=${swapCount}, reuse=enabled)...`,
+			`  [${backend}] measuring ${CANCEL_TRIALS} worker cancellations across 0..${cancelSpanMs} ms (warmSwapSolveMs=${warmSwapSolveMs}, swaps=${swapCount}, reuse=enabled)...`,
 		);
 		const cancelTrials = [];
 		for (let c = 0; c < CANCEL_TRIALS; c++) {
@@ -563,6 +583,7 @@ async function runBackend(baseUrl, backend) {
 			cancellation: {
 				scope: 'worker-token-exit-sample',
 				reuseState: 'enabled (production physical mirror-rotation prepared swaps)',
+				warmSwapSolveMs,
 				cancelSpanMs,
 				gateMetric: 'workerReportedMs p95 (owner-approved, PR #631; nearest-rank)',
 				status: cancelSummary.status,

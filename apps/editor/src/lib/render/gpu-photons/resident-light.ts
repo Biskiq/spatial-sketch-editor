@@ -1029,6 +1029,7 @@ export async function createResidentLightSolver(
 					}
 					const words = digestWords(source);
 					const read = await readBytes(shop, [[digests, 4 * words]]);
+					if (stopped()) return null;
 					if (!read) return refuse('light-budget');
 					const digested = new Uint32Array(read);
 					const weighs = (part: Part | null | undefined) =>
@@ -1321,6 +1322,10 @@ export async function createResidentLightSolver(
 					};
 					let firstMoments = await solveMoments(0);
 					if (typeof firstMoments === 'string') return refuse(firstMoments);
+					if (stopped()) {
+						firstMoments?.drop();
+						return null;
+					}
 					// What counts as dark follows from the brightest cell of all: with another one, a part that
 					// is as before may still have to be told anew.
 					const mostKept = keptPower();
@@ -1386,9 +1391,17 @@ export async function createResidentLightSolver(
 					}
 					device.queue.writeBuffer(peak, 0, Uint32Array.of(mostKept, 0, 0, 0));
 					for (let from = 0; from < MOMENT_LANES; from += LANES_TOGETHER) {
+						if (stopped()) {
+							if (from === 0) firstMoments?.drop();
+							return null;
+						}
 						const solved = from === 0 ? firstMoments : await solveMoments(from);
 						if (typeof solved === 'string') return refuse(solved);
 						if (!solved) break;
+						if (stopped()) {
+							solved.drop();
+							return null;
+						}
 						const to = { page, places, into: PAGE.moments + from };
 						const ok =
 							(from > 0 || (await settle(solved, null, POWER, powers))) &&
@@ -1397,6 +1410,7 @@ export async function createResidentLightSolver(
 						if (!ok) return refuse('light-budget');
 						if (from === 0) work.moments += solved.count;
 					}
+					if (stopped()) return null;
 					const fieldParts = anewOf(0);
 					if (fieldParts.length) {
 						const solved = await solveParts(
@@ -1607,11 +1621,13 @@ export async function createResidentLightSolver(
 					return { squares, anew: Uint32Array.from(anew ?? []) };
 				}
 				let relative: number | null = null;
+				if (stopped()) return null;
 				if (noise) {
 					const out = await shop.make([24]);
 					if (!out) return refuse('light-budget');
 					let sum = 0;
 					for (const [operator, light] of contrasts) {
+						if (stopped()) return null;
 						const mine = sources.flatMap(({ sourceId, fieldOperator }) => {
 							if (fieldOperator !== operator) return [];
 							const orig = pages.get(sourceId)!.origin;
@@ -1626,8 +1642,13 @@ export async function createResidentLightSolver(
 								new Array<boolean>(noiseLanes).fill(false),
 							);
 							if (typeof solved === 'string') return refuse('light-noise');
+							if (stopped()) {
+								solved.drop();
+								return null;
+							}
 							const found = await squaresOf(operator, anew, solved, areas);
 							solved.drop();
+							if (stopped()) return null;
 							if (!found) return refuse('light-budget');
 							for (const [k, p] of anew.entries()) squares[p] = found[k]!;
 							work.noise += solved.count;
@@ -1635,14 +1656,17 @@ export async function createResidentLightSolver(
 						noises.push({ operator, sources: mine, squares });
 						sum += squares.reduce((a, b) => a + b, 0);
 					}
+					if (stopped()) return null;
 					const words = Uint32Array.of(cells, 3, ONE, 0);
 					shop.run('squaresOfAll', words, { 2: areas, 3: out[0]!, 4: irradiance! }, 3);
 					const signal = await readPairs(shop, out[0]!, 3);
+					if (stopped()) return null;
 					if (!signal) return refuse('light-budget');
 					relative = Math.sqrt(
 						sum / (replicates * (replicates - 1)) / signal.reduce((a, b) => a + b, 0),
 					);
 				}
+				if (stopped()) return null;
 				const powersAt = scalesAt + 4 * objectives * sources.length;
 				const read = await readBytes(shop, [
 					[sums, variancesAt],
