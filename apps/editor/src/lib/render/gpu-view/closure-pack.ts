@@ -21,11 +21,14 @@ export type PackedClosure = {
 	readonly light: Float32Array;
 };
 
-export function packClosure(scene: PackedScene, state: ClosureState): PackedClosure {
-	return {
-		references: packPatchReferences(scene, state.occurrences),
-		light: packPatchLight(state),
-	};
+/** References and light of all patches, in small steps. */
+export function* packClosureSteps(
+	scene: PackedScene,
+	state: ClosureState,
+): Generator<void, PackedClosure, void> {
+	const references = yield* packPatchReferencesSteps(scene, state.occurrences);
+	yield;
+	return { references, light: packPatchLight(state) };
 }
 
 export const packPatchReferences = (

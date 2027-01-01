@@ -28,7 +28,6 @@ import {
 	lateFieldOf,
 	lateSolveOf,
 	terminalMomentsOf,
-	terminalSlots,
 	terminalSlotsSteps,
 	totalsOf,
 	type LateSolve,
@@ -5209,7 +5208,13 @@ async function runProductionSession(
 					momentOperator: packedOf(momentOperatorOf(sourceId)),
 				});
 			}
-			const slots = terminalSlots(cells, targets);
+			const listed = await runCooperativeSteps(
+				terminalSlotsSteps(cells, targets),
+				sliceClock,
+				halted,
+			);
+			if (!listed) return 'stopped';
+			const slots = listed.value;
 			const areasM2 = Float64Array.from(base.areasM2);
 			const signed = lanes.basis.channels.map((channel) => channel.signed);
 			sliceClock.endUnit();

@@ -14,7 +14,7 @@ import {
 	packAimTargets,
 	type AimTree,
 } from './aim-tree';
-import { packClosure, packPatchLight } from './closure-pack';
+import { packClosureSteps, packPatchLight } from './closure-pack';
 import { packLights } from './light-pack';
 import { materialRefusal, packMaterialsSteps } from './material-pack';
 import { packDaylight } from './daylight-pack';
@@ -88,7 +88,7 @@ export function* packWorldSteps(
 	yield;
 	const lights = packLights(sources, ctx.lights);
 	yield;
-	const closure = state && packClosure(scene, state);
+	const closure = state && (yield* packClosureSteps(scene, state));
 	yield;
 	const daylight = caustic && packDaylight(ctx.scene, scene, caustic.runtime);
 	const sourcesRows = joined(Float32Array, lights.rows, daylight?.rows);
