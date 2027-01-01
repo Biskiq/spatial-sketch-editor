@@ -333,7 +333,7 @@ function gridOf(own: readonly ReceiverCell[], box: Box) {
 }
 
 /** What the solved light on the GPU needs to show itself in a view. */
-export type ResidentView = Omit<Parameters<ResidentLight['show']>[0], 'target'> & {
+export type ResidentView = Omit<Parameters<ResidentLight['show']>[0], 'target' | 'gone'> & {
 	readonly late: LateSolve;
 };
 

@@ -441,7 +441,8 @@ export function createGpuView(options: {
 		if (whole.resident) {
 			const { late, ...view } = whole.resident;
 			const shown =
-				late.light.device === device && (await late.light.show({ ...view, target: buffers[3]! }));
+				late.light.device === device &&
+				(await late.light.show({ ...view, target: buffers[3]!, gone: () => held.gone }));
 			if (held.gone) return null;
 			if (!shown) {
 				drop();

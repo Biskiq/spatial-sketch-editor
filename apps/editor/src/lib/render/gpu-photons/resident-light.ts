@@ -271,6 +271,8 @@ export type ResidentLight = {
 		readonly matte: Float32Array;
 		readonly bandWorth: Float32Array;
 		readonly gains: Readonly<Record<string, number>>;
+		/** Whether `target` has been let go of meanwhile: nothing may name it after that. */
+		readonly gone: () => boolean;
 	}): Promise<boolean>;
 	/** What sampled light has the cells show, of all sources: three values a cell; `null` once let go. */
 	readonly shown: GpuBuffer | null;
@@ -1792,13 +1794,14 @@ export async function createResidentLightSolver(
 			letGo() {
 				return holders > 0 && --holders === 0 ? parts.letGo() : null;
 			},
-			async show({ target, cellsAt, bandsAt, cells: of, matte, bandWorth, gains }) {
+			async show({ target, cellsAt, bandsAt, cells: of, matte, bandWorth, gains, gone }) {
 				if (holders === 0 || lost) return false;
 				holders++;
 				const own = workshop();
 				try {
 					const room = await own.make([of.byteLength, matte.byteLength, bandWorth.byteLength]);
-					if (!room) return false;
+					// From here to the end nothing waits, so the target stays.
+					if (!room || lost || gone()) return false;
 					device.queue.writeBuffer(room[0]!, 0, of);
 					device.queue.writeBuffer(room[1]!, 0, matte);
 					device.queue.writeBuffer(room[2]!, 0, bandWorth);

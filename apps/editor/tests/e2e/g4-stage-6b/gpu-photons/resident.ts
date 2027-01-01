@@ -963,6 +963,7 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 			matte: new Float32Array(4 * n),
 			bandWorth: new Float32Array(U_BAND_STRIDE / 3).fill(1),
 			gains: {},
+			gone: () => false,
 		});
 		const back = device.createBuffer({ size: 4 * (words + behind), usage: USAGE.read | USAGE.to });
 		const encoder = device.createCommandEncoder();

@@ -59,6 +59,7 @@ async function setup() {
 		momentOperator: operator,
 	};
 	return {
+		...fake,
 		solver,
 		during,
 		solve: (failed?: () => boolean) =>
@@ -145,6 +146,39 @@ describe('light that the solver keeps', () => {
 		solver.dropFailed();
 		expect([first.gone, second.gone]).toEqual([true, true]);
 		expect(await held()).toBe(0);
+	});
+
+	it('is not written to a World that goes while there is room to be made', async () => {
+		for (const goes of [false, true]) {
+			const { device, log, solver, solve, held, buffers } = await setup();
+			const light = lightOf(await solve());
+			const before = buffers();
+			const target = device.createBuffer({ size: 64, usage: 0 });
+			const name = (target as unknown as { name: string }).name;
+			let gone = false;
+			log.length = 0;
+			const shown = light.show({
+				target,
+				cellsAt: 0,
+				bandsAt: 0,
+				cells: new Uint32Array(8),
+				matte: new Float32Array(2),
+				bandWorth: new Float32Array(2),
+				gains: {},
+				gone: () => gone,
+			});
+			if (goes) {
+				gone = true;
+				target.destroy();
+			}
+			expect(await shown).toBe(!goes);
+			expect(log.some((line) => line.startsWith('group') && line.includes(name))).toBe(!goes);
+			if (!goes) target.destroy();
+			expect(buffers()).toBe(before);
+			light.letGo();
+			solver.clear();
+			expect(await held()).toBe(0);
+		}
 	});
 
 	it('is not taken from those who still hold it', async () => {
