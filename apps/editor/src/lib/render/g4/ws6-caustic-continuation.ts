@@ -6657,6 +6657,7 @@ async function runProductionSession(
 						if (outcome.status !== 'published' || stepInput.finalSeal) {
 							if (stepInput.finalSeal && outcome.status === 'published') terminal = true;
 							release();
+							if (outcome.status === 'cancelled') await aheadDone.catch(() => {});
 						}
 						return outcome;
 					} finally {
