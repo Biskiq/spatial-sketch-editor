@@ -141,6 +141,8 @@ export type CausticControllerClient = {
 	onHandOver?(keep: () => void): () => void;
 	/** Called when the worker got another relay to the same device (`optics/relay-recovery.ts`). */
 	onRelayReplaced?(tell: () => void): () => void;
+	/** True while no other relay is tried for the accepted World. */
+	relayFailed?(): boolean;
 	keep?(name: string, value: unknown): boolean;
 	takeKept?(name: string): unknown;
 };
@@ -1651,6 +1653,15 @@ export function createCausticController(options: {
 						if (running === null) key = null;
 					}
 				}
+			}
+			// Light planned for the device is more than a worker without one can hold: the page would end.
+			if (options.client.relayFailed?.()) {
+				stop();
+				releaseCurrent('relay-failed');
+				key = null;
+				lastStatus = 'withheld';
+				lastReason = 'relay-failed';
+				return null;
 			}
 			// WS5/C15: evaluate observable runtime withholding triggers (sustained
 			// presentation latency breach after L5, or degradation ladder at L6).

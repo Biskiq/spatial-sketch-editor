@@ -160,6 +160,40 @@ describe('a relay that failed on a device that works', () => {
 		}
 	}, 120_000);
 
+	it('leaves the World without caustics once no other is tried, until the World changes', async () => {
+		const real = breakable();
+		const view = open(real);
+		try {
+			await solved(view);
+			for (let round = 1; round <= MOST_RECOVERIES; round++) {
+				const { port } = await fail(view, real);
+				await until(() => view.worker().devicePort !== port, 'another relay');
+			}
+			const { port } = await fail(view, real);
+			await until(() => view.queries.relayFailed(), 'the last relay to be given up');
+			const { starts } = view.controller.stats();
+			for (let frame = 0; frame < 3; frame++) {
+				expect(view.frame().state).not.toBe('valid');
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			expect(view.controller.stats()).toMatchObject({
+				starts,
+				running: false,
+				generationId: null,
+				lastReason: 'relay-failed',
+			});
+			view.queries.invalidate();
+			await until(() => view.worker().devicePort !== port, 'another relay');
+			expect(view.queries.relayFailed()).toBe(false);
+			await view.settle();
+			view.frame();
+			await until(() => view.controller.stats().generationId !== null, 'the light again');
+			expect(view.frame().state).toBe('valid');
+		} finally {
+			view.dispose();
+		}
+	}, 120_000);
+
 	it('goes along with its World to the next view', async () => {
 		const [ofStage, ofPreview] = [breakable(), breakable()];
 		const shelf = createWorldShelf();

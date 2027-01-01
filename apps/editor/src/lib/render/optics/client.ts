@@ -255,6 +255,7 @@ export function createWorldOpticalQueries(
 	let connected: Worker | null = null;
 	/** Take the device back. What the GPU is not done with is charged to this Canvas until it is. */
 	function endService(reason: string): void {
+		relayGone = null;
 		deviceAsked = null;
 		connected = null;
 		const service = deviceService;
@@ -316,6 +317,8 @@ export function createWorldOpticalQueries(
 	const recoveries = createRecoveryBudget();
 	/** Names the relay that holds the light of this World, and goes along with it. */
 	let relayAttempt = 0;
+	/** Set once no other relay is tried for this World. */
+	let relayGone: { readonly again: () => void } | null = null;
 	const relayListeners = new Set<() => void>();
 	/** Another relay for the same worker; until the device proves well, whoever asks for it waits. */
 	function recoverRelay(
@@ -323,7 +326,13 @@ export function createWorldOpticalQueries(
 		device: GpuDevice | null,
 		failed: ReturnType<typeof serveDevice>,
 	): void {
-		if (disposed || !recoveries.take(`${generation()}:${epochKey(epoch)}`)) return;
+		if (disposed) return;
+		if (!recoveries.take(`${generation()}:${epochKey(epoch)}`)) {
+			// The next World may ask less of the device, or other commands.
+			relayGone = { again: () => recoverRelay(target, device, failed) };
+			for (const tell of [...relayListeners]) tell();
+			return;
+		}
 		const freed = failed.close(RELAY_FAILED);
 		relayAttempt += 1;
 		connectDevice(target, () => healthyDevice(device, freed));
@@ -617,6 +626,7 @@ export function createWorldOpticalQueries(
 		building = null;
 		kept.clear();
 		syncCoordinator();
+		relayGone?.again();
 	}
 
 	/** Leave the solved world for the next view and start over; false when there is none to leave. */
@@ -1488,6 +1498,8 @@ export function createWorldOpticalQueries(
 			return () => relayListeners.delete(tell);
 		},
 		relayRecoveries: () => recoveries.total(),
+		/** Whether the worker of this World is left without the device of a Canvas that has one. */
+		relayFailed: () => relayGone !== null,
 		/** A finished product of the accepted World that goes along with it. */
 		/** False when no other view can take it: the caller still owns what it offered. */
 		keep(name: string, value: unknown): boolean {
