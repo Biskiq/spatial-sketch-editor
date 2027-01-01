@@ -38,7 +38,11 @@ export function* scoredTableSteps(
 	cellIds: readonly string[],
 	names: readonly string[],
 ): Generator<void, ScoredTable, void> {
-	const own = slots.filter(({ objective }) => objective !== undefined);
+	const own: LightSlot[] = [];
+	for (let i = 0; i < slots.length; i++) {
+		if (slots[i]!.objective !== undefined) own.push(slots[i]!);
+		if (i % STEP === STEP - 1) yield;
+	}
 	if (own.length !== names.length) throw new Error('scored-goals-unnamed');
 	const offsets = new Uint32Array(3 * cellIds.length + 1);
 	yield;

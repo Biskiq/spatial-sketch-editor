@@ -5,18 +5,26 @@ import {
 	litCounts,
 	noScoredRoots,
 	scoredTable,
+	scoredTableSteps,
 	unnamedNotes,
 	ScoredTally,
 } from '$lib/render/gpu-photons/scored-counts';
 import { NOTE_LEAF_BITS } from '$lib/render/gpu-photons/wgsl/scored-counts';
 import { NOTE_MANY_LEAVES, NOTE_NO_LEAF } from '$lib/render/gpu-photons/wgsl/resident-photons';
-import { ws6GoalNames, ws6UnprovenObjectives } from '$lib/render/g4/ws6-scored-support';
+import {
+	ws6GoalNames,
+	ws6GoalNamesSteps,
+	ws6UnprovenObjectives,
+	ws6UnprovenObjectivesSteps,
+} from '$lib/render/g4/ws6-scored-support';
 import { Ws6ScoredRoots } from '$lib/render/g4/ws6-scored-roots';
-import { terminalSlots } from '$lib/render/g4/resident-solve';
+import { terminalSlots, terminalSlotsSteps } from '$lib/render/g4/resident-solve';
 import {
 	evaluateWs6TerminalChecks,
 	type Ws6TerminalEvidence,
 	type Ws6TerminalObjective,
+	sealWs6TerminalTargetsSteps,
+	ws6SealedTargetSources,
 	type Ws6TerminalTargets,
 } from '$lib/render/g4/ws6-terminal-checks';
 import { reconcileWs6TerminalChecks } from '$lib/render/g4/ws6-terminal-reconciliation';
@@ -230,5 +238,55 @@ describe('WS6 scored roots', () => {
 		]);
 		// A source that is off vouches for nothing and doubts nothing.
 		expect(evaluateWs6TerminalChecks(own, evidence, { sun: 0 }).groups[0]!.unproven).toBeUndefined();
+	});
+});
+
+describe('a World with many goals', () => {
+	const COUNT = 12000;
+	const cells = Array.from({ length: COUNT }, (_, i) => `cell-${i}`);
+	const many: Ws6TerminalTargets = {
+		...targetsOf(
+			...cells.map((_, i) =>
+				i % 3
+					? { ...objective(`peak:${i}`, 'peak', 1, [i, (i + 7) % COUNT]), areasM2: [1, 1] }
+					: objective(`tile:${i}`, 'flux', 0, [i]),
+			),
+		),
+		leafCount: COUNT,
+	};
+	/** What `steps` ends with, and how often it paused. */
+	const paused = <T>(steps: Generator<void | undefined, T, void | undefined>) => {
+		let pauses = 0;
+		let step = steps.next();
+		for (; !step.done; step = steps.next()) pauses++;
+		return { value: step.value, pauses };
+	};
+
+	it('pauses while its goals are named, placed and judged', () => {
+		const slots = paused(terminalSlotsSteps(COUNT, many));
+		const names = paused(ws6GoalNamesSteps(many, cells));
+		const table = paused(scoredTableSteps(slots.value, cells, names.value));
+		const roots = (slot: number, r: number) => (slot % 5 === 0 && r === 3 ? 0 : 1);
+		const judged = paused(ws6UnprovenObjectivesSteps(many, 0, roots, R));
+		for (const { pauses } of [slots, names, judged]) expect(pauses).toBeGreaterThan(3);
+		expect(table.pauses).toBeGreaterThan(10);
+
+		// Said again without the code under test: which objectives have a slot that is a multiple of five.
+		let slot = 0;
+		const expected = many.objectives.flatMap(({ kind, leaves, objectiveId }) => {
+			const own = Array.from({ length: kind === 'peak' ? leaves.length : 1 }, () => slot++);
+			return own.some((at) => at % 5 === 0) ? [objectiveId] : [];
+		});
+		expect([...judged.value]).toEqual(expected);
+		expect(names.value).toHaveLength(slot);
+		expect(table.value.goals).toBe(slot);
+	});
+
+	it('finds the sources of a sealed set, however long their names are', () => {
+		for (const length of [4, 16384, 70000]) {
+			const sourceIds = [`${'é'.repeat(length)},"objectiveIds":`];
+			const sealed = paused(sealWs6TerminalTargetsSteps({ ...many, sourceIds })).value!;
+			expect(ws6SealedTargetSources(sealed)).toEqual(sourceIds);
+		}
 	});
 });

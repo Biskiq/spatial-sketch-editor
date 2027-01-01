@@ -63,7 +63,7 @@ import {
 	type DomainLeaf,
 	type LeafChartDomain,
 } from './domain';
-import { chartKeyOfLeaf, freezeDomainLeaf } from './domain-validation';
+import { chartKeyOfLeaf, DOMAIN_STEP_LEAVES, freezeDomainLeaf } from './domain-validation';
 import { createChartBoxIndex } from './chart-box-index';
 import { digestCanonicalTablesSteps } from './measure-stage';
 import { packedStorage } from './packed-views';
@@ -2554,6 +2554,18 @@ function* refineReceiverMeshSteps(
 			createdCells: created.length,
 		}),
 	};
+}
+
+/** `domainLeafOf` of each of these, in small steps. */
+export function* domainLeavesOfSteps(
+	cells: readonly ReceiverCell[],
+): Generator<void, DomainLeaf[], void> {
+	const leaves: DomainLeaf[] = [];
+	for (const cell of cells) {
+		leaves.push(domainLeafOf(cell));
+		if (leaves.length % DOMAIN_STEP_LEAVES === 0) yield;
+	}
+	return leaves;
 }
 
 const DOMAIN_LEAVES = new WeakMap<ReceiverCell, DomainLeaf>();

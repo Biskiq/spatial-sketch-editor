@@ -29,6 +29,7 @@ import {
 	lateSolveOf,
 	terminalMomentsOf,
 	terminalSlots,
+	terminalSlotsSteps,
 	totalsOf,
 	type LateSolve,
 } from './resident-solve';
@@ -125,7 +126,7 @@ import {
 } from './ownership';
 import { resolveRawReceiverFieldFromReaderCooperative } from './receiver-bridge';
 import {
-	domainLeafOf,
+	domainLeavesOfSteps,
 	getRegisteredReceiverMeshSupport,
 	prepareReceiverMeshSupportCooperative,
 	accountFinishedGraphsSteps,
@@ -177,7 +178,11 @@ import {
 } from './ws6-baseline-inventory';
 import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-summary';
 import { Ws6ScoredRoots } from './ws6-scored-roots';
-import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-scored-support';
+import {
+	ws6GoalNamesSteps,
+	ws6UnprovenObjectivesSteps,
+	type Ws6SlotRoots,
+} from './ws6-scored-support';
 import {
 	addScoredRootsSteps,
 	noScoredRoots,
@@ -2559,6 +2564,8 @@ async function runProductionSession(
 				labels.add('ws6-support-index');
 			for (const diagnostic of supportRegistration?.diagnostics ?? [])
 				labels.add(`ws6-support-${diagnostic.reason}`);
+			const leaves = await runCooperativeSteps(domainLeavesOfSteps(targetLeaves), sliceClock, stop);
+			if (!leaves) return null;
 			const steps = acceptedDomainSteps(
 				snapshot,
 				{
@@ -2567,7 +2574,7 @@ async function runProductionSession(
 					snapshotKey,
 					coverageRevision: snapshot.coverage.revision,
 					contactRevision: snapshot.coverage.contactRevision,
-					leaves: targetLeaves.map(domainLeafOf),
+					leaves: leaves.value,
 				},
 				supportRegistration && supportRegistration.indexes.length > 0
 					? { supportIndexes: supportRegistration.indexes }
@@ -4298,10 +4305,10 @@ async function runProductionSession(
 				const counted = drawn && roots?.read(sourceId, drawn);
 				return counted ? (slot, r) => counted[slot]![r]! : null;
 			};
-			const judgeSupport = (sourceId: string, drawn: readonly number[] | undefined) =>
+			const judgeSupport = function* (sourceId: string, drawn: readonly number[] | undefined) {
 				unprovenBySource.set(
 					sourceId,
-					ws6UnprovenObjectives(
+					yield* ws6UnprovenObjectivesSteps(
 						targets,
 						targets.sourceIds.indexOf(sourceId),
 						slotRootsOf(sourceId, drawn),
@@ -4309,6 +4316,7 @@ async function runProductionSession(
 						planarFields?.has(sourceId),
 					),
 				);
+			};
 			for (const sourceId of targets.sourceIds) {
 				yield undefined;
 				const tallies = stayed?.late.light.tallies.get(sourceId);
@@ -4317,7 +4325,7 @@ async function runProductionSession(
 					techniques.push(null);
 					const variance = Array.from(tallies.variance.subarray(3));
 					if (!variance.every(Number.isFinite)) return null;
-					judgeSupport(sourceId, residentCommitted[sourceId]);
+					yield* judgeSupport(sourceId, residentCommitted[sourceId]);
 					rootsBySource.push(residentCommitted[sourceId]!);
 					varianceBySource.push(variance);
 					gatheredBySource.push(tallies.gathered ? Array.from(tallies.gatheredScale) : []);
@@ -4339,7 +4347,7 @@ async function runProductionSession(
 						: null;
 				if (!variance) return null;
 				rootsBySource.push(sums ? sums.roots : residentCommitted[sourceId]!);
-				judgeSupport(sourceId, sums ? sums.roots : residentCommitted[sourceId]);
+				yield* judgeSupport(sourceId, sums ? sums.roots : residentCommitted[sourceId]);
 				yield undefined;
 				const light = stayed ? null : gatheredLight?.read(sourceId);
 				const gathered = tallies
@@ -4589,11 +4597,11 @@ async function runProductionSession(
 			const table =
 				targets &&
 				(await runCooperativeSteps(
-					scoredTableSteps(
-						terminalSlots(sortedLeafIds.length, targets),
-						sortedLeafIds,
-						ws6GoalNames(targets, sortedLeafIds),
-					),
+					(function* () {
+						const slots = yield* terminalSlotsSteps(sortedLeafIds.length, targets);
+						const names = yield* ws6GoalNamesSteps(targets, sortedLeafIds);
+						return yield* scoredTableSteps(slots, sortedLeafIds, names);
+					})(),
 					sliceClock,
 					halted,
 				));

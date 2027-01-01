@@ -61,7 +61,7 @@ import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, runWith, type Solution, solve, solveCooperative } from './solve';
 import { residentShadowPhase } from './resident-shadows';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance, type ShadowRow } from './sources';
-import { memoryLedger, RECEIVED_BYTES, sumsBytes, unsharedBytes } from './memory';
+import { memoryLedgerSteps, RECEIVED_BYTES, sumsBytes, unsharedBytes } from './memory';
 import { newPortalStats } from './portal';
 import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
 import { exchangePhase } from './exchange-phase';
@@ -140,6 +140,13 @@ function slicedCheckpoint(request: DiffuseRequest, paused: (milliseconds: number
 		}
 		if (request.shouldStop?.()) throw new Cancelled();
 	};
+}
+
+/** Runs `steps` to their end, with a checkpoint where they pause. */
+async function checkedSteps<T>(steps: Generator<void, T, void>, checkpoint: () => Promise<void>) {
+	let step = steps.next();
+	for (; !step.done; step = steps.next()) await checkpoint();
+	return step.value;
 }
 
 function sameFloat64(a: Float64Array, b: Float64Array): boolean {
@@ -619,7 +626,10 @@ export class DiffuseEngine {
 		await checkpoint();
 		const next: State = { ...state, display };
 		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
-		work.memory = memoryLedger(held(next), 0, { extras: 0, state: held(state) }, product);
+		work.memory = await checkedSteps(
+			memoryLedgerSteps(held(next), 0, { extras: 0, state: held(state) }, product),
+			checkpoint,
+		);
 		work.memory.retained += this.#extras;
 		work.memory.peak += this.#extras;
 		work.retainedBytes = work.memory.retained;
@@ -1287,7 +1297,10 @@ export class DiffuseEngine {
 		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
 		const held = (s: State) => ({ ...s, receivers: [...s.receivers.values()] });
 		const before = prior && { extras: this.#extras, state: held(prior) };
-		work.memory = memoryLedger(held(next), W.bytes, before, product, multigridBytes, causticBytes);
+		work.memory = await checkedSteps(
+			memoryLedgerSteps(held(next), W.bytes, before, product, multigridBytes, causticBytes),
+			checkpoint,
+		);
 		await checkpoint();
 		const publishLiveFailure = causticResolution?.inject
 			? causticLiveFailure(request.caustic)

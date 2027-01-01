@@ -451,9 +451,15 @@ export function* intactWs6SealedTerminalTargetsSteps(
 
 /** The sources of a sealed target set, without opening the rest; `null` when it names none. */
 export function ws6SealedTargetSources(sealed: Ws6SealedTerminalTargets): readonly string[] | null {
-	const text = new TextDecoder().decode(sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]));
-	// The header comes first, and no string of it holds an unescaped quote.
-	const end = text.indexOf(',"objectiveIds":');
+	const all = sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]);
+	// The header comes first, and no string of it holds an unescaped quote. Megabytes of names follow it.
+	let text = '';
+	let end = -1;
+	for (let size = 1 << 14; end < 0; size *= 4) {
+		text = new TextDecoder().decode(all.subarray(0, size));
+		end = text.indexOf(',"objectiveIds":');
+		if (size >= all.length) break;
+	}
 	if (end < 0) return null;
 	try {
 		const { header } = JSON.parse(`${text.slice(0, end)}}`) as Pick<SealedText, 'header'>;

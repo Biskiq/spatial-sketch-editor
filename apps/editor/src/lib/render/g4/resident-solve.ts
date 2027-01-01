@@ -6,6 +6,7 @@
  * is made here from sums. A cell's own value comes here only when something that runs on the CPU asks
  * for it: a relight, a pixel that the GPU gave back, or a view without a GPU.
  */
+import { drainSteps } from '../optics/cooperative';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
 import type { PackedField, PackedSource } from './packed-field';
 import { lateField, packedCells, packedRadii } from './packed-field';
@@ -182,11 +183,19 @@ export function lateSolveIn(field: ReconstructedReceiverField): LateSolve | null
 	return (late && lateSolveFrom(late)) ?? null;
 }
 
+/** A pause comes each time that so many slots (as a power of two) were made. */
+const SLOT_STEP_BITS = 12;
+
 /** The slots whose spread the checks of a plan need, after the three of all cells. */
-export function terminalSlots(
+export const terminalSlots = (
+	...given: Parameters<typeof terminalSlotsSteps>
+): readonly LightSlot[] => drainSteps(terminalSlotsSteps(...given));
+
+/** The same, pausing between objectives: a World has hundreds of thousands. */
+export function* terminalSlotsSteps(
 	cells: number,
 	targets: Ws6TerminalTargets | null,
-): readonly LightSlot[] {
+): Generator<void, readonly LightSlot[], void> {
 	const all = Uint32Array.from({ length: cells }, (_, i) => i);
 	const slots: LightSlot[] = [0, 1, 2].map((channel) => ({ cells: all, channel }));
 	for (const [objective, { kind, leaves, areasM2, channel }] of (
@@ -194,8 +203,10 @@ export function terminalSlots(
 	).entries()) {
 		const add = (own: readonly number[], k: number) =>
 			slots.push({ cells: own, channel, objective, perArea: areasM2 ? 1 / areasM2[k]! : 1 });
+		const before = slots.length;
 		if (kind === 'peak') for (const [k, leaf] of leaves.entries()) add([leaf], k);
 		else add(leaves, 0);
+		if (before >> SLOT_STEP_BITS !== slots.length >> SLOT_STEP_BITS) yield;
 	}
 	return slots;
 }
