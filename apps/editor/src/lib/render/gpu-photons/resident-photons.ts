@@ -1042,18 +1042,26 @@ export function createGpuResidentPhotons(options: {
 				return true;
 			})();
 
+			/** Traces that are still at it, which use what the session has until they notice that it ended. */
+			let tracing = 0;
+			let letGoOfAll: (() => void) | null = null;
 			const end = () => {
 				if (done) return;
 				done = true;
 				const device = state?.held.device ?? own.device;
-				for (const table of own.shared.splice(0)) table.release();
+				const tables = own.shared.splice(0);
 				const made = { buffers: [...own.buffers], leases: [own.lease] };
 				const objects = state ? [state.group] : [];
 				own.buffers.length = 0;
 				own.lease = null;
 				state = null;
-				if (device) void letGo(device, { ...made, objects });
-				else made.leases[0]?.release();
+				const all = () => {
+					for (const table of tables) table.release();
+					if (device) void letGo(device, { ...made, objects });
+					else made.leases[0]?.release();
+				};
+				if (tracing) letGoOfAll = all;
+				else all();
 			};
 
 			/** Pages of a source that are being replaced, until its light is kept or given up. */
@@ -1376,6 +1384,7 @@ export function createGpuResidentPhotons(options: {
 							}),
 						);
 						const namedRoom = (await hasNamed) && leafNowBuf !== null;
+						if (stopped() || done) return null;
 						let filterOk = namedRoom;
 						if (!namedRoom) decline('no-room');
 						for (const [i, part] of (namedRoom ? parts : []).entries()) {
@@ -1444,6 +1453,7 @@ export function createGpuResidentPhotons(options: {
 									},
 								);
 							spread &&= edit !== null;
+							if (stopped() || done) return null;
 							if (!spread) decline('no-room');
 						}
 						if (spread) {
@@ -1645,6 +1655,7 @@ export function createGpuResidentPhotons(options: {
 								releaseGpuObject(device, oldGroup);
 								releaseGpuObject(device, newGroup);
 							}
+							if (stopped() || done) return null;
 							// Only the pages that the edit changed get their light written.
 							repairOk &&= await edit!.replace(fields, {
 								buffer: metaOut,
@@ -1718,6 +1729,7 @@ export function createGpuResidentPhotons(options: {
 					}
 				}
 
+				if (stopped() || done || fault()) return null;
 				if (!usedGpuRepair) {
 					// Clear resident accumulators ONCE before fresh tracing of all replicates of this source!
 					const enc = device.createCommandEncoder();
@@ -2251,11 +2263,16 @@ export function createGpuResidentPhotons(options: {
 				},
 				async traceLight(input) {
 					const held: EditInHand = { edit: null, scoring: null };
+					tracing++;
 					try {
 						return await traceKept(input, held);
 					} finally {
 						held.edit?.release();
 						held.scoring?.release();
+						if (--tracing === 0) {
+							letGoOfAll?.();
+							letGoOfAll = null;
+						}
 					}
 				},
 				end,

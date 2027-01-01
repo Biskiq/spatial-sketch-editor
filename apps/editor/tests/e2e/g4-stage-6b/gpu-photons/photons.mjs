@@ -598,6 +598,14 @@ try {
 			// Light that an edit leaves alone stays in the buffers that it was in.
 			failed ||= !some(({ pages, backing }) => pages.kept > pages.replaced && pages.replaced > 0 && backing.same > 0) || some(({ backing }) => backing.other > 0);
 		}
+		// An edit gives up the solve before it at any moment.
+		for (const name of worldsOf('resident-repair')) {
+			const { apart, ...sum } = await page.evaluate(([world, roots]) => window.givenUpResident(world, roots), [name, 512]);
+			report('resident-repair');
+			const wrong = apart.length > 0 || sum.ends < 10 || sum.repaired === 0 || sum.left.gpu > 0;
+			failed ||= wrong;
+			console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} repairs given up  ${JSON.stringify(sum)}${apart.length ? ` used what was gone at ${apart.join('; ')}` : ''}`);
+		}
 		// The same edits with the sources reordered, one of them aimed anew, and every Undo after eviction.
 		for (const name of worldsOf('resident-repair')) {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots, true), [name, Number(process.env.ROOTS ?? PREFIX)]);

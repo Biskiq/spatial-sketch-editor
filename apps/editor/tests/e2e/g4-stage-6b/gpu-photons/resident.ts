@@ -402,6 +402,103 @@ export async function residentRepaired(
 	return result;
 }
 
+/**
+ * A repair whose session ends at every moment in turn that it waits for the GPU. It may use nothing that
+ * went with the session: the page that runs the work of a worker ends the whole device over that.
+ */
+export async function residentGivenUp(
+	[before, after]: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[],
+	roots: number,
+) {
+	const real = (await openDevice())!;
+	const dead = new WeakSet<object>();
+	const used: string[] = [];
+	let tick = () => {};
+	const told = <T>(answer: Promise<T>) => answer.finally(() => tick());
+	const check = (what: string, ...buffers: unknown[]) => {
+		for (const buffer of buffers) if (dead.has(buffer as object)) used.push(what);
+	};
+	const device = {
+		limits: real.limits,
+		lost: real.lost,
+		queue: {
+			writeBuffer: (...args: Parameters<GpuDevice['queue']['writeBuffer']>) => (check('write', args[0]), real.queue.writeBuffer(...args)),
+			submit: (commands: unknown[]) => real.queue.submit(commands),
+			onSubmittedWorkDone: () => told(real.queue.onSubmittedWorkDone()),
+		},
+		createBuffer(from: Parameters<GpuDevice['createBuffer']>[0]) {
+			const buffer = real.createBuffer(from);
+			const [destroy, mapAsync] = [buffer.destroy.bind(buffer), buffer.mapAsync.bind(buffer)];
+			return Object.assign(buffer, {
+				destroy: () => (dead.add(buffer), destroy()),
+				mapAsync: (...args: Parameters<typeof mapAsync>) => (check('map', buffer), told(mapAsync(...args))),
+			});
+		},
+		createBindGroup(from: { entries: readonly { binding: number; resource: { buffer?: unknown } }[] }) {
+			for (const { binding, resource } of from.entries) check(`binding ${binding} of ${from.entries.length}`, resource.buffer);
+			return real.createBindGroup(from);
+		},
+		createCommandEncoder() {
+			const encoder = real.createCommandEncoder();
+			return {
+				beginComputePass: () => encoder.beginComputePass(),
+				clearBuffer: (...args: Parameters<typeof encoder.clearBuffer>) => (check('clear', args[0]), encoder.clearBuffer(...args)),
+				copyBufferToBuffer: (...args: Parameters<typeof encoder.copyBufferToBuffer>) => (check('copy', args[0], args[2]), encoder.copyBufferToBuffer(...args)),
+				finish: () => encoder.finish(),
+			};
+		},
+		createShaderModule: (from: { code: string }) => real.createShaderModule(from),
+		createBindGroupLayout: (from: object) => real.createBindGroupLayout(from),
+		createPipelineLayout: (from: object) => real.createPipelineLayout(from),
+		createComputePipelineAsync: (from: object) => real.createComputePipelineAsync(from),
+		pushErrorScope: (filter: 'out-of-memory' | 'validation') => real.pushErrorScope(filter),
+		popErrorScope: () => told(real.popErrorScope()),
+		addEventListener: (...args: Parameters<GpuDevice['addEventListener']>) => real.addEventListener(...args),
+		destroy: () => real.destroy(),
+	} as GpuDevice;
+	const capacity = createOpticalCapacity({ gpu: 2 ** 31, cpu: 2 ** 31 });
+	const [first, last] = [before!, after!].map(({ scene, setup }) => ({ scene, setup: withRoots(setup, roots) }));
+	const asked = { before: await askedOf(first!.scene, first!.setup), after: await askedOf(last!.scene, last!.setup) };
+	/** Ends at the `n`th answer of the GPU; whether it came to light before that. */
+	const trace = async (photons: ReturnType<typeof createGpuResidentPhotons>, which: 'before' | 'after', n: number) => {
+		const session = photons.begin({ scene: (which === 'before' ? first : last)!.scene, ...asked[which] });
+		if (!(await session.ready)) throw new Error(photons.status().refused ?? 'not-ready');
+		const sourceId = asked[which].contexts.map(({ source }) => source.sourceId).find((id) => session.accepts(id))!;
+		let [answers, ended] = [0, false];
+		tick = () => {
+			if (++answers !== n) return;
+			ended = true;
+			session.end();
+		};
+		const light = await session.traceLight!({ sourceId, replicates: asked[which].replicates, rootsPerReplicate: roots, stopped: () => ended });
+		tick = () => {};
+		light?.kept.letGo();
+		session.end();
+		return !ended;
+	};
+	let [ends, repaired] = [0, 0];
+	const apart: string[] = [];
+	for (let n = 1, whole = false; !whole; n++) {
+		if (n > 400) throw new Error('A repair that never ends.');
+		// One of its own, as light that it remembers leaves nothing to repair.
+		const photons = createGpuResidentPhotons({ repairShare: 1, capacity, device: async () => device });
+		await trace(photons, 'before', 0);
+		used.length = 0;
+		whole = await trace(photons, 'after', n);
+		if (!whole) ends++;
+		repaired += photons.status().repairHits;
+		photons.release();
+		for (const what of new Set(used)) apart.push(`${n}: ${what}`);
+	}
+	await real.queue.onSubmittedWorkDone();
+	// The last table of each kind waits for another World for as long as there is a device.
+	real.destroy();
+	await real.lost;
+	await new Promise((done) => setTimeout(done, 50));
+	const left = capacity.stats().used;
+	return { ends, repaired, left, apart };
+}
+
 /** The moments and bands that the samples or sums of a gathered block come to, over all its cells. */
 export function gatheredMoments(block: GatherBlock, setup: GatherSetup, _request: GatherRequest): Float64Array {
 	const out = new Float64Array(4 + U_BAND_STRIDE);
