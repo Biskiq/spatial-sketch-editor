@@ -46,6 +46,7 @@ import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
 import { holdTable, type SharedTable } from '../gpu-view/shared-tables';
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
+import { createSliceClock } from '../optics/cooperative';
 import type { SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { OpticalScene } from '../optics/scene';
 import type { Fog } from '../weather/bounds';
@@ -1707,16 +1708,21 @@ export function createResidentDisplay(options: {
 			settleBytes(store);
 			const patchAt = new Int32Array(seatCount(own.seats)).fill(-1);
 			for (const [i, seat] of own.seats.of.entries()) patchAt[seat] = i;
-			return new Map(
-				places.map(({ key, origin, indices }, i): [string, ReadRays] => {
-					const { met, tints } = mirror.places.get(places[i]!)!;
-					const target = Int32Array.from(met, (name) =>
-						name >= SHORT_NAMES ? -(name & 15) : patchAt[name]!,
-					);
-					const transmission = new Map([...tints].sort(([a], [b]) => a - b));
-					return [key, { origin, indices, target, transmission }];
-				}),
-			);
+			// The mirror may let go of them while others go on.
+			const held = places.map((place) => mirror.places.get(place)!);
+			const slices = createSliceClock();
+			const rays = new Map<string, ReadRays>();
+			for (const [i, { key, origin, indices }] of places.entries()) {
+				if (slices.shouldYield()) await slices.checkpoint();
+				const { met, tints } = held[i]!;
+				const target = Int32Array.from(met, (name) =>
+					name >= SHORT_NAMES ? -(name & 15) : patchAt[name]!,
+				);
+				const transmission = new Map([...tints].sort(([a], [b]) => a - b));
+				rays.set(key, { origin, indices, target, transmission });
+			}
+			slices.endUnit();
+			return rays;
 		} finally {
 			counts.rayReadBytes += counts.readBytes - before;
 			mine.close();

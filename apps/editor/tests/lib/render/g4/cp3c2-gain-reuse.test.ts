@@ -13,7 +13,7 @@ import { evaluateWs6TerminalChecks, type Ws6TerminalTargets } from '$lib/render/
 const made = vi.hoisted(() => ({ tables: 0, onCpu: 0 }));
 vi.mock('$lib/render/gpu-photons/scored-counts', async (actual) => {
 	const own = await actual<typeof import('$lib/render/gpu-photons/scored-counts')>();
-	return { ...own, scoredTable: (...given: Parameters<typeof own.scoredTable>) => (made.tables++, own.scoredTable(...given)) };
+	return { ...own, scoredTableSteps: (...given: Parameters<typeof own.scoredTableSteps>) => (made.tables++, own.scoredTableSteps(...given)) };
 });
 vi.mock('$lib/render/g4/ws6-scored-roots', async (actual) => {
 	const { Ws6ScoredRoots } = await actual<typeof import('$lib/render/g4/ws6-scored-roots')>();

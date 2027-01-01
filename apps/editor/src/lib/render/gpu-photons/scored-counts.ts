@@ -11,10 +11,14 @@
  * goal (its objective, and the cell of a peak) or the cell, so that counts can be asked for by
  * region, and nothing holds every source against every cell of the World.
  */
-import { hashString128 } from '../g4/measure-stage';
+import { digest128Steps } from '../g4/measure-stage';
+import { drainSteps } from '../optics/cooperative';
 import type { LightSlot } from './resident-light';
 import { NOTE_MANY_LEAVES, NOTE_NO_LEAF } from './wgsl/resident-photons';
 import { NOTE_LEAF_BITS, NOTE_LEAF_MASK } from './wgsl/scored-counts';
+
+/** Goals, or roots, between two pauses. */
+const STEP = 4096;
 
 /** Goals by cell and channel: `list[offsets[3 * cell + channel] … offsets[… + 1]]`, rising. */
 export type ScoredTable = {
@@ -29,14 +33,15 @@ export type ScoredTable = {
 };
 
 /** The goals of the slots that belong to an objective, numbered in their order, as `names` names them. */
-export function scoredTable(
+export function* scoredTableSteps(
 	slots: readonly LightSlot[],
 	cellIds: readonly string[],
 	names: readonly string[],
-): ScoredTable {
+): Generator<void, ScoredTable, void> {
 	const own = slots.filter(({ objective }) => objective !== undefined);
 	if (own.length !== names.length) throw new Error('scored-goals-unnamed');
 	const offsets = new Uint32Array(3 * cellIds.length + 1);
+	yield;
 	for (const { cells, channel } of own)
 		for (let i = 0; i < cells.length; i++) offsets[3 * cells[i]! + channel + 1]! += 1;
 	for (let i = 1; i < offsets.length; i++) offsets[i]! += offsets[i - 1]!;
@@ -45,6 +50,7 @@ export function scoredTable(
 	let hash = 0x811c9dc5;
 	const mix = (value: number) => (hash = Math.imul(hash ^ value, 0x01000193) >>> 0);
 	for (const [goal, { cells, channel }] of own.entries()) {
+		if (goal % STEP === 0) yield;
 		mix(channel);
 		mix(cells.length);
 		for (let i = 0; i < cells.length; i++) {
@@ -52,9 +58,15 @@ export function scoredTable(
 			mix(cells[i]!);
 		}
 	}
-	const key = `${hashString128(`${names.join('\n')}\n\n${cellIds.join('\n')}`)}:${hash}`;
+	yield;
+	const named = `${names.join('\n')}\n\n${cellIds.join('\n')}`;
+	const key = `${yield* digest128Steps(named)}:${hash}`;
 	return { goals: own.length, names, cellIds, offsets, list, key };
 }
+
+/** The same at once. */
+export const scoredTable = (...given: Parameters<typeof scoredTableSteps>): ScoredTable =>
+	drainSteps(scoredTableSteps(...given));
 
 /** What one trace of a source left to count its roots by. */
 export type ScoredOfLight = {
@@ -117,17 +129,22 @@ export const noScoredRoots = (table: ScoredTable, replicates: number): ScoredRoo
 	new Uint32Array(table.goals * replicates);
 
 /** Adds what one trace counted; false where it cannot say what these goals were lit by. */
-export function addScoredRoots(
+export const addScoredRoots = (...given: Parameters<typeof addScoredRootsSteps>): boolean =>
+	drainSteps(addScoredRootsSteps(...given));
+
+/** The same in small steps. Counts are whole only once it has ended. */
+export function* addScoredRootsSteps(
 	into: ScoredRoots,
 	own: ScoredOfLight,
 	table: ScoredTable,
 	replicates: number,
-): boolean {
+): Generator<void, boolean, void> {
 	if (own.key !== null && own.key !== table.key) return false;
 	if (own.key === null && !own.notes) return false;
 	// The same key names the same goals in the same order.
 	let goal = 0;
 	for (const [at, name] of own.lit.entries()) {
+		if (at % STEP === 0) yield;
 		while (goal < table.goals && table.names[goal] !== name) goal++;
 		if (goal === table.goals) return false;
 		for (let r = 0; r < replicates; r++)
@@ -144,7 +161,10 @@ export function addScoredRoots(
 	const dense = new Uint32Array(replicates * table.goals);
 	const tally = new ScoredTally(table, dense, cellOf);
 	if (own.notes)
-		for (let r = 0; r < replicates; r++) tally.notes(r, own.notes, r * own.stride, own.stride);
+		for (let r = 0; r < replicates; r++) {
+			yield;
+			tally.notes(r, own.notes, r * own.stride, own.stride);
+		}
 	for (let at = 0; at < own.loose.length; ) {
 		const replicate = own.loose[at++]!;
 		const end = own.loose[at++]! + at;
@@ -154,9 +174,11 @@ export function addScoredRoots(
 			tally.lit(replicate, word & NOTE_LEAF_MASK, word >>> NOTE_LEAF_BITS);
 		}
 	}
-	for (let r = 0; r < replicates; r++)
+	for (let r = 0; r < replicates; r++) {
+		yield;
 		for (let own = 0; own < table.goals; own++)
 			into[own * replicates + r]! += dense[r * table.goals + own]!;
+	}
 	return true;
 }
 

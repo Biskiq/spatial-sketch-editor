@@ -29,7 +29,7 @@ import {
 	type Ws6BandwidthTopology,
 } from './receiver-bandwidth';
 import {
-	buildResidentPageDirectory,
+	residentPageDirectorySteps,
 	diffPageDirectories,
 	NO_PLACE,
 	type ResidentPageDirectory,
@@ -2486,7 +2486,7 @@ export function* ws6NeumannOperatorFromMeshSteps(
 		(!barriers || barriers.every((group, i) => group === known.barriers![i]))
 	)
 		return yield* ws6OperatorOfTopologySteps(known.topology, input, known.skewFaceCount);
-	const nowDir = buildResidentPageDirectory(input.mesh);
+	const nowDir = yield* residentPageDirectorySteps(input.mesh);
 	if (known) {
 		const inc = yield* ws6IncrementalMeshTopologySteps(
 			known,

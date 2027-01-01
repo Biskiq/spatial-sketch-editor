@@ -224,6 +224,31 @@ describe('WS6 terminal checks', () => {
 		expect(at(10 / fraction, { a: 3 })).toMatchObject({ worstSe: 6, worstTarget: expect.closeTo(30, 9) });
 	});
 
+	it('writes and reads the names in pieces as JSON does at once, whatever they are', () => {
+		const odd = ['a","b', 'a\\', 'a\\","', ',', '', '"', '],"regionKinds":', 'ends,', '\\"', 'é\u2028🙂', '[', '","'];
+		const named = {
+			...targets,
+			objectives: Array.from({ length: 40_000 }, (_, i) => ({
+				...targets.objectives[0]!,
+				objectiveId: `${odd[i % odd.length]}${i % 3 ? '' : i}${odd[(i * 7 + 3) % odd.length]}`,
+			})),
+		};
+		const sealed = drainSteps(sealWs6TerminalTargetsSteps(named))!;
+		const text = new TextDecoder().decode(sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]));
+		const { objectives, ...header } = named;
+		expect(text).toBe(
+			JSON.stringify({
+				header,
+				objectiveIds: objectives.map(({ objectiveId }) => objectiveId),
+				regionKinds: [objectives[0]!.regionKind],
+			}),
+		);
+		const opened = drainSteps(openWs6TerminalTargetsSteps(sealed));
+		expect(opened.objectives.map((own) => own.objectiveId)).toEqual(
+			objectives.map((own) => own.objectiveId),
+		);
+	});
+
 	it('seals targets as bytes that read back exactly and pauses with their size', () => {
 		const irrational = (i: number) => Math.sqrt(i + 2) * 1e-7;
 		const many: Ws6TerminalTargets = {

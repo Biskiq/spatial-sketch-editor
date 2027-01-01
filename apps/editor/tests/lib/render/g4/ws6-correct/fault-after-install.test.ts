@@ -29,7 +29,7 @@ it('withdraws the first look when the final one breaks after it was installed', 
 		state.frame('another-view');
 		expect(controller.stats()).toMatchObject({
 			lastStatus: 'withheld',
-			lastReason: 'worker-delivery-error',
+			lastReason: 'worker-delivery-error: resident-install-failed: after install',
 			generationId: null,
 		});
 		expect(controller.read()).toBeNull();

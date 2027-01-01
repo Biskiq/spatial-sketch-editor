@@ -179,13 +179,13 @@ import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-su
 import { Ws6ScoredRoots } from './ws6-scored-roots';
 import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-scored-support';
 import {
-	addScoredRoots,
+	addScoredRootsSteps,
 	noScoredRoots,
 	scoredRootsBytes,
 	scoredTableBytes,
 	type ScoredOfLight,
 	type ScoredTable,
-	scoredTable,
+	scoredTableSteps,
 	type ScoredRoots,
 } from '../gpu-photons/scored-counts';
 import {
@@ -341,11 +341,15 @@ import { reflectedSourcesOf } from './reflected-gather';
 import { buildOpaqueBlockerCacheSteps, certifiedDistantOcclusionSteps } from './caster-visibility';
 import { discoverPlanarWords, type PlanarWordDispatchTable } from './planar-words';
 import type { PlanarApertureDiscovery } from './planar-support';
-import { buildResidentPageDirectory, evaluateAdaptivePageSplits } from './resident-pages';
+import {
+	buildResidentPageDirectory,
+	evaluateAdaptivePageSplits,
+	residentPageDirectorySteps,
+} from './resident-pages';
 import {
 	buildObjectiveIncidence,
 	incrementalDisplayFootprints,
-	incrementalObjectiveIncidence,
+	incrementalObjectiveIncidenceSteps,
 } from './kept-planning';
 import {
 	mergeResidentFields,
@@ -3248,7 +3252,13 @@ async function runProductionSession(
 				sliceClock.beginUnit('ws6-partition-select');
 				let pageSplitCellIds: string[] | undefined;
 				if (resolveG4ExecutionMode() !== 'incumbent') {
-					const basePageDir = buildResidentPageDirectory(activeMesh);
+					const based = await runCooperativeSteps(
+						residentPageDirectorySteps(activeMesh),
+						sliceClock,
+						designStopped,
+					);
+					if (!based) return failOpen(stoppedOutcome());
+					const basePageDir = based.value;
 					const pilotRepLeafSums = new Float64Array(WS6_REPLICATE_COUNT * basePageDir.leafCount);
 					if (pilotCells) {
 						const { leafIds, light } = pilotCells;
@@ -3422,7 +3432,13 @@ async function runProductionSession(
 				// The same pilot supplies every allocation mean, variance and cost, read on
 				// the selected mesh. It never enters the estimate, so choosing cells and
 				// root counts from one block biases neither.
-				const activePlanningDir = buildResidentPageDirectory(activeMesh);
+				const paged = await runCooperativeSteps(
+					residentPageDirectorySteps(activeMesh),
+					sliceClock,
+					designStopped,
+				);
+				if (!paged) return failOpen(stoppedOutcome());
+				const activePlanningDir = paged.value;
 				const prevPlanning = designs?.planning() ?? null;
 				const fpInc = incrementalDisplayFootprints(
 					activePlanningDir,
@@ -3457,7 +3473,13 @@ async function runProductionSession(
 				const regions = regionRun.value;
 				let dirtyObjectives: ReadonlySet<string> | null = null;
 				if (designs) {
-					const incidence = incrementalObjectiveIncidence(regions, activePlanningDir, prevPlanning);
+					const told = await runCooperativeSteps(
+						incrementalObjectiveIncidenceSteps(regions, activePlanningDir, prevPlanning),
+						sliceClock,
+						designStopped,
+					);
+					if (!told) return failOpen(stoppedOutcome());
+					const incidence = told.value;
 					dirtyObjectives = incidence.dirtyObjectives;
 					designs.keepPlanning({
 						directory: activePlanningDir,
@@ -4552,16 +4574,23 @@ async function runProductionSession(
 			const from = performance.now();
 			const sealed = plan.terminalTargets;
 			const targets = await openTargets(sealed);
-			const opened = targets && {
+			const table =
+				targets &&
+				(await runCooperativeSteps(
+					scoredTableSteps(
+						terminalSlots(sortedLeafIds.length, targets),
+						sortedLeafIds,
+						ws6GoalNames(targets, sortedLeafIds),
+					),
+					sliceClock,
+					halted,
+				));
+			const opened = table && {
 				sealed,
 				targets,
 				/** Of the sources that the CPU traces; made with the first of their roots. */
 				roots: null as Ws6ScoredRoots | null,
-				table: scoredTable(
-					terminalSlots(sortedLeafIds.length, targets),
-					sortedLeafIds,
-					ws6GoalNames(targets, sortedLeafIds),
-				),
+				table: table.value,
 			};
 			// A time of its own: the phase that is under way traces, and this does not.
 			const spent = performance.now() - from;
@@ -4666,24 +4695,30 @@ async function runProductionSession(
 			return false;
 		};
 		/** Adds what one trace of the GPU counted; `null` where that cannot be known. */
-		const countTraced = (
+		const countTraced = async (
 			table: ScoredTable,
 			sourceId: string,
 			own: ScoredOfLight | undefined,
 			replicates: number,
-		): ScoredRoots | null => {
+		): Promise<ScoredRoots | null> => {
 			const { counts, scratch } = scoredRootsBytes(table, replicates);
 			if (!own || !admitCounts(sourceId, counts)) return null;
 			const tallies = own.notes || own.loose.length ? scratch : 0;
-			if (!admitNumericBuffer('scored-scratch', tallies, 'g4-scored-roots')) {
+			const scratchOf = `scored-scratch:${sourceId}`;
+			if (!admitNumericBuffer(scratchOf, tallies, 'g4-scored-roots')) {
 				labels.add('scored-roots-capacity-refused');
 				return null;
 			}
 			try {
 				const counted = residentScored.get(sourceId) ?? noScoredRoots(table, replicates);
-				return addScoredRoots(counted, own, table, replicates) ? counted : null;
+				const added = await runCooperativeSteps(
+					addScoredRootsSteps(counted, own, table, replicates),
+					sliceClock,
+					halted,
+				);
+				return added?.value ? counted : null;
 			} finally {
-				releaseNumericHolding('scored-scratch');
+				releaseNumericHolding(scratchOf);
 			}
 		};
 		/** Roots of the next milestone, traced while this one is reconstructed. Nothing reads them before. */
@@ -4825,7 +4860,8 @@ async function runProductionSession(
 			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
 			if (scoring && residentScored.get(sourceId) !== null) {
-				const counted = countTraced(scoring.table, sourceId, res.scored, replicates);
+				const counted = await countTraced(scoring.table, sourceId, res.scored, replicates);
+				if (halted()) return false;
 				residentScored.set(sourceId, counted);
 				if (!counted) releaseNumericHolding(`scored:${sourceId}`);
 			}

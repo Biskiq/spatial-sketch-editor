@@ -5,6 +5,7 @@
  * `diffPageDirectories` to carry dirty sets from covered fragments through display footprints,
  * and objective incidence without scanning untouched charts.
  */
+import { drainSteps } from '../optics/cooperative';
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
 import type {
@@ -13,6 +14,9 @@ import type {
 	Ws6ValidationRegions,
 } from './ws6-adaptive-mesh';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
+
+/** Cells of regions told between two pauses. */
+const INCIDENCE_STEP = 16_384;
 
 export type KeptPlanningState = {
 	readonly directory: ResidentPageDirectory;
@@ -158,16 +162,28 @@ export function incrementalDisplayFootprints(
  * Build bidirectional objective <-> support incidence maps from validation region definitions.
  * Enables O(dirty leaves) invalidation of affected objectives on subsequent edits.
  */
-export function buildObjectiveIncidence(
+export const buildObjectiveIncidence = (regions: Parameters<typeof incidenceSteps>[0]) =>
+	drainSteps(incidenceSteps(regions));
+
+function* incidenceSteps(
 	regions: readonly { readonly regionId: string; readonly leafIds: readonly string[] }[],
-): {
-	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
-	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
-} {
+): Generator<
+	void,
+	{
+		readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
+		readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+	},
+	void
+> {
 	const leafMap = new Map<string, string[]>();
 	const regionToLeaves = new Map<string, readonly string[]>();
+	let told = 0;
 	for (const r of regions) {
 		regionToLeaves.set(r.regionId, r.leafIds);
+		if ((told += r.leafIds.length) > INCIDENCE_STEP) {
+			told = 0;
+			yield;
+		}
 		for (const leafId of r.leafIds) {
 			let list = leafMap.get(leafId);
 			if (!list) leafMap.set(leafId, (list = []));
@@ -182,17 +198,26 @@ export function buildObjectiveIncidence(
  * Reuses the previous incidence maps in O(1) when validation regions are unchanged, and otherwise
  * updates only the regions touched by dirty leaves or changed region memberships.
  */
-export function incrementalObjectiveIncidence(
+export const incrementalObjectiveIncidence = (
+	...given: Parameters<typeof incrementalObjectiveIncidenceSteps>
+) => drainSteps(incrementalObjectiveIncidenceSteps(...given));
+
+/** The same in small steps. */
+export function* incrementalObjectiveIncidenceSteps(
 	regions: Ws6ValidationRegions,
 	directory: ResidentPageDirectory,
 	previous: KeptPlanningState | null,
-): {
-	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
-	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
-	readonly dirtyObjectives: ReadonlySet<string>;
-	readonly reusedRegions: number;
-	readonly rebuiltRegions: number;
-} {
+): Generator<
+	void,
+	{
+		readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
+		readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+		readonly dirtyObjectives: ReadonlySet<string>;
+		readonly reusedRegions: number;
+		readonly rebuiltRegions: number;
+	},
+	void
+> {
 	if (previous && previous.validationRegions === regions) {
 		return {
 			leafToRegions: previous.leafToRegions,
@@ -203,7 +228,7 @@ export function incrementalObjectiveIncidence(
 		};
 	}
 	if (!previous || previous.regionToLeaves.size === 0) {
-		const built = buildObjectiveIncidence(regions.regions);
+		const built = yield* incidenceSteps(regions.regions);
 		return {
 			...built,
 			dirtyObjectives: new Set(regions.regions.map((r) => r.regionId)),
