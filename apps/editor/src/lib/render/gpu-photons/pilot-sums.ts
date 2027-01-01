@@ -661,6 +661,8 @@ export function createGpuPilotSums(options: {
 		const retire = () => {
 			if (busy || retired) return;
 			retired = true;
+			// Nobody reads what came back any more. Keeping the pilots waits for the GPU, and needs none of it.
+			for (const lease of own.leases) lease.commit({ gpu: lease.bytes().gpu, cpu: 0 });
 			void opened
 				.then((state) => (state && whole && !fault() ? keepThem(state) : undefined))
 				.catch(() => {})
