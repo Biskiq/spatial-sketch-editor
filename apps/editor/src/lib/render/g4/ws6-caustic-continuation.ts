@@ -913,7 +913,7 @@ async function runProductionSession(
 	);
 	const pilotIdentities: PilotIdentity[] = [];
 	let endEarlyPilots: (() => void) | undefined;
-	let endPilotSums: (() => void) | undefined;
+	let endPilotSums: (() => Promise<void>) | undefined;
 	const seenPilotRandomizations = new Set<string>();
 	const seenPilotMeasurementEpochs = new Set<string>();
 	const pilotRegistry = createPilotEpochRegistry();
@@ -6609,9 +6609,19 @@ async function runProductionSession(
 		throw error;
 	} finally {
 		endEarlyPilots?.();
-		endPilotSums?.();
+		const freed = endPilotSums?.();
 		sliceClock.endUnit();
+		// The solve that comes next starts beside nothing of this one, unless the GPU never answers.
+		if (freed && halted()) await within(freed, RETIRE_WAIT_MS);
 	}
+}
+
+/** How long a stopped solve waits for the GPU to let go of its memory, which stays charged until it does. */
+const RETIRE_WAIT_MS = 250;
+async function within(work: Promise<void>, ms: number): Promise<void> {
+	let timer!: ReturnType<typeof setTimeout>;
+	await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
+	clearTimeout(timer);
 }
 
 /** A solve whose light is on the GPU, and what came back of it. */

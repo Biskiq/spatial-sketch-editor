@@ -95,7 +95,7 @@ function summer(fails: Step | null) {
 				const run = await runWs6MeshSteps(ws6PilotSpreadSteps(regions, moved), createSliceClock(), () => false);
 				return run!.value;
 			},
-			end: () => void state.ended++,
+			end: async () => void state.ended++,
 		};
 		return session;
 	};
@@ -138,6 +138,41 @@ describe('a plan from sums of its pilots', () => {
 			expect(gpu.state.ended).toBeGreaterThan(0);
 		}
 	}, 120_000);
+});
+
+describe('a plan that is stopped', () => {
+	it.each([
+		['gives back what its pilots hold on the GPU before it is over', 60, 55, 250],
+		['does not wait for a GPU that never answers', Infinity, 240, 2000],
+	])('%s', async (_, givesBackMs, least, most) => {
+		const fixture = await mirrorScene({});
+		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const gpu = summer(null);
+		let stoppedAt = 0;
+		const planned = await allocateCausticProductionPlan({
+			scene: fixture.world.scene,
+			d1: fixture.host,
+			epoch: fixture.epoch(),
+			job: fixture.causticJob({ rootsPerReplicate: 4096, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true }),
+			id: 2,
+			stopped: () => stoppedAt > 0,
+			observers: {
+				paths: {
+					record,
+					pilots: (...given) => ({
+						...gpu.pilots(...given),
+						trace: async () => ((stoppedAt = performance.now()), null),
+						end: () => new Promise((done) => void (givesBackMs < Infinity && setTimeout(done, givesBackMs))),
+					}),
+				},
+				capacity: createOpticalCapacity(),
+			},
+		});
+		expect(planned.ok).toBe(false);
+		const waited = performance.now() - stoppedAt;
+		expect(waited).toBeGreaterThan(least);
+		expect(waited).toBeLessThan(most);
+	}, 60_000);
 });
 
 describe('the work of a plan', () => {

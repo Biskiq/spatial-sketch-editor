@@ -538,6 +538,13 @@ try {
 					const { measureWorkerCancellation } = await import('/tests/e2e/g4-stage-6b-ws5/cancellation-latency.ts');
 					const { stage } = window.__biskiqWorldQualification;
 					const during = stage.snapshot().caustic?.ws6Progress ?? null;
+					// What the page tells its workers from here on: an edit is prepared first, and only then is the solve told to stop.
+					const told = [];
+					const post = Worker.prototype.postMessage;
+					Worker.prototype.postMessage = function (message, ...rest) {
+						if (message?.family && told.length < 400) told.push([performance.timeOrigin + performance.now(), message.family, message.tokenId]);
+						return post.call(this, message, ...rest);
+					};
 					const result = await measureWorkerCancellation({
 						now: () => performance.now(),
 						epochNow: () => performance.timeOrigin + performance.now(),
@@ -546,8 +553,10 @@ try {
 						// Another World, as an edit brings it. What holds no scratch ends with it.
 						trigger: () => void window.g4Exhibition.load(next),
 					}, { armTimeoutMs: 30000 });
+					Worker.prototype.postMessage = post;
 					const exit = (await stage.causticWorkerStatus())?.recentExits.find((own) => own.tokenId === result.tokenId);
-					return { ...result, during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
+					const asked = told.find(([, family, token]) => family === 'cancel' && token === result.tokenId) ?? told.find(([, family]) => /snapshot|activate|realm/.test(family));
+					return { ...result, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
 				}, next));
 			}
 		} else throw new Error(`Unknown step ${name}.`);

@@ -375,13 +375,17 @@ export function createGpuPilotSums(options: {
 			return null;
 		};
 		let device: GpuDevice | null = null;
-		const free = () => {
-			if (busy || !device) return;
-			void letGo(device, { buffers: own.buffers.splice(0), leases: own.leases.splice(0) });
+		const free = async () => {
+			if (!device) return;
+			const going = letGo(device, {
+				buffers: own.buffers.splice(0),
+				leases: own.leases.splice(0),
+			});
 			for (const table of own.shared.splice(0)) table.release();
 			for (const source of sources.splice(0)) kept.done(source);
 			host?.release();
 			host = null;
+			await going;
 		};
 		/** Earlier pilots that this session reads. */
 		const sources: PilotSource[] = [];
@@ -654,13 +658,16 @@ export function createGpuPilotSums(options: {
 		/** Nothing is asked of the GPU any more: what may serve the next plan stays, and the rest goes. */
 		let retiring = false;
 		let retired = false;
+		let freed!: () => void;
+		const freeing = new Promise<void>((resolve) => (freed = resolve));
 		const retire = () => {
 			if (busy || retired) return;
 			retired = true;
 			void opened
 				.then((state) => (state && whole && !fault() ? keepThem(state) : undefined))
 				.catch(() => {})
-				.then(free);
+				.then(free)
+				.finally(freed);
 		};
 
 		/** Runs one step of the session; `null` when it ended, failed or found no room. */
@@ -1426,9 +1433,11 @@ export function createGpuPilotSums(options: {
 				}),
 
 			end() {
-				if (done) return;
-				done = true;
-				retire();
+				if (!done) {
+					done = true;
+					retire();
+				}
+				return freeing;
 			},
 		};
 	}
