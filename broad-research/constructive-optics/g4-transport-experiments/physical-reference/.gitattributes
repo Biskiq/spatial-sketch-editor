@@ -1,0 +1,2 @@
+# Archived CP05 reports are kept byte for byte as the qualification wrote them.
+results/v2/*.txt -whitespace
