@@ -639,7 +639,10 @@ export function beginCausticLook(
 			ended = true;
 			settle(null);
 			const result = await running;
-			if (result?.ok && 'continuation' in result) result.continuation.release('ended');
+			if (result?.ok && 'continuation' in result) {
+				result.continuation.release('ended');
+				await result.continuation.drain?.();
+			}
 		},
 	};
 }
@@ -6459,7 +6462,11 @@ async function runProductionSession(
 			sliceClock.endUnit();
 			const whole = await untilHalted(settled);
 			sliceClock.beginUnit(SESSION_PHASE);
-			if (!whole?.value) return failOpen(cancelled());
+			if (!whole?.value) {
+				const out = failOpen(cancelled());
+				await aheadDone.catch(() => {});
+				return out;
+			}
 			identity = whole.value;
 			const refused = await admitPlan(identity);
 			if (refused) return failOpen(refused);
