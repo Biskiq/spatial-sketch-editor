@@ -25,9 +25,11 @@ Mounted WebGPU run (`G4_6B_CANCEL_SPAN_MS=2400`, `--cancel-only --cancel-trials=
 | Armed by scratch owner | `g4-caustic-producer` (26), `gpu-resident-light` (15), `gpu-pilot-sums` (9), `gpu-resident-photons` (7), `g4-scored-table` (4), `g4-scored-roots` (4), `gpu-scored-roots` (3), `gpu-resident-field-ops` (1) |
 | Worker-reported request → exit (nearest-rank) | **p50 6.1 ms**, **p95 31.3 ms**, **max 33.2 ms** (limit ≤ 50 ms) |
 | Poll-observed request → exit p95 | 34.0 ms (conservative upper bound) |
-| Independent GPU retirement (39/39 observed) | p50 8.9 ms, p95 16.4 ms, max 21.2 ms |
-| Unrelated display tile (`gpu-resident-tile`) | 65,552 CPU bytes present at exit, cleanly separated from token scratch |
-| Unconfirmed armed trial (1 of 40) | `tokenId: 268` (`allocate`, delay 1,108 ms): `exit-not-aborted` (completed normally 2 ms after trigger before abort arrived; preserved unmodified, causing `sabDisposition.cancellationMechanism` to report `inconclusive` rather than silently discarding it) |
+| Token GPU scratch after exit | 11 confirmed aborts had zero GPU scratch at exit. The other 28 were observed clear on subsequent polls. Including zeros, p50 8.9 ms, p95 16.4 ms, max 21.2 ms. |
+| Unrelated display tile (`gpu-resident-tile`) | 65,552 CPU bytes at 35 of 39 confirmed exits. The remaining four had zero worker CPU scratch. |
+| Unconfirmed armed trial (1 of 40) | Token 268 (`allocate`, delay 1,108 ms) exited without abort with 12,672,824 CPU bytes still tagged to it. The poller saw that exit after 2 ms. The row lacks request and exit timestamps and subsequent ownership history. The cancellation gate failed and the SAB disposition remains inconclusive. |
+
+At arming, 14 milestone trials had approximately 15.67 MB of worker CPU scratch beyond the active token and display tile. All 39 confirmed aborts cleared worker CPU scratch apart from the tile by exit. Tracking the ownership of the carried bytes through successive milestones remains open.
 
 ### Skyless (`studio-no-d1`) regression coverage
 

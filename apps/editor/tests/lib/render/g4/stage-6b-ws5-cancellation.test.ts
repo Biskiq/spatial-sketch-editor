@@ -349,6 +349,19 @@ describe('OpticalCapacity explicit token ownership scoping', () => {
 });
 
 describe('cancellation summary and SAB disposition (no false-success reporting)', () => {
+	it('requires a valid worker time for every confirmed abort and an explicit backend status', () => {
+		const valid = { armed: true, aborted: true, confirmed: true, workerReportedMs: 1 };
+		for (const invalid of [undefined, NaN, -1]) {
+			expect(summarizeCancellationTrials([valid, valid, { ...valid, workerReportedMs: invalid }]))
+				.toMatchObject({ p95Ms: null, status: 'inconclusive' });
+		}
+		expect(summarizeCancellationTrials([valid, valid, { ...valid, aborted: false }]))
+			.toMatchObject({ confirmed: 2, allArmedConfirmed: false });
+		expect(evaluateSabDisposition({
+			webgpu: { ok: true, cancelLatencyP95Ms: 1, targets: { cancelArmedTrialsAllConfirmed: true } },
+		}).cancellationMechanism).toBe('inconclusive');
+	});
+
 	it('returns null percentile and inconclusive disposition when observations are missing or insufficient', () => {
 		expect(nearestRankPercentile([], 95)).toBeNull();
 		const empty = summarizeCancellationTrials([]);

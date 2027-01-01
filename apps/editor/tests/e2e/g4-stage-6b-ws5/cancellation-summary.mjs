@@ -44,24 +44,24 @@ export function summarizeCancellationTrials(trials, options = {}) {
 
 	const attempted = trials.length;
 	const armedTrials = trials.filter((t) => t.armed === true);
-	const abortedTrials = trials.filter(
-		(t) => t.aborted === true || (t.armed === true && t.confirmed === true),
-	);
-	const confirmedTrials = trials.filter((t) => t.armed === true && t.confirmed === true);
+	const abortedTrials = armedTrials.filter((t) => t.aborted === true);
+	const confirmedTrials = abortedTrials.filter((t) => t.confirmed === true);
 
 	/** @type {number[]} */
 	const workerReportedMs = [];
 	/** @type {number[]} */
 	const pollObservedMs = [];
 	for (const t of confirmedTrials) {
-		if (typeof t.workerReportedMs === 'number' && Number.isFinite(t.workerReportedMs))
+		if (typeof t.workerReportedMs === 'number' && Number.isFinite(t.workerReportedMs) && t.workerReportedMs >= 0)
 			workerReportedMs.push(t.workerReportedMs);
 		if (typeof t.latencyMs === 'number' && Number.isFinite(t.latencyMs))
 			pollObservedMs.push(t.latencyMs);
 	}
 
 	const p50Ms = nearestRankPercentile(workerReportedMs, 50);
-	const p95Ms = nearestRankPercentile(workerReportedMs, 95);
+	const p95Ms = workerReportedMs.length === confirmedTrials.length
+		? nearestRankPercentile(workerReportedMs, 95)
+		: null;
 	const maxMs = workerReportedMs.length > 0 ? Math.max(...workerReportedMs) : null;
 	const pollObservedP95Ms = nearestRankPercentile(pollObservedMs, 95);
 
@@ -155,7 +155,7 @@ export function evaluateSabDisposition(measuredBackends, targetMs = 50) {
 		const status = r.cancellation?.status;
 		const p95 = r.cancelLatencyP95Ms;
 		const allConfirmed = r.targets?.cancelArmedTrialsAllConfirmed === true;
-		if (status === 'inconclusive' || p95 === null || p95 === undefined || !Number.isFinite(p95)) {
+		if ((status !== 'passed' && status !== 'failed') || p95 === null || p95 === undefined || !Number.isFinite(p95) || p95 < 0) {
 			anyInconclusive = true;
 			continue;
 		}
