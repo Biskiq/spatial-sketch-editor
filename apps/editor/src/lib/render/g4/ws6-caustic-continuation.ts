@@ -409,6 +409,8 @@ export type CausticContinuation = {
 	readonly released: boolean;
 	runStep(input: CausticContinuationStepInput): Promise<CausticOutcome>;
 	release(reason: string): void;
+	/** Resolves once any background `traceAhead` work started by this continuation has exited. */
+	drain?(): Promise<void>;
 };
 
 export type OpenCausticContinuationInput = {
@@ -6672,6 +6674,12 @@ async function runProductionSession(
 				release(reason: string) {
 					void reason;
 					release();
+				},
+				drain() {
+					return aheadDone.then(
+						() => undefined,
+						() => undefined,
+					);
 				},
 			};
 			return { ok: true, continuation };

@@ -1538,7 +1538,10 @@ export function createSceneHost(
 				);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
-			if (token.stopped || context.signal.aborted) await endPlanarAhead();
+			if (token.stopped || context.signal.aborted) {
+				await endPlanarAhead();
+				await entryRef?.continuation.drain?.();
+			}
 			if (causticRunning === token) causticRunning = null;
 			if (resident) {
 				recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'milestone');
