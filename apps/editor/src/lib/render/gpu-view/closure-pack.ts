@@ -8,6 +8,7 @@
 import type { ClosureState } from '../diffuse/closure';
 import type { OccurrenceEntry } from '../diffuse/exchange';
 import { facePatches } from '../diffuse/patches';
+import { drainSteps } from '../optics/cooperative';
 import { EXACT_PARTS, NONE, type PackedScene } from './scene-pack';
 
 /** The two highest bits of a reference. */
@@ -27,10 +28,18 @@ export function packClosure(scene: PackedScene, state: ClosureState): PackedClos
 	};
 }
 
-export function packPatchReferences(
+export const packPatchReferences = (
+	...given: Parameters<typeof packPatchReferencesSteps>
+): Uint32Array => drainSteps(packPatchReferencesSteps(...given));
+
+/** Triangles between two pauses. */
+const REFERENCES_STEP = 512;
+
+/** The same in small steps. */
+export function* packPatchReferencesSteps(
 	scene: PackedScene,
 	occurrences: ClosureState['occurrences'],
-): Uint32Array {
+): Generator<void, Uint32Array, void> {
 	let count = 0;
 	for (const entry of scene.entries) count += entry.occurrence.exact ? EXACT_PARTS : entry.count;
 	const pairs = new Uint32Array(Math.ceil(count / 2) * 4).fill(NONE);
@@ -76,6 +85,7 @@ export function packPatchReferences(
 		if (occurrence) {
 			const { groupIndex } = entry.occurrence.mesh.ranges[entry.range]!.range;
 			for (let i = 0; i < parts; i++) {
+				if ((first + i) % REFERENCES_STEP === 0) yield;
 				const face = exact ? i : scene.sourceTriangles[entry.first + i]!;
 				for (const side of [0, 1] as const) {
 					const found = facePatches(occurrence.local, groupIndex, face, side);

@@ -9,6 +9,7 @@
  * two parts see, as the ground outside of two buildings, does not join them. Each block has such a
  * patch beside those that see it, for they lose what they saw of it.
  */
+import { createSliceClock, runCooperativeSteps } from '../optics/cooperative';
 import type { Fog } from '../weather/bounds';
 import type { HeldLinks, OwnLinks, RaySums } from './resident-rays';
 import { LOCAL_FLOOR } from './solve';
@@ -356,6 +357,91 @@ export async function keepLinks(
 	}
 }
 
+type ReadRows = NonNullable<Awaited<ReturnType<HeldLinks['rows']>>>;
+/** Links, or patches, between two pauses. */
+const ROWS_STEP = 4096;
+
+/**
+ * The links of every patch out of the blocks they are in, in small steps. A row is that of its block;
+ * one of a patch that sees none has the links of all who see it, in their order.
+ */
+function* joinedRows(
+	{ block, row, blocks }: Pick<KeptLinks, 'block' | 'row' | 'blocks'>,
+	read: readonly ReadRows[],
+	names: readonly string[],
+	closed: Uint8Array,
+): Generator<void, ReadRows, void> {
+	const n = block.length;
+	/** Where the links of each row begin, and the patch of each row, by block. */
+	const starts: Uint32Array[] = [];
+	for (const [k, { ends }] of read.entries()) {
+		const at = new Uint32Array(blocks[k]!.size + 1);
+		for (let e = 0; e < ends.length; e += 2) {
+			at[ends[e]! + 1]!++;
+			if (e % (8 * ROWS_STEP) === 0) yield;
+		}
+		for (let i = 0; i < blocks[k]!.size; i++) at[i + 1]! += at[i]!;
+		starts.push(at);
+	}
+	const place = new Map<string, number>();
+	for (const [i, name] of names.entries()) {
+		place.set(name, i);
+		if (i % ROWS_STEP === 0) yield;
+	}
+	const patch: Int32Array[] = [];
+	for (const own of blocks) {
+		yield;
+		patch.push(Int32Array.from(own.names, (name) => place.get(name) ?? -1));
+	}
+	/** Where the links of each patch go. */
+	const to = new Uint32Array(n + 1);
+	let since = 0;
+	for (let i = 0; i < n; i++) {
+		if (closed[i]) continue;
+		const [k, r] = [block[i]!, row[i]!];
+		const [from, end, ends, of] = [starts[k]![r]!, starts[k]![r + 1]!, read[k]!.ends, patch[k]!];
+		to[i + 1]! += end - from;
+		for (let e = from; e < end; e++) {
+			const j = of[ends[2 * e + 1]!]!;
+			if (closed[j]) to[j + 1]!++;
+		}
+		if ((since += 1 + end - from) >= ROWS_STEP) {
+			since = 0;
+			yield;
+		}
+	}
+	for (let i = 0; i < n; i++) to[i + 1]! += to[i]!;
+	const count = to[n]!;
+	const joined = {
+		ends: new Uint32Array(2 * count),
+		gives: new Float32Array(4 * count),
+		off: new Float32Array(4 * n),
+	};
+	const put = (i: number, j: number, gives: Float32Array, e: number) => {
+		const at = to[i]!++;
+		joined.ends[2 * at] = i;
+		joined.ends[2 * at + 1] = j;
+		for (let c = 0; c < 4; c++) joined.gives[4 * at + c] = gives[4 * e + c]!;
+	};
+	for (let i = 0; i < n; i++) {
+		const [k, r] = [block[i]!, row[i]!];
+		const { ends, gives, off } = read[k]!;
+		for (let c = 0; c < 4; c++) joined.off[4 * i + c] = off[4 * r + c]!;
+		if (closed[i]) continue;
+		const [from, end, of] = [starts[k]![r]!, starts[k]![r + 1]!, patch[k]!];
+		for (let e = from; e < end; e++) {
+			const j = of[ends[2 * e + 1]!]!;
+			put(i, j, gives, e);
+			if (closed[j]) put(j, i, gives, e);
+		}
+		if ((since += 1 + end - from) >= ROWS_STEP) {
+			since = 0;
+			yield;
+		}
+	}
+	return joined;
+}
+
 function heldBlocks(
 	{ block, row, blocks }: Pick<KeptLinks, 'block' | 'row' | 'blocks'>,
 	group: object,
@@ -382,48 +468,8 @@ function heldBlocks(
 				if (!own) return null;
 				read.push(own);
 			}
-			/** Where the links of each row begin, and the patch of each row, by block. */
-			const starts = read.map(({ ends }, k) => {
-				const at = new Uint32Array(blocks[k]!.size + 1);
-				for (let e = 0; e < ends.length; e += 2) at[ends[e]! + 1]!++;
-				for (let i = 0; i < blocks[k]!.size; i++) at[i + 1]! += at[i]!;
-				return at;
-			});
-			const place = new Map(names.map((name, i) => [name, i]));
-			const patch = blocks.map((own) =>
-				Int32Array.from(own.names, (name) => place.get(name) ?? -1),
-			);
-			/** The row of each patch, from its block, or from all who see one that sees none. */
-			const links = Array.from(
-				{ length: n },
-				() => [] as (readonly [j: number, k: number, e: number])[],
-			);
-			let count = 0;
-			for (let i = 0; i < n; i++) {
-				if (closed[i]) continue;
-				const [k, r] = [block[i]!, row[i]!];
-				for (let e = starts[k]![r]!; e < starts[k]![r + 1]!; e++) {
-					const j = patch[k]![read[k]!.ends[2 * e + 1]!]!;
-					links[i]!.push([j, k, e]);
-					count++;
-					if (!closed[j]) continue;
-					links[j]!.push([i, k, e]);
-					count++;
-				}
-			}
-			const ends = new Uint32Array(2 * count);
-			const gives = new Float32Array(4 * count);
-			const off = new Float32Array(4 * n);
-			let to = 0;
-			for (const [i, own] of links.entries()) {
-				const r = row[i]!;
-				off.set(read[block[i]!]!.off.subarray(4 * r, 4 * r + 4), 4 * i);
-				for (const [j, k, e] of own) {
-					ends.set([i, j], 2 * to);
-					gives.set(read[k]!.gives.subarray(4 * e, 4 * e + 4), 4 * to++);
-				}
-			}
-			return { ends, gives, off };
+			const steps = joinedRows({ block, row, blocks }, read, names, closed);
+			return (await runCooperativeSteps(steps, createSliceClock()))!.value;
 		},
 		async solve({ passes, b, x0, grey, tolerance, checkpoint }) {
 			join(group);

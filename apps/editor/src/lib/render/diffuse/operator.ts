@@ -15,7 +15,7 @@
  * The mass moved by projection is recorded. Empty rows stay empty (ai = 0 ⇒ si = 0).
  * F = S / A is frozen for one solve; new rays make a new generation.
  */
-import { drainSteps } from '../optics/cooperative';
+import { createSliceClock, drainSteps, runCooperativeSteps } from '../optics/cooperative';
 import { balanceSteps, exchanged, type BalanceReport } from './balance';
 import { Pacer } from './pacer';
 import { rayBeer, type Fog } from '../weather/bounds';
@@ -487,17 +487,29 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 	if (!isHeld(op)) return op;
 	const read = await op.links.rows();
 	if (!read) return null;
+	return (await runCooperativeSteps(entriesSteps(op, read), createSliceClock()))!.value;
+}
+
+/** Links between two pauses. */
+const ENTRIES_STEP = 4096;
+
+function* entriesSteps(
+	op: HeldOperator,
+	read: NonNullable<Awaited<ReturnType<HeldLinks['rows']>>>,
+): Generator<void, Operator | null, void> {
 	const { links, nonzeros, parts, ...totals } = op;
 	const { n, area } = op;
 	const { ends, gives } = read;
 	if (ends.length % 2 !== 0) return null;
 	const actual = ends.length >>> 1;
 	if (actual !== nonzeros || gives.length < 4 * actual || read.off.length < 4 * n) return null;
-	const off = Float64Array.from(
-		{ length: 3 * n },
-		(_, k) => read.off[4 * Math.floor(k / 3) + (k % 3)]!,
-	);
-	for (let k = 0; k < off.length; k++) if (!Number.isFinite(off[k]!)) return null;
+	const off = new Float64Array(3 * n);
+	for (let k = 0; k < off.length; k++) {
+		const own = read.off[4 * Math.floor(k / 3) + (k % 3)]!;
+		if (!Number.isFinite(own)) return null;
+		off[k] = own;
+	}
+	yield;
 	const rowPtr = new Int32Array(n + 1);
 	const col = new Int32Array(actual);
 	const value = new Float64Array(actual);
@@ -511,6 +523,7 @@ export async function operatorRows(op: AnyOperator): Promise<Operator | null> {
 		const j = ends[2 * e + 1]!;
 		if (i < prevRow || i >= n || j >= n) return null;
 		prevRow = i;
+		if (e % ENTRIES_STEP === 0) yield;
 		rowPtr[i + 1]!++;
 		col[e] = j;
 		for (let c = 0; c < channels; c++) {

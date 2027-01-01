@@ -42,15 +42,20 @@ export function* scoredTableSteps(
 	if (own.length !== names.length) throw new Error('scored-goals-unnamed');
 	const offsets = new Uint32Array(3 * cellIds.length + 1);
 	yield;
-	for (const { cells, channel } of own)
+	let since = 0;
+	/** Goals have one cell, or thousands. */
+	const due = (cells: number) => (since += 1 + cells) >= STEP && ((since = 0), true);
+	for (const { cells, channel } of own) {
 		for (let i = 0; i < cells.length; i++) offsets[3 * cells[i]! + channel + 1]! += 1;
+		if (due(cells.length)) yield;
+	}
 	for (let i = 1; i < offsets.length; i++) offsets[i]! += offsets[i - 1]!;
 	const list = new Uint32Array(offsets[offsets.length - 1]!);
 	const filled = offsets.slice();
 	let hash = 0x811c9dc5;
 	const mix = (value: number) => (hash = Math.imul(hash ^ value, 0x01000193) >>> 0);
 	for (const [goal, { cells, channel }] of own.entries()) {
-		if (goal % STEP === 0) yield;
+		if (due(cells.length)) yield;
 		mix(channel);
 		mix(cells.length);
 		for (let i = 0; i < cells.length; i++) {

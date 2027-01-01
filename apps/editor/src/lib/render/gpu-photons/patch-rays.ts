@@ -34,7 +34,7 @@ import {
 	setShadowValue,
 } from '../diffuse/sources';
 import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED } from '../diffuse/types';
-import { packPatchReferences } from '../gpu-view/closure-pack';
+import { packPatchReferencesSteps } from '../gpu-view/closure-pack';
 import type { GpuDevice } from '../gpu-view/device';
 import { knownMaterials, packSheets } from '../gpu-view/material-pack';
 import { packScene, sceneRefusal, type PackedScene } from '../gpu-view/scene-pack';
@@ -272,7 +272,7 @@ export function createGpuPatchRays(options: {
 		const packed = packScene(scene);
 		if (known?.of[0] === packed && known.of[1] === occurrences) return known.tables;
 		yield;
-		const references = packPatchReferences(packed, occurrences);
+		const references = yield* packPatchReferencesSteps(packed, occurrences);
 		const backs = packed.entries.map(({ path }) =>
 			occurrences.get(path)?.local.closed ? BURIED : NON_RECEIVING,
 		);
