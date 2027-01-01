@@ -18,7 +18,7 @@ export type SharedCharge = {
 
 type Charged = { holders: number; readonly bytes: number; readonly free: () => void };
 
-const LEDGERS = new WeakMap<OpticalCapacity, WeakMap<object, Charged>>();
+const LEDGERS = new WeakMap<object, WeakMap<object, Charged>>();
 
 /** Hold `object`, charging `cpu` bytes if nobody holds it yet; null when they do not fit. */
 export function holdShared(
@@ -29,8 +29,8 @@ export function holdShared(
 	residencyClass: CapacityResidencyClass,
 	savesMs = 0,
 ): SharedCharge | null {
-	let ledger = LEDGERS.get(capacity);
-	if (!ledger) LEDGERS.set(capacity, (ledger = new WeakMap()));
+	let ledger = LEDGERS.get(capacity.ledgerIdentity);
+	if (!ledger) LEDGERS.set(capacity.ledgerIdentity, (ledger = new WeakMap()));
 	let charged = ledger.get(object);
 	if (!charged) {
 		const lease = capacity.reserve(owner, { gpu: 0, cpu }, residencyClass, savesMs);

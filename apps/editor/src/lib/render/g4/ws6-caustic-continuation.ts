@@ -1745,6 +1745,11 @@ async function runProductionSession(
 		endPlanarDrawing();
 	};
 	let residentSession: ResidentPhotonSession | null = null;
+	const endResidentSession = () => {
+		const session = residentSession;
+		residentSession = null;
+		session?.end();
+	};
 	const residentFields = new Map<string, ResidentSourceField>();
 	const residentCommitted: Record<string, number[]> = {};
 	/** What each light says of its physics and of how it was estimated, which its kept light goes on saying. */
@@ -1857,8 +1862,7 @@ async function runProductionSession(
 		gatheredLight?.release();
 		forwardBlocks?.release();
 		dropLights();
-		residentSession?.end();
-		residentSession = null;
+		endResidentSession();
 		releaseAllNumericHoldings();
 		keepTopologies(false);
 		releasePlanarRoom();
@@ -4893,14 +4897,14 @@ async function runProductionSession(
 					// End the session immediately on halt and drain `tracing` so its `finally`
 					// releases `gpu-scored-roots` and `gpu-resident-photons` CPU scratch before exit.
 					if (!came) {
-						residentSession.end();
+						endResidentSession();
 						const late = await tracing.catch(() => null);
 						if (late && 'kept' in late) late.kept.letGo();
 					}
 				}
 			}
 			if (halted()) {
-				residentSession.end();
+				endResidentSession();
 				await aheadDone.catch(() => {});
 			}
 			tracedAhead.delete(aheadKey(sourceId, firstOrdinal, rootsPerReplicate));
@@ -5535,7 +5539,7 @@ async function runProductionSession(
 				if (halted()) return cancelled();
 				if (staying) {
 					// Everything is traced: what it was traced with makes room.
-					if (!holdScratch) residentSession?.end();
+					if (!holdScratch) endResidentSession();
 					const found = await solveStaying(pooled.operators, terminalTargets, !holdScratch);
 					if (halted()) {
 						if (typeof found !== 'string') found.late.letGo();

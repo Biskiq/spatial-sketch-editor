@@ -1022,6 +1022,8 @@ export function createOpticalCapacity(
 	}
 
 	const base = {
+		/** All scoped views of this pool share one object-charge registry. */
+		ledgerIdentity: Object.freeze({}),
 		/**
 		 * Reserve before dispatch; `null` is pressure (nothing is charged). A cache that says how much
 		 * time it saves may take the place of caches that save less for their bytes. Nothing is evicted

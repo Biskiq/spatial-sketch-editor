@@ -5,6 +5,28 @@ import { holdAllShared, holdShared } from '$lib/render/optics/shared-charge';
 const used = (capacity: ReturnType<typeof createOpticalCapacity>) => capacity.stats().used.cpu;
 
 describe('shared capacity charge', () => {
+	it('shares a charge across scopes of one pool and isolates independent pools', () => {
+		const pool = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const other = createOpticalCapacity({ gpu: 0, cpu: 100 });
+		const mesh = {};
+		const retain = (view: typeof pool) =>
+			holdShared(view, mesh, 'mesh', 60, 'committed-optical')!;
+		const first = retain(pool.scoped('first'));
+		const second = retain(pool.scoped(() => 'second'));
+		const display = retain(pool);
+		const independent = retain(other);
+		expect(first.shared()).toBe(true);
+		expect(independent.shared()).toBe(false);
+		first.release();
+		second.release();
+		expect(used(pool)).toBe(60);
+		display.release();
+		expect(used(pool)).toBe(0);
+		expect(used(other)).toBe(60);
+		independent.release();
+		expect(used(other)).toBe(0);
+	});
+
 	it('charges an object once, from its first holder until its last', () => {
 		const capacity = createOpticalCapacity({ gpu: 0, cpu: 100 });
 		const mesh = {};
