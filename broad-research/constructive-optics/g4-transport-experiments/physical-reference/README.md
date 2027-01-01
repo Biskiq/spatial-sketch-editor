@@ -8,7 +8,7 @@ lights, sky and materials that `capture.mjs` read out of the mounted Worlds.
 
 ## Result of `g4-cp05-v2`
 
-**The one formal run passed every gate. It qualifies 62 totals of 553, and nothing else.** [The 62](./results/qualified-v2.md), [all reports](./results/v2/summary.txt),
+**The one formal run passed every gate, and an independent review accepted it as a restricted qualification: 62 totals of 553, and nothing else.** [The 62](./results/qualified-v2.md), [all reports](./results/v2/summary.txt),
 [raw evidence](./raw/v2/manifest.txt). Run once from `106cd5763` with manifest `787e34e2…4c386c4c` on 31 December 2026, with no interruption, no repeat and no change to the design.
 
 | Stage | agree | open | differ | interval holds zero | Where they agree | Tracing |
@@ -27,17 +27,42 @@ lights, sky and materials that `capture.mjs` read out of the mounted Worlds.
 **What it does not show.**
 - **No sky total is qualified, in either room**, nor any sun or moon total on a holdout. 54 of the 62 are lamps, 7 sun, 1 moon.
 - The 491 open pairs are unresolved. Open is not a pass: it says the light was too rare or too noisy to tell, not that the references agree.
-- The table of permitted uses and the exclusions below stand as they were frozen. The 244 open pairs and the 159 Hall tiles of v1 stay unresolved.
+- The table of permitted uses and the exclusions below stand as they were frozen. The 159 Hall tiles of v1 stay unresolved.
+- Production's own exchange discrepancies are no subject of this run. They stay with CP08 and CP17.
 - Light through two separate glass bodies is in forward alone and has no bound. What both references take from the same inputs, and a path that forward lacks and reverse never met, would go unseen.
 
-**Seen beside the gates, and not explained.** These have no gate and change no verdict.
+**How it stands to v1.** v1 is history: its verdicts, failures and restrictions are kept as they were, and none of its agreements is carried over. v2 alone qualifies.
+The two frozen stages judge the same 328 lit pairs as v1's canonical scoring, with other programs, seeds and rules:
+
+| v1 | open in v2 | qualified in v2 |
+| --- | ---: | ---: |
+| 244 open, kept by the owner as unresolved | 240 | 4 |
+| 84 agreed, diagnosis only | 50 | 34 |
+
+So 290 of the 491 open pairs are at frozen sensors and 201 on the third holdouts. The 28/29 failure of v1's control stands for v1; v2 found 29 of 29 with more light for the west lamp.
+Sun and moon that meet one glass body first had forward alone in v1, and have both references in v2. With two bodies it is still forward alone.
+
+**Seen beside the gates, and not explained.** These are unresolved diagnostics. They have no gate and change no verdict.
 - In the frozen Gallery the pooled returned light is +0.19% ±0.14%, so its interval misses zero. It is far inside 1%, but the gate reads the holdouts only.
-- Of 53 [families of rare light](./results/v2/histories.txt) with any light, five differ by more than two standard errors where two or three are to be expected. The largest is the moon behind the flat panel in the
-  Gallery holdout, −3.5. No moon total is qualified there.
+- Of 56 [families of rare light](./results/v2/histories.txt) with any light, five differ by more than two standard errors, where two or three are to be expected. (Three of the 56 have a difference that rounds to 0.0 standard errors.
+  An earlier count of 53 left them out.)
+- **Moonlight by way of the flat panel in the Gallery** does not settle. As a share of all moonlight at the sensors, forward / reverse, ± one standard error:
+
+  | Sensors | Forward | Reverse | Difference | Standard errors |
+  | --- | ---: | ---: | ---: | ---: |
+  | Frozen | 3.2555% | 3.4705% | +0.2150 ±0.1119 | +1.9 |
+  | Third holdout | 0.3346% | 0.2378% | −0.0968 ±0.0278 | −3.5, the largest of all families |
+
+  The signs are opposite. In the frozen Gallery the returned moonlight as a whole is +1.00% ±1.06% (95%). The one qualified moon total is `mirror-floor` in the frozen Gallery. On the holdout none is.
 - `direct-twice` also shows at two gloss sensors where it was not demanded.
 
 **Replay.** The archive was unpacked in a fresh checkout of the frozen commit and read again with programs built there. Every report came out the same to the last byte as from the
-original folder. That was the same machine and author: it is no independent review, which is still to come. `report` accepts only the pinned versions of compiler, Python, NumPy, SciPy and Pillow.
+original folder. The independent review then replayed all 244 files, got every report the same to the last byte, and confirmed the 62 totals with their allowances for rare light and v1's 28/29 failure.
+
+**What is checked about the tools, and when.** `run` compares the versions that are *live* on the machine (compiler, Python, NumPy, SciPy, Pillow, processor) with the manifest on every start, also when it goes on
+after a break, and refuses others. `report` compares the versions *recorded* in the log with the manifest. It does not look at the live ones, so it can read the evidence with other versions, and does not say so.
+It builds both programs anew, but only to look at the inputs again: no light is traced. What ties a replay to the run is the hash of every file, the gates on record, which must come out the same,
+and the comparison of the reports. With other versions the last digits may differ.
 
 ```
 git checkout 106cd5763 && python3 qualify.py check <raw/v2 of this branch> <new folder>      # 244 of 244 files as recorded
@@ -170,9 +195,9 @@ The Gallery holdout has no forecast at full count. Its budget is that of the fro
 
 ## Re-review of v1
 
-**Diagnostic use only.** The v1 record below is pinned to `e20ea174d`. It retains the original failures,
+**Diagnostic use only. All from here on is v1, as it stood before v2.** [How v2 stands to it](#result-of-g4-cp05-v2). The v1 record below is pinned to `e20ea174d`. It retains the original failures,
 the second holdout and the owner's acceptance of 244 unresolved comparisons. None of the 84 historical
-agreements qualifies the revised binaries. There has been no new scored run or holdout. A successful
+agreements qualifies the revised binaries. This re-review made no new scored run or holdout; v2 came after it. A successful
 replay means that the historical numbers and the following **failure** were reproduced.
 
 - **Defect sensitivity failed.** The v1 reader restricted Holm to the lights injected, including just
@@ -195,7 +220,7 @@ replay means that the historical numbers and the following **failure** were repr
   per batch, class and first encounter. Fewer than 32 positive roots or a root above 1% of absolute
   stratum mass in any batch blocks agreement. One-sided and observed unsupported strata also block it.
   The old 0.02% margin remains a floor only. No count proves omitted paths negligible.
-- **Statistics.** Treat the current judge as a diagnostic screen. A numerical `agrees` still needs a
+- **Statistics.** Treat the judge as it was at this re-review as a diagnostic screen. A numerical `agrees` still needs a
   support proof or joint bounds under [WS6](../../../../docs/plans/t2-light-and-form/ws6-statistics.md).
   The historical return pool mixed eye and incident measurements. Keep its gate and also require incident flux
   separately, carrying the forward denominator and within-batch covariance. On the v1 second holdout the
