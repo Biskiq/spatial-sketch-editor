@@ -23,6 +23,8 @@
 // SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
 // DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
 // GPULOG=1 writes to gpu.json when the worker submitted to its device, with which kernels, had it done, and read back. Needs DRAWS=1.
+// PARENTS=1 writes to parents.json what the GPU buffers of every finished light hold when it is installed and when it is let go of,
+// and which kernels' callers bound them in between. PARENTS=break writes one word into the first light, as the check must notice. Needs DRAWS=1.
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // CAPTURE=1 writes capture.json: the replicates of every goal that the finished light missed or that had no support,
@@ -52,7 +54,8 @@ import { createHash } from 'node:crypto';
 
 const quick = process.env.QUICK === '1';
 const allowFallback = process.env.ALLOW_FALLBACK === '1';
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT, DIGEST } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT, DIGEST, PARENTS } = process.env;
+if (PARENTS && !DRAWS) throw new Error('PARENTS needs DRAWS=1.');
 if (CAPTURE && DIGEST) throw new Error('Use CAPTURE or DIGEST, not both.');
 if (!['0', '1'].includes(SETTLE)) throw new Error('Use SETTLE=0 or SETTLE=1.');
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
@@ -75,7 +78,7 @@ const settings = {
 	mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'),
 	pose: POSE, camera: CAMERA, steps: STEPS, settle: SETTLE, limit: LIMIT, device: DEVICE ?? 'canvas', cpu: cpus()[0].model,
 	// Whatever else changes what is drawn, or costs time while it is measured.
-	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PEAKS', 'SPANS', 'CAPTURE', 'DIGEST'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
+	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PARENTS', 'PEAKS', 'SPANS', 'CAPTURE', 'DIGEST'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
 };
 if (PLAN && PLAN !== 'here' && PLAN !== 'check') {
 	console.log(JSON.stringify(settings));
@@ -88,13 +91,17 @@ const { createServer, transformWithEsbuild } = await import(req.resolve('vite').
 const { chromium } = req('playwright');
 const PORT = 9300 + (process.pid % 600);
 /** How the worker opens its device, here and in checkouts from before the Canvas lent it one. */
-const openerIn = (code) => ['(hostOptions.openDevice ?? openDevice)()', 'openDevice()'].find((way) => code.includes(`opened ??= ${way}.then(`)) ?? '(hostOptions.openDevice ?? openDevice)()';
+const openerIn = (code) =>
+	['keepDevice(() => (hostOptions.openDevice ?? openDevice)()', 'opened ??= (hostOptions.openDevice ?? openDevice)()', 'opened ??= openDevice()'].find((way) => code.includes(way)) ?? 'opened ??= openDevice()';
+/** The device is kept by a function that opens it; written out, so that more can follow. */
+const written = (code) => code.replace('keepDevice(hostOptions.openDevice ?? openDevice)', 'keepDevice(() => (hostOptions.openDevice ?? openDevice)())');
 /** Lets this harness look into the worker, and break it. The sources stay as they are. */
 const opened = {
 	name: 'open-scene-host',
 	enforce: 'pre',
 	transform(code, id) {
 		if (!/optics\/scene-host\.ts/.test(id)) return;
+		code = written(code);
 		const put = (at, text) => {
 			if (code.split(at).length !== 2) throw new Error(`scene-host.ts no longer has one "${at}".`);
 			code = code.replace(at, () => text);
@@ -103,7 +110,7 @@ const opened = {
 		put('const capacity: OpticalCapacity =', 'const capacity: OpticalCapacity = (globalThis as any).__capacity =');
 		put('const generations =', 'const generations = (globalThis as any).__generations =');
 		if (GPULOG)
-			put(`opened ??= ${openerIn(code)}.then(`, `opened ??= ${openerIn(code)}.then((device: any) => {
+			put(openerIn(code), `${openerIn(code)}.then((device: any) => {
 				const log: unknown[] = ((globalThis as any).__gpuLog = []);
 				const now = () => Math.round(10 * (performance.timeOrigin + performance.now())) / 10;
 				if (!device) return device;
@@ -137,7 +144,7 @@ const opened = {
 					return buffer;
 				};
 				return device;
-			}).then(`);
+			})`);
 		const broken = `if (request.finalSeal && !(globalThis as any).__broken) { (globalThis as any).__broken = true; throw new Error('injected'); }`;
 		if (FAULT === 'before') put('const sealedRanges = entry.continuation.sealedRanges;', `${broken}\nconst sealedRanges = entry.continuation.sealedRanges;`);
 		if (FAULT === 'after') put(`if (request.finalSeal) releaseEntry(entry, 'sealed');`, `${broken}\nif (request.finalSeal) releaseEntry(entry, 'sealed');`);
@@ -189,6 +196,13 @@ const arm = {
 			if (code.split(at).length !== 2) throw new Error(`${id} no longer has one "${at}".`);
 			code = code.replace(at, () => text);
 		};
+		if (PARENTS && /g4\/resident-generation\.ts/.test(id)) {
+			put('lateField(payload.field)?.hold();', `lateField(payload.field)?.hold();
+			(globalThis as any).__parents?.('installed', entry.generationId, lateField(payload.field), payload);`);
+			put('lateField(entry.payload?.field)?.letGo();', `(globalThis as any).__parents?.('released', entry.generationId, lateField(entry.payload?.field), entry.payload);
+			lateField(entry.payload?.field)?.letGo();`);
+			return code;
+		}
 		if (/\/render\/transport\/host\.ts(\?|$)/.test(id)) {
 			// A missing GPU never reaches gpu.begin(), so the production refusal label is absent.
 			put('if (gpu && !gpuTile)', "if (!gpu && job.tracer !== 'cpu') labels.add('gpu-view-refused:unavailable'); if (gpu && !gpuTile)");
@@ -298,14 +312,61 @@ ${head}${name}Timed(`);
 			const solveLiveFailure =`);
 		}
 		if (!/optics\/scene-host\.ts/.test(id)) return code === given ? undefined : code;
+		code = written(code);
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
 		put('const gpuRays =', 'const gpuRays = (globalThis as any).__gpuRays =');
 		// What is copied from the device to here, by the function that asked for it.
-		put(`opened ??= ${openerIn(code)}`, `opened ??= ${openerIn(code)}.then((device: any) => {
+		put(openerIn(code), `${openerIn(code)}.then((device: any) => {
 			const maps: Record<string, { count: number; bytes: number }> = ((globalThis as any).__maps ??= {});
 			if (!device) return device;
 			const fresh = ${Number(FRESH ?? 0)};
+			if (${Boolean(PARENTS)}) {
+				const all = ((globalThis as any).__parentsLog ??= []);
+				const held: Map<object, { id: string; name: string }> = new Map();
+				const readers: Record<string, Record<string, number>> = ((globalThis as any).__parentReaders ??= {});
+				const make = device.createBuffer, bind = device.createBindGroup, write = device.queue.writeBuffer;
+				// Everything that may be read back or written over by this check.
+				device.createBuffer = function (d: any) { return make.call(this, d.usage & 1 ? d : { ...d, usage: d.usage | 12 }); };
+				const callerOf = () => String(new Error().stack).split('\\n').slice(2).map((l) => /at (?:async )?(\\S+)?.*\\/([\\w.-]+)\\.ts/.exec(l)).filter((m) => m && !/^(device|scene-host|record-runner|batches)/.test(m[2])).slice(0, 2).map((m) => m![2] + ':' + m![1]).join(' < ');
+				const told = (what: string, buffer: object) => {
+					const own = held.get(buffer);
+					if (!own) return;
+					const of = (readers[own.id] ??= {}), key = what + ' ' + own.name + ' by ' + callerOf();
+					of[key] = (of[key] ?? 0) + 1;
+				};
+				device.createBindGroup = function (d: any) { for (const { resource } of d.entries) told('bound', resource?.buffer); return bind.call(this, d); };
+				device.queue.writeBuffer = function (...a: any[]) { told('written', a[0]); return write.apply(this, a); };
+				const sumOf = (bytes: ArrayBuffer) => { let h = 0x811c9dc5; for (const word of new Uint32Array(bytes, 0, bytes.byteLength >> 2)) h = Math.imul(h ^ word, 0x01000193); return h >>> 0; };
+				const arrays = (value: any, out: string[] = [], seen = new Set<object>(), depth = 0): string[] => {
+					if (!value || typeof value !== 'object' || seen.has(value) || depth > 8) return out;
+					seen.add(value);
+					if (ArrayBuffer.isView(value)) { const copy = new Uint8Array(value.byteLength + 3 & ~3); copy.set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)); out.push(value.byteLength + ':' + sumOf(copy.buffer)); }
+					else for (const key of Object.keys(value)) arrays(value[key], out, seen, depth + 1);
+					return out;
+				};
+				let first = true;
+				(globalThis as any).__parents = (event: string, id: string, late: any, payload: any) => {
+					const light = late?.light;
+					const row: any = { at: performance.timeOrigin + performance.now(), event, id, late: !!light, host: arrays(payload?.readback).join() , gpu: {} };
+					all.push(row);
+					if (!light) return;
+					const buffers: [string, any][] = [['irradiance', light.irradiance], ['shown', light.shown]];
+					for (const [source, { runs, placed }] of light.pages) buffers.push([source + '/first', runs[0]?.buffer], [source + '/second', runs[1]?.buffer], [source + '/placed', placed]);
+					const there = buffers.filter(([, buffer]) => buffer);
+					if (event === 'installed') for (const [name, buffer] of there) if (!held.has(buffer)) held.set(buffer, { id, name });
+					if (event === 'released' && ${PARENTS === 'break'} && first) { first = false; write.call(device.queue, light.irradiance, 0, Uint32Array.of(0x3f9d70a4)); }
+					// Asked before anything of it can be let go of: the device goes through its commands in order.
+					const encoder = device.createCommandEncoder();
+					const copies = there.map(([name, buffer]) => {
+						const to = make.call(device, { size: buffer.size, usage: 9 });
+						encoder.copyBufferToBuffer(buffer, 0, to, 0, buffer.size);
+						return [name, to] as const;
+					});
+					device.queue.submit([encoder.finish()]);
+					for (const [name, to] of copies) void to.mapAsync(1, 0, to.size).then(() => { const bytes = to.getMappedRange(0, to.size); row.gpu[name] = to.size + ':' + sumOf(bytes); to.unmap(); to.destroy(); }, (error: unknown) => { row.gpu[name] = 'failed ' + error; });
+				};
+			}
 			if (fresh) {
 				const make = device.createShaderModule;
 				device.createShaderModule = function (d: any) {
@@ -361,6 +422,7 @@ if (PLAN === 'check') {
 	const files = new Set(['transport/stage', 'transport/host', 'optics/scene-host', 'gpu-view/device',
 		'g4/ws6-caustic-continuation', 'diffuse/engine']);
 	if (PEAKS) files.add('optics/capacity');
+	if (PARENTS) files.add('g4/resident-generation');
 	if (process.env.SPANS) files.add('gpu-photons/resident-display').add('diffuse/resident-exchange');
 	if (REPAIR === 'off') for (const [, file] of FORGET) files.add(file);
 	for (const file of files) {
@@ -885,6 +947,12 @@ try {
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
 			writeFileSync(`${dir}/draws.json`, JSON.stringify(draws, null, 1));
 			if (GPULOG) writeFileSync(`${dir}/gpu.json`, JSON.stringify(await gpuLog()));
+			if (PARENTS)
+				for (const [id, w] of workers) {
+					if (!/scene\.worker/.test(w.name)) continue;
+					const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__parentsLog && ({ log: __parentsLog, readers: __parentReaders })' }, id);
+					if (result?.value) writeFileSync(`${dir}/parents.json`, JSON.stringify(result.value, null, 1));
+				}
 		}
 		record.steps.push(clocks);
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
