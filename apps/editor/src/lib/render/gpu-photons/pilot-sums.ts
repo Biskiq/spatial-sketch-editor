@@ -434,7 +434,9 @@ export function createGpuPilotSums(options: {
 			own.buffers = own.buffers.filter((buffer) => !gone.has(buffer));
 			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases), hostGone: true });
 		};
-		/** Copies parts of buffers to the CPU in one go. */
+		let endWaits!: (came: false) => void;
+		const ending = new Promise<false>((resolve) => (endWaits = resolve));
+		/** Copies parts of buffers to the CPU in one go; `null` also when the session ends meanwhile. */
 		async function read(
 			parts: readonly { readonly from: GpuBuffer; readonly at?: number; readonly bytes: number }[],
 		): Promise<Uint32Array[] | null> {
@@ -456,7 +458,12 @@ export function createGpuPilotSums(options: {
 					at += bytes;
 				}
 				device!.queue.submit([encoder.finish()]);
-				await back.mapAsync(MAP_READ, 0, Math.max(16, total));
+				// Once the session ends nobody wants it, and a busy GPU may take long to get there.
+				const came = back.mapAsync(MAP_READ, 0, Math.max(16, total)).then(() => true);
+				if (!(await Promise.race([came, ending]))) {
+					came.catch(() => {});
+					return null;
+				}
 				const words = new Uint32Array(back.getMappedRange(0, Math.max(16, total))).slice();
 				back.unmap();
 				status = { ...status, mappedBytes: status.mappedBytes + total };
@@ -702,7 +709,7 @@ export function createGpuPilotSums(options: {
 
 		/** Runs one step of the session; `null` when it ended, failed or found no room. */
 		async function during<T>(work: (state: State) => Promise<T | null>): Promise<T | null> {
-			await opened;
+			await Promise.race([opened, ending]);
 			const state = standing;
 			if (!state || done || retiring || fault()) return fault() ? refuse(fault()!) : null;
 			busy++;
@@ -1478,6 +1485,7 @@ export function createGpuPilotSums(options: {
 			end() {
 				if (!done) {
 					done = true;
+					endWaits(false);
 					retire();
 				}
 				return empty;

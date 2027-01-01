@@ -174,6 +174,24 @@ describe('pilots that are ended while they are opened', () => {
 		expect(scratch().cpu).toBe(0);
 	}, 20_000);
 
+	it('do not keep a stopped plan waiting for what the GPU has yet to answer', async () => {
+		const { real, own, scratch, plan } = await opening();
+		const make = real.device.createBuffer.bind(real.device);
+		let asked = 0;
+		const maps: (() => void)[] = [];
+		(real.device as { createBuffer: unknown }).createBuffer = (descriptor: Parameters<typeof make>[0]) => {
+			const buffer = make(descriptor);
+			if (descriptor.label === 'gpu-pilot-sums:read')
+				(buffer as { mapAsync: unknown }).mapAsync = () => (asked++, new Promise<void>((resolve) => maps.push(resolve)));
+			return buffer;
+		};
+		// Stopped only once it waits for an answer, which does not come.
+		const planned = await plan(own.pilots, () => asked > 0);
+		expect(asked).toBe(1);
+		expect(planned.ok).toBe(false);
+		expect(scratch().cpu).toBe(0);
+	}, 20_000);
+
 	it('do not wait for that until the GPU has said whether it has room', async () => {
 		const { real, own, scratch, pilotBytes, plan } = await opening();
 		let input: Parameters<typeof own.pilots> | null = null;

@@ -875,6 +875,9 @@ function trustedWs6AllocationReport(
 	};
 }
 
+/** How often a solve that waits for the GPU looks whether it was stopped. */
+const STOP_WATCH_MS = 4;
+
 /** The plan with targets of its own, where they have the form of any. */
 const withOwnTargets = (plan: Ws6ProductionPlan): Ws6ProductionPlan =>
 	plan.terminalTargets && validWs6SealedTerminalTargets(plan.terminalTargets)
@@ -3157,6 +3160,19 @@ async function runProductionSession(
 						endPilotSums = sums.end;
 					}
 				}
+				/** What `answer` brings. A stopped solve ends its pilots and so waits for no GPU. */
+				const endedOnStop = async <T>(session: PilotSession, answer: Promise<T>): Promise<T> => {
+					const watch = setInterval(() => {
+						if (!designStopped()) return;
+						clearInterval(watch);
+						void session.end();
+					}, STOP_WATCH_MS);
+					try {
+						return await answer;
+					} finally {
+						clearInterval(watch);
+					}
+				};
 				const giveUpSums = () => {
 					void sums?.end();
 					sums = null;
@@ -3175,12 +3191,15 @@ async function runProductionSession(
 						});
 					}
 					sliceClock.endUnit();
-					verdicts = await runResidentPilots({
-						session: sums,
-						sources: asked,
-						clock: sliceClock,
-						shouldStop: designStopped,
-					});
+					verdicts = await endedOnStop(
+						sums,
+						runResidentPilots({
+							session: sums,
+							sources: asked,
+							clock: sliceClock,
+							shouldStop: designStopped,
+						}),
+					);
 					sliceClock.beginUnit(SESSION_PHASE);
 					if (designStopped()) return failOpen(stoppedOutcome());
 					if (verdicts) recorded = true;
@@ -3240,7 +3259,7 @@ async function runProductionSession(
 				let pilotCells: Awaited<ReturnType<PilotSession['cells']>> = null;
 				if (sums) {
 					sliceClock.endUnit();
-					pilotCells = await sums.cells(WS6_ADAPTIVE_FLOOR_M);
+					pilotCells = await endedOnStop(sums, sums.cells(WS6_ADAPTIVE_FLOOR_M));
 					sliceClock.beginUnit(SESSION_PHASE);
 					if (designStopped()) return failOpen(stoppedOutcome());
 					if (!pilotCells) giveUpSums();
@@ -3513,7 +3532,7 @@ async function runProductionSession(
 				let spread: Awaited<ReturnType<PilotSession['spread']>> = null;
 				if (sums) {
 					sliceClock.endUnit();
-					spread = await sums.spread(regions, activeMesh);
+					spread = await endedOnStop(sums, sums.spread(regions, activeMesh));
 					sliceClock.beginUnit('ws6-validation-variance');
 					if (designStopped()) return failOpen(stoppedOutcome());
 					if (!spread) giveUpSums();
