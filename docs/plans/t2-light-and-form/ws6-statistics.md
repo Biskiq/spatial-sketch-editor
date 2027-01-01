@@ -46,6 +46,11 @@ inspect successive confidence intervals until one passes.
    can still be biased. Varying the pilots across independent end-to-end runs includes that
    variation. Record all withdrawals, unqualified ceilings and incomplete runs. Any required
    unavailable endpoint prevents qualification. Never condition on successful runs.
+6. A base may be committed to, and shown, before the fine plan stands. What is appended to it is then
+   chosen from pilots, frozen budgets and design data alone, never from what the base showed. Each
+   source goes on in its own stream, in whole turns of its aims and equally in all eight replicates.
+   Roots are pooled by number, not by a weight that was estimated. A base is provisional: its
+   support shows collapse only, and the one final look stays the one at the whole result.
 
 ## Calibration and a single final look
 
