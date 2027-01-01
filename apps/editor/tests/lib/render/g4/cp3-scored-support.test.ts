@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	addScoredRoots,
 	litCounts,
+	noScoredRoots,
 	scoredTable,
 	ScoredTally,
-	type ScoredRoots,
 } from '$lib/render/gpu-photons/scored-counts';
 import { NOTE_LEAF_BITS } from '$lib/render/gpu-photons/wgsl/scored-counts';
 import { NOTE_MANY_LEAVES, NOTE_NO_LEAF } from '$lib/render/gpu-photons/wgsl/resident-photons';
@@ -115,7 +115,7 @@ describe('WS6 scored roots', () => {
 				}
 			}
 		}
-		const counted: ScoredRoots = new Map();
+		const counted = noScoredRoots(table, R);
 		const own = {
 			key: table.key,
 			...litCounts(table, many, R),
@@ -126,12 +126,12 @@ describe('WS6 scored roots', () => {
 		};
 		expect(addScoredRoots(counted, own, table, R)).toBe(true);
 		const expected = cpu.read('sun', drawn)!;
-		expect(table.names.map((name) => Array.from(counted.get(name) ?? new Uint32Array(R)))).toEqual(
+		expect(table.names.map((_, goal) => Array.from(counted.subarray(goal * R, (goal + 1) * R)))).toEqual(
 			expected,
 		);
 		// Counts of other goals say nothing of these.
-		expect(addScoredRoots(new Map(), { ...own, key: 'other' }, table, R)).toBe(false);
-		expect(addScoredRoots(new Map(), { ...own, key: null, notes: null }, table, R)).toBe(false);
+		expect(addScoredRoots(noScoredRoots(table, R), { ...own, key: 'other' }, table, R)).toBe(false);
+		expect(addScoredRoots(noScoredRoots(table, R), { ...own, key: null, notes: null }, table, R)).toBe(false);
 	});
 
 	it('finds cells by their names where a trace numbered them otherwise', () => {
@@ -140,14 +140,14 @@ describe('WS6 scored roots', () => {
 		const notes = new Uint32Array(8).fill(0);
 		notes.fill(NOTE_NO_LEAF, 4, 8);
 		notes[4] = (traced.indexOf('a') | (1 << NOTE_LEAF_BITS)) >>> 0;
-		const counted: ScoredRoots = new Map();
+		const counted = noScoredRoots(table, 1);
 		addScoredRoots(
 			counted,
 			{ key: null, lit: [], counts: new Uint32Array(), notes, stride: 1, loose: new Uint32Array(), cellIds: traced },
 			table,
 			1,
 		);
-		expect([...counted.keys()]).toEqual(['tile:0']);
+		expect(table.names.filter((_, goal) => counted[goal])).toEqual(['tile:0']);
 	});
 
 	it('asks a root of every replicate, of every lit cell of a peak', () => {

@@ -62,6 +62,23 @@ export type GatherCellOwner = (
 	cell: number,
 ) => { readonly token: object; readonly slot: number } | null;
 
+/*
+ * Kept planes name the owners of their cells for as long as they are kept. These are made out here
+ * because one made where the light was gathered would hold all of that solve as well.
+ */
+
+/** Every cell is its own, of the light with this token. */
+export const ownCells =
+	(token: object): GatherCellOwner =>
+	(slot) => ({ token, slot });
+
+const ownersOf =
+	(tokens: readonly (object | null)[], slots: Uint32Array): GatherCellOwner =>
+	(cell) => {
+		const token = tokens[cell];
+		return token ? { token, slot: slots[cell]! } : null;
+	};
+
 /** Everything that the light of the skies of a World follows from. */
 export type SkyGather = {
 	readonly cells: GatherCells;
@@ -351,6 +368,18 @@ export function createKeptGather(options: {
 		}
 		return sum;
 	};
+	/** Registered from out here: a cache entry made where planes are taken over would hold that solve. */
+	const keep = (own: Kept) => {
+		kept = own;
+		capacity?.registerCache({
+			id: own.id,
+			owner: OWNER,
+			bytes: bytesOf(own),
+			recomputeCostMs: RECOMPUTE_MS,
+			evict: () => forget(own),
+			isPinned: () => own.readers > 0,
+		});
+	};
 
 	function kernel(device: GpuDevice) {
 		let ready = pipelines.get(device);
@@ -536,10 +565,7 @@ export function createKeptGather(options: {
 									slots[cell] = cell;
 								}
 							}
-							map.set(place.source, (cell: number) => {
-								const token = tokens[cell];
-								return token ? { token, slot: slots[cell]! } : null;
-							});
+							map.set(place.source, ownersOf(tokens, slots));
 						}
 						return map;
 					},
@@ -651,9 +677,7 @@ export function createKeptGather(options: {
 				const evidenceLease = chargeKept();
 				const ownToken = {};
 				const provenanceByPlace = places.map(
-					(place): GatherCellOwner =>
-						now.provenanceBySource?.get(place.source) ??
-						((cell: number) => ({ token: ownToken, slot: cell })),
+					({ source }) => now.provenanceBySource?.get(source) ?? ownCells(ownToken),
 				);
 				const own: Kept = {
 					...now,
@@ -674,15 +698,7 @@ export function createKeptGather(options: {
 					free({ ...own, leases: [lease, going] });
 					return false;
 				}
-				kept = own;
-				capacity?.registerCache({
-					id: own.id,
-					owner: OWNER,
-					bytes: bytesOf(own),
-					recomputeCostMs: RECOMPUTE_MS,
-					evict: () => forget(own),
-					isPinned: () => own.readers > 0,
-				});
+				keep(own);
 				return true;
 			};
 			return {

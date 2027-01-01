@@ -686,6 +686,24 @@ export function createGpuResidentPhotons(options: {
 		for (const table of scene.shared) table.release();
 	};
 
+	/**
+	 * Out here, and not where the snapshot is made: what a cache is registered with lives for as long as
+	 * the cache does, and in there it would hold the whole solve that traced the light.
+	 */
+	const registerRepairSnapshot = (entry: RepairSnapshot, ownBytes: number) => {
+		const { cacheId, light, slotKey } = entry;
+		capacity?.registerCache({
+			id: cacheId,
+			owner: OWNER,
+			bytes: { gpu: ownBytes + light.bytes, cpu: 0 },
+			// Others may read the same light, and then it stays.
+			frees: (gone) => ({ gpu: ownBytes + freedWith(gone, light, cacheId), cpu: 0 }),
+			recomputeCostMs: 1200,
+			isPinned: () => entry.inUse > 0,
+			evict: () => dropRepairSnapshot(slotKey),
+		});
+	};
+
 	const dropRepairSnapshot = (slotKey: string) => {
 		const snap = repairBySlot.get(slotKey);
 		if (!snap) return;
@@ -1972,19 +1990,7 @@ export function createGpuResidentPhotons(options: {
 					};
 					repairBySlot.set(slotKey, entry);
 					repairGpuTotal += own + light.bytes;
-					capacity?.registerCache({
-						id: cacheId,
-						owner: OWNER,
-						bytes: { gpu: own + light.bytes, cpu: 0 },
-						// Others may read the same light, and then it stays.
-						frees: (gone) => ({
-							gpu: own + freedWith(gone, light, cacheId),
-							cpu: 0,
-						}),
-						recomputeCostMs: 1200,
-						isPinned: () => entry.inUse > 0,
-						evict: () => dropRepairSnapshot(slotKey),
-					});
+					registerRepairSnapshot(entry, own);
 				};
 
 				// Kept for a repair: only what the GPU itself settled. Roots that the CPU is about to finish are

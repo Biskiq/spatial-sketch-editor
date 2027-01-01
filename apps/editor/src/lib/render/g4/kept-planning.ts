@@ -1,9 +1,9 @@
 /**
- * G4 C1d · Incremental planning, display footprint, objective incidence, and sealed plan cache.
+ * G4 C1d · Incremental planning, display footprint and objective incidence.
  *
  * Uses the single immutable `ResidentPageDirectory` (`g4/resident-pages.ts`) and its memoized
  * `diffPageDirectories` to carry dirty sets from covered fragments through display footprints,
- * objective incidence, and sealed production plans without scanning untouched charts.
+ * and objective incidence without scanning untouched charts.
  */
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
@@ -12,16 +12,7 @@ import type {
 	Ws6ValidationRegionSummary,
 	Ws6ValidationRegions,
 } from './ws6-adaptive-mesh';
-import type { Ws6ProductionPlan } from './ws6-allocation';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
-
-export type KeptPlanningStats = {
-	readonly reusedCharts: number;
-	readonly rebuiltCharts: number;
-	readonly visitedLeaves: number;
-	readonly totalLeaves: number;
-	readonly sealedReused: boolean;
-};
 
 export type KeptPlanningState = {
 	readonly directory: ResidentPageDirectory;
@@ -41,9 +32,6 @@ export type KeptPlanningState = {
 	readonly regionSummarySignature?: string | null;
 	/** Retained operator topologies when mesh directory is unchanged across edits/Undo. */
 	readonly topologies?: Ws6KeptTopologies | null;
-	/** Last sealed production plan and its canonical input key. */
-	readonly sealedKey: string | null;
-	readonly sealedPlan: Ws6ProductionPlan | null;
 	readonly bytes: number;
 };
 
@@ -337,7 +325,6 @@ export function keptPlanningBytes(state: KeptPlanningState | null): number {
 		: 0;
 	const summaryBytes = state.regionSummariesById ? 160 * state.regionSummariesById.size : 0;
 	const patchBytes = state.leafPatchKeys ? 48 * Object.keys(state.leafPatchKeys).length : 0;
-	const sealedBytes = state.sealedKey ? 2 * state.sealedKey.length + 4096 : 0;
 	return (
 		128 * fpCount +
 		64 * state.chartRevision.size +
@@ -347,7 +334,6 @@ export function keptPlanningBytes(state: KeptPlanningState | null): number {
 		validationBytes +
 		summaryBytes +
 		patchBytes +
-		sealedBytes +
 		4096
 	);
 }

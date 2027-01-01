@@ -337,8 +337,6 @@ describe('CP3C.1 P1.3 & P1.4 production A+B vs A+B+B′ locality and Neumann rec
 					validationRegions: regions,
 					votesKey: '[]',
 					topologies: { open: keptTops.open, closed: keptTops.closed },
-					sealedKey: null,
-					sealedPlan: null,
 					bytes: 0,
 				});
 				return {
@@ -540,8 +538,6 @@ describe('CP3C.1 P1.3 & P1.4 production A+B vs A+B+B′ locality and Neumann rec
 			chartRevision: fpCold.chartRevision,
 			leafToRegions: new Map(),
 			regionToLeaves: new Map(),
-			sealedKey: null,
-			sealedPlan: null,
 			bytes: 0,
 		});
 		const regCold = drainMesh(
@@ -562,8 +558,6 @@ describe('CP3C.1 P1.3 & P1.4 production A+B vs A+B+B′ locality and Neumann rec
 			validationRegions: regCold,
 			regionSummariesById: new Map(sumCold.regions.map((r) => [r.regionId, r] as const)),
 			regionSummarySignature: ws6RegionSummarySignature(emptySpread.channelCount, emptySpread.spread),
-			sealedKey: null,
-			sealedPlan: null,
 			bytes: 0,
 		};
 		const regMove = drainMesh(
@@ -645,8 +639,6 @@ describe('CP3C.1 P1.3 & P1.4 production A+B vs A+B+B′ locality and Neumann rec
 				regionSummariesById: null,
 				regionSummarySignature: null,
 				topologies: null,
-				sealedKey: null,
-				sealedPlan: null,
 				bytes: 0,
 			});
 			if (interrupted) return;
@@ -800,8 +792,6 @@ describe('CP3C.1 P1.5 bounded provenance history & OpticalCapacity planning acco
 			validationRegions: regions,
 			votesKey: '[]',
 			topologies: keptTops,
-			sealedKey: 'sealed:cap',
-			sealedPlan: null,
 			bytes: 0,
 		};
 		const expectedBytes = keptPlanningBytes(state);

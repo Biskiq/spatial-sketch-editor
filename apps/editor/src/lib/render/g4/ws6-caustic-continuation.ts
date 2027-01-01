@@ -178,7 +178,12 @@ import {
 import { summarizeWs6Accuracy, type Ws6AccuracySummary } from './ws6-accuracy-summary';
 import { Ws6ScoredRoots } from './ws6-scored-roots';
 import { ws6GoalNames, ws6UnprovenObjectives, type Ws6SlotRoots } from './ws6-scored-support';
-import { addScoredRoots, scoredTable, type ScoredRoots } from '../gpu-photons/scored-counts';
+import {
+	addScoredRoots,
+	noScoredRoots,
+	scoredTable,
+	type ScoredRoots,
+} from '../gpu-photons/scored-counts';
 import {
 	reconcileWs6TerminalChecks,
 	type Ws6TerminalReconciliation,
@@ -1819,10 +1824,16 @@ async function runProductionSession(
 			relightPinned = false;
 		}
 	};
+	/**
+	 * Lets go of the tables that only the steps of this session read. What it published calls back into
+	 * it for as long as it is shown, and would hold them all until then.
+	 */
+	let dropTables: (() => void) | null = null;
 	const performRelease = () => {
 		if (released) return;
 		released = true;
 		continuationStopped = true;
+		dropTables?.();
 		gatheredLight?.release();
 		forwardBlocks?.release();
 		dropLights();
@@ -3457,8 +3468,6 @@ async function runProductionSession(
 						regionSummariesById: null,
 						regionSummarySignature: null,
 						topologies: prevPlanning?.topologies ?? null,
-						sealedKey: prevPlanning?.sealedKey ?? null,
-						sealedPlan: prevPlanning?.sealedPlan ?? null,
 						bytes: 0,
 					});
 				}
@@ -3731,47 +3740,22 @@ async function runProductionSession(
 						: {}),
 					...(adaptiveRefinement ? { partitionRefinement: adaptiveRefinement } : {}),
 				};
-				const sealedKey = JSON.stringify({
-					replicateCount: WS6_REPLICATE_COUNT,
+				const sealing = ws6ProductionPlanSteps({
 					sources: planSources,
-					flags: planFlags,
+					replicateCount: WS6_REPLICATE_COUNT,
+					...planFlags,
 				});
-				const prevPlanningSeal = designs?.planning() ?? null;
-				let allocatedPlan =
-					prevPlanningSeal?.sealedKey === sealedKey ? prevPlanningSeal.sealedPlan : null;
-				if (allocatedPlan) {
-					const intact = await verifyPlan(allocatedPlan);
-					if (!intact) return failOpen(cancelled());
-					// The solve would refuse it, now and each time that it was found here again.
-					allocatedPlan = intact.ok ? intact.plan : null;
-				}
-				if (!allocatedPlan) {
-					const sealing = ws6ProductionPlanSteps({
-						sources: planSources,
-						replicateCount: WS6_REPLICATE_COUNT,
-						...planFlags,
-					});
-					const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
-					if (!sealed) return failOpen(cancelled());
-					const created = sealed.value;
-					if (!created.ok)
-						return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
-					allocatedPlan = created.plan;
-				}
+				const sealed = await runCooperativeSteps(sealing, sliceClock, halted);
+				if (!sealed) return failOpen(cancelled());
+				const created = sealed.value;
+				if (!created.ok)
+					return failOpen(refuse('withheld', 'ws6-allocation-invalid-plan', created.message));
+				const allocatedPlan = created.plan;
 				if (designs) {
 					const dirNow = buildResidentPageDirectory(activeMesh);
-					if (prevPlanningSeal && prevPlanningSeal.directory === dirNow) {
-						designs.keepPlanning({
-							...prevPlanningSeal,
-							sealedKey,
-							sealedPlan: withOwnTargets(allocatedPlan),
-						});
-					} else {
-						const fpNow = incrementalDisplayFootprints(
-							dirNow,
-							WS6_DISPLAY_FOOTPRINT_M,
-							prevPlanningSeal,
-						);
+					const kept = designs.planning();
+					if (kept?.directory !== dirNow) {
+						const fpNow = incrementalDisplayFootprints(dirNow, WS6_DISPLAY_FOOTPRINT_M, kept);
 						const emptyIncidence = buildObjectiveIncidence([]);
 						designs.keepPlanning({
 							directory: dirNow,
@@ -3781,9 +3765,7 @@ async function runProductionSession(
 							leafToRegions: emptyIncidence.leafToRegions,
 							regionToLeaves: emptyIncidence.regionToLeaves,
 							validationRegions: null,
-							topologies: prevPlanningSeal?.topologies ?? null,
-							sealedKey,
-							sealedPlan: withOwnTargets(allocatedPlan),
+							topologies: kept?.topologies ?? null,
 							bytes: 0,
 						});
 					}
@@ -4272,9 +4254,9 @@ async function runProductionSession(
 				drawn: readonly number[] | undefined,
 			): Ws6SlotRoots | null => {
 				if (!scoring) return null;
-				const { table, roots } = scoring;
+				const { roots } = scoring;
 				const own = residentScored.get(sourceId);
-				if (own !== undefined) return own && ((slot, r) => own.get(table.names[slot]!)?.[r] ?? 0);
+				if (own !== undefined) return own && ((slot, r) => own[slot * replicates + r]!);
 				const counted = drawn && roots?.read(sourceId, drawn);
 				return counted ? (slot, r) => counted[slot]![r]! : null;
 			};
@@ -4584,6 +4566,12 @@ async function runProductionSession(
 		let scoring = await openScoringOfPlan();
 		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
 		const residentScored = new Map<string, ScoredRoots | null>();
+		dropTables = () => {
+			scoring = null;
+			residentScored.clear();
+			terminalEvidence = null;
+			planarFields = null;
+		};
 		const sortedLeafDomains = (() => {
 			const byId = new Map(
 				activeMesh.cells
@@ -4786,7 +4774,7 @@ async function runProductionSession(
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
 			const before = residentScored.get(sourceId);
 			if (scoring && before !== null) {
-				const counted: ScoredRoots = before ?? new Map();
+				const counted = before ?? noScoredRoots(scoring.table, replicates);
 				const said = !!res.scored && addScoredRoots(counted, res.scored, scoring.table, replicates);
 				residentScored.set(sourceId, said ? counted : null);
 			}
@@ -5092,9 +5080,8 @@ async function runProductionSession(
 			sliceClock.beginUnit(SESSION_PHASE);
 			if (!light) return 'stopped';
 			if ('refused' in light) return light.refused;
-			const late = lateSolveOf(light, sharedCapacity, (bytes) => {
-				observers.onLightBrought?.(bytes);
-			});
+			// Not wrapped here: the light outlives this session, which a function made here would hold.
+			const late = lateSolveOf(light, sharedCapacity, observers.onLightBrought);
 			// It may be told only now. The solver keeps lights to go on from, and must not keep this one.
 			if (gatheredPlanes?.failed()) {
 				late.letGo();

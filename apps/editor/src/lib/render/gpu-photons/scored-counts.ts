@@ -60,7 +60,7 @@ export function scoredTable(
 export type ScoredOfLight = {
 	/** Of the goals that the kernel counted by; `null` where it knew none. */
 	readonly key: string | null;
-	/** The goals that the kernel saw lit, and `[at][replicate]` roots of each. */
+	/** The goals that the kernel saw lit, in the order of their numbers, and `[at][replicate]` roots of each. */
 	readonly lit: readonly string[];
 	readonly counts: Uint32Array;
 	/** Root notes, `stride` to a replicate, where not every root was counted by the kernel. */
@@ -92,8 +92,15 @@ export function litCounts(
 	return { lit: lit.map((goal) => table.names[goal]!), counts };
 }
 
-/** Roots of one source that lit each goal in each replicate, by the name of the goal. */
-export type ScoredRoots = Map<string, Uint32Array>;
+/**
+ * Roots of one source that lit each goal of a table in each replicate, `[goal * replicates + replicate]`.
+ * Numbers in one piece: a World has hundreds of thousands of goals, and an object for each of them and
+ * each source is a sixth of a gigabyte of the heap that all threads of a page share.
+ */
+export type ScoredRoots = Uint32Array;
+
+export const noScoredRoots = (table: ScoredTable, replicates: number): ScoredRoots =>
+	new Uint32Array(table.goals * replicates);
 
 /** Adds what one trace counted; false where it cannot say what these goals were lit by. */
 export function addScoredRoots(
@@ -104,16 +111,14 @@ export function addScoredRoots(
 ): boolean {
 	if (own.key !== null && own.key !== table.key) return false;
 	if (own.key === null && !own.notes) return false;
-	const add = (name: string, replicate: number, count: number) => {
-		let roots = into.get(name);
-		if (!roots) into.set(name, (roots = new Uint32Array(replicates)));
-		roots[replicate]! += count;
-	};
-	for (const [at, name] of own.lit.entries())
-		for (let r = 0; r < replicates; r++) {
-			const count = own.counts[at * replicates + r]!;
-			if (count) add(name, r, count);
-		}
+	// The same key names the same goals in the same order.
+	let goal = 0;
+	for (const [at, name] of own.lit.entries()) {
+		while (goal < table.goals && table.names[goal] !== name) goal++;
+		if (goal === table.goals) return false;
+		for (let r = 0; r < replicates; r++)
+			into[goal * replicates + r]! += own.counts[at * replicates + r]!;
+	}
 	if (!own.notes && !own.loose.length) return true;
 	// Notes number the cells of their trace; the table may number them otherwise.
 	const cellAt =
@@ -135,9 +140,9 @@ export function addScoredRoots(
 			tally.lit(replicate, word & NOTE_LEAF_MASK, word >>> NOTE_LEAF_BITS);
 		}
 	}
-	const { lit, counts } = litCounts(table, dense, replicates);
-	for (const [at, name] of lit.entries())
-		for (let r = 0; r < replicates; r++) add(name, r, counts[at * replicates + r]!);
+	for (let r = 0; r < replicates; r++)
+		for (let own = 0; own < table.goals; own++)
+			into[own * replicates + r]! += dense[r * table.goals + own]!;
 	return true;
 }
 

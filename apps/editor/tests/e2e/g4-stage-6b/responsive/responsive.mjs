@@ -2,19 +2,21 @@
 // on the detached Preview, during a cold solve, an object drag, its reversal and the change of view.
 //
 //   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [WORLD=gallery|hall] [STEPS=cold,drag,reverse,preview,stage]
-//   [SECONDS=8] [BURST=<ms moving>,<ms resting>] [LIMIT=150] [RAW=1] node responsive.mjs <tag>
+//   [SECONDS=8] [BURST=<ms moving>,<ms resting>] [LIMIT=150] [RAW=1] [HEAPS=1] node responsive.mjs <tag>
 //
 // Every pointer event is followed to the frame that shows it, and that frame until the GPU says it is done:
 // what is told is `input → done`, not the time on the page's thread. `G4=off` is the same editor without
-// focused light, for the 10% rule. Runs on a busy machine say so in `load`, and prove nothing.
+// focused light, for the 10% rule. `HEAPS=1` adds what each thread holds and where it comes from, and
+// slows them all: its times are not to be told. Runs on a busy machine say so in `load`, and prove nothing.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { watchHeaps } from './heaps.mjs';
 
 const own = fileURLToPath(new URL('../../../..', import.meta.url)).replace(/\/$/, '');
-const { OUT, ED = own, G4 = 'on', WORLD = 'gallery', STEPS = 'cold,drag,reverse,preview,stage', SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW } = process.env;
+const { OUT, ED = own, G4 = 'on', WORLD = 'gallery', STEPS = 'cold,drag,reverse,preview,stage', SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW, HEAPS } = process.env;
 const [tag] = process.argv.slice(2);
 const [MOVE, REST] = BURST.split(',').map(Number);
 if (!OUT || !tag) throw new Error('OUT and a tag are needed.');
@@ -42,8 +44,9 @@ const server = await createServer({
 	logLevel: 'error',
 });
 await server.listen();
+const PORT = 9300 + (process.pid % 600);
 const browser = await chromium.launch({
-	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
+	args: [...(HEAPS ? [`--remote-debugging-port=${PORT}`] : []), '--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 });
 const out = {
 	tag, G4, WORLD, sha: git('rev-parse', 'HEAD'), dirty: git('status', '--short', '--', 'src') !== '',
@@ -174,6 +177,7 @@ function told({ frames, work, gaps, inputs }, spans, from, to) {
 	};
 }
 
+const heaps = HEAPS ? await watchHeaps(PORT) : null;
 try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
 	page.on('console', (m) => (m.type() === 'error' || /destroy|validation|invalid/i.test(m.text())) && out.errors.push(m.text().slice(0, 500)));
@@ -283,15 +287,18 @@ try {
 		const to = await now();
 		const seen = await page.evaluate(() => structuredClone(window.seen));
 		const row = { name, ...clocks, ...told(seen, spans, from, to), state: await state(which) };
+		if (heaps) row.heaps = await heaps.kept();
 		if (RAW) writeFileSync(`${OUT}/${tag}-${name}.raw.json`, JSON.stringify({ spans, ...seen }));
 		out.steps.push(row);
 		out.load.push(loadavg());
 		save();
-		const { state: last, ...brief } = row;
+		const { state: last, heaps: _, ...brief } = row;
 		console.log(tag, JSON.stringify({ ...brief, wrong: last?.wrong, slotWaitMs: Math.round(last?.device?.slotWaitMs ?? 0), groups: last?.device?.groups }));
 		if (clocks.settled === null) process.exitCode = 1;
 	}
 } finally {
+	if (heaps) out.heapLog = heaps.log;
+	heaps?.close();
 	out.load.push(loadavg());
 	save();
 	if (out.errors.length) console.log('errors', out.errors.length, JSON.stringify([...new Set(out.errors)].slice(0, 6)));

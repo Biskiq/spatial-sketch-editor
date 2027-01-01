@@ -13,7 +13,7 @@ import { U_BAND_STRIDE } from '$lib/render/g4/u-receiver-table';
 import { NODE_BAND, projectSpectralBundle, spectralBundleStride } from '$lib/render/g4/wavelength-lanes';
 import { openCausticContinuation, type ForwardTracerSetup } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuResidentPhotons } from '$lib/render/gpu-photons/resident-photons';
-import { addScoredRoots, scoredTable, type ScoredRoots } from '$lib/render/gpu-photons/scored-counts';
+import { addScoredRoots, noScoredRoots, scoredTable } from '$lib/render/gpu-photons/scored-counts';
 import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { reflectsBroadly } from '$lib/render/g4/reflected-gather';
@@ -205,11 +205,11 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		};
 		/** Counts that differ, as a share of all counts, and how many are above the CPU's. */
 		const countedAs = (result: ResidentPhotonSourceResult) => {
-			const theirs: ScoredRoots = new Map();
+			const theirs = noScoredRoots(table, replicates);
 			if (!result.scored || !addScoredRoots(theirs, result.scored, table, replicates)) return { apart: 1, above: -1 };
 			let [all, apart, above] = [0, 0, 0];
 			for (const [i, count] of counted.entries()) {
-				const own = theirs.get(table.names[i % goals.length]!)?.[Math.floor(i / goals.length)] ?? 0;
+				const own = theirs[(i % goals.length) * replicates + Math.floor(i / goals.length)]!;
 				all += count;
 				apart += Math.abs(own - count);
 				above += Number(own > count);

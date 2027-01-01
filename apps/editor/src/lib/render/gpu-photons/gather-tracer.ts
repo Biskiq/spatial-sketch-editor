@@ -43,7 +43,9 @@ import type { OpticalCapacity } from '../optics/capacity';
 import {
 	createKeptGather,
 	describeSkies,
+	ownCells,
 	skyEvidenceWords,
+	type GatherCellOwner,
 	type GatherGrid,
 	type SkyGather,
 } from './kept-gather';
@@ -324,10 +326,7 @@ export function createGpuGatherTracer(options: {
 		const gathered = new Map<number, number>();
 		let placeOf: ReadonlyMap<number, number> = new Map();
 		const gatherToken = {};
-		let provenanceBySource: ReadonlyMap<
-			number,
-			(cell: number) => { readonly token: object; readonly slot: number } | null
-		> = new Map();
+		let provenanceBySource: ReadonlyMap<number, GatherCellOwner> = new Map();
 		if (keep) {
 			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
 			const noteWords = 4 + 4 * tracked;
@@ -344,9 +343,7 @@ export function createGpuGatherTracer(options: {
 				skies: () =>
 					skies?.places.every(({ source }) => gathered.get(source) === cells.count) ? skies : null,
 				provenanceOf: (source: number) => ({
-					cellOwner:
-						provenanceBySource.get(source) ??
-						((cell: number) => ({ token: gatherToken, slot: cell })),
+					cellOwner: provenanceBySource.get(source) ?? ownCells(gatherToken),
 				}),
 			});
 			uniforms.set([base.planeRow, cells.count, noteWords], 16);
@@ -365,17 +362,10 @@ export function createGpuGatherTracer(options: {
 				};
 			if (input.samples && sheetPaths.length > 0) {
 				const baseSkies = describeSkies({ ...input, ...base, samples: input.samples });
-				const coldProv = new Map<
-					number,
-					(cell: number) => { readonly token: object; readonly slot: number } | null
-				>(
-					baseSkies.places.map(({ source }) => [
-						source,
-						(cell: number) => ({ token: gatherToken, slot: cell }),
-					]),
+				provenanceBySource = new Map(
+					baseSkies.places.map(({ source }) => [source, ownCells(gatherToken)]),
 				);
-				provenanceBySource = coldProv;
-				skies = { ...baseSkies, provenanceBySource: coldProv };
+				skies = { ...baseSkies, provenanceBySource };
 				const words = new Uint32Array(table.buffer, table.byteOffset, table.length);
 				for (const { source, evidence } of skies.places)
 					words[4 * (base.planeRow + source) + 2] = evidence + 1;
