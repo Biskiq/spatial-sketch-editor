@@ -15,6 +15,22 @@ The one formal v2 run passed every gate. It qualifies [62 totals of 553](../../.
 
 On fixed v1 surfaces, production is 7.50% and 8.20% below forward in Gallery and Hall. Pane termination is a large contributor in interacting ablations. Aggregate cancellation leaves local discrepancies. CP08 and CP17 own production exchange work. CP05 retains independent qualification.
 
+<a id="returned-light-transfer"></a>
+**Returned light: CP08 leaves the deficit as it is and hands its repair to CP17.** CP08 moves the exchange to the device at fixed physics, and a repair changes the operator, so an equal result is the proof that CP08 owes and a smaller deficit would be a fault in it. CP08 claims no accuracy of returned light. The [measured causes](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md) interact and do not add up: light that ends at panes (−13.18% Gallery, −10.19% Hall, each alone), light that leaves from anywhere on a patch that a pane divides (+6.90%, +0.91%), glass bodies passed straight, gloss, and the flat first bounce.
+
+CP17 closes this when all of the following hold, for the independent reviewer of CP08 to confirm or change:
+
+| Criterion | Today |
+| --- | --- |
+| Exchange passes through panes and patches are split at them, in one change. | Neither |
+| Returned lumens over the frozen v1 surfaces (60 Gallery, 99 Hall) within 1% of the full reference, with the whole 95% interval inside, both Worlds | −7.50% ±0.03, −8.20% ±0.04 |
+| No surface off by over 3% beyond 3 errors, or each that is has a named and bounded cause. No total stands in for this | 48 of 60, 80 of 99 |
+| The reveal that a pane divides within 3% | +31% |
+| Sampling told apart from bias by the same surfaces at more rays, both Worlds | Gallery only |
+| Glass bodies, gloss and the roughness maps that `surfaceShading` ignores measured again after that change, each with its share | Before it only |
+| What publication and display add, measured on what is drawn | Not measured |
+| The D1 certificate, energy balance and CPU/GPU parity hold on the new operator, and the withheld `caustic-readback` stays withheld until its own gate passes | Hold on the present operator |
+
 ## Historical evidence
 
 All instructions, next steps and status claims in the checkpoint records below describe their pinned work. They do not dispatch another pass. See the [earlier C2 dispatch and commands](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
