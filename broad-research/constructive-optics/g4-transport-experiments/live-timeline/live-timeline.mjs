@@ -45,7 +45,7 @@
 // A GPU view refusal stops the run. ALLOW_FALLBACK=1 records it and continues for diagnosis only.
 import { measureStep, observeDraws } from './timeline-clocks.mjs';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, release, totalmem } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -404,6 +404,8 @@ if (DIGEST)
 					const list = (own.lists[query.get('name')] ??= { count: +query.get('count'), hash: createHash('sha256') });
 					const parts = await Array.fromAsync(request);
 					for (const part of parts) list.hash.update(part);
+					// DIGEST=slots keeps those lists whole, a line to a request, so that two runs can be compared value by value.
+					if (DIGEST === 'slots' && query.get('name').endsWith('/slots')) appendFileSync(`${dir}/digest-${query.get('solve')}-${query.get('name').replace(/\W/g, '-')}.jsonl`, Buffer.concat([...parts, Buffer.from('\n')]));
 					// A single value is kept, so that a difference can be read: a long one in a file of its own.
 					if (list.count === 1) {
 						const text = Buffer.concat(parts).toString();
