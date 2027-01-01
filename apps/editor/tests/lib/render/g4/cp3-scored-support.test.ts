@@ -17,6 +17,9 @@ import {
 	ws6UnprovenObjectives,
 	ws6UnprovenObjectivesSteps,
 } from '$lib/render/g4/ws6-scored-support';
+import { holdDeferredScoring, scoredOfBlock } from '$lib/render/g4/ws6-deferred-scoring';
+import { createOpticalCapacity } from '$lib/render/optics/capacity';
+import { drainSteps } from '$lib/render/optics/cooperative';
 import { Ws6ScoredRoots } from '$lib/render/g4/ws6-scored-roots';
 import { terminalSlots, terminalSlotsSteps } from '$lib/render/g4/resident-solve';
 import {
@@ -288,5 +291,158 @@ describe('a World with many goals', () => {
 			const sealed = paused(sealWs6TerminalTargetsSteps({ ...many, sourceIds })).value!;
 			expect(ws6SealedTargetSources(sealed)).toEqual(sourceIds);
 		}
+	});
+});
+
+describe('roots of a base, counted once the goals are named', () => {
+	const words = (root: [number, number][]) =>
+		root.map(([cell, mask]) => (cell | (mask << NOTE_LEAF_BITS)) >>> 0);
+	/** What a trace leaves that knows no goals: notes, and the roots that no note can name. */
+	const traced = (roots: [number, number][][][], stride: number) => {
+		const notes = new Uint32Array(R * stride * 8);
+		const loose: number[] = [];
+		for (const [r, own] of roots.entries())
+			for (const [i, root] of own.entries()) {
+				const at = 8 * (r * stride + i) + 4;
+				notes.fill(NOTE_NO_LEAF, at, at + 4);
+				if (root.length <= 4) notes.set(words(root), at);
+				else {
+					notes[at] = NOTE_MANY_LEAVES;
+					loose.push(r, root.length, ...words(root));
+				}
+			}
+		return {
+			key: null,
+			lit: [],
+			counts: new Uint32Array(),
+			notes,
+			stride,
+			loose: Uint32Array.from(loose),
+			cellIds: CELLS,
+		};
+	};
+	const blockOf = (roots: [number, number][][]) => {
+		let end = 0;
+		return {
+			leaves: {
+				names: CELLS,
+				place: new Uint32Array(roots.flatMap((root) => root.map(([cell]) => cell))),
+				sums: new Float64Array(
+					roots.flatMap((root) => root.flatMap(([, mask]) => [0, 1, 2].map((c) => (mask >> c) & 1))),
+				),
+				ends: Uint32Array.from(roots, (root) => (end += root.length)),
+			} as never,
+			count: roots.length,
+		};
+	};
+	const draw = (stride = 64) => Array.from({ length: R }, () => rootsOf(stride));
+	const MiB = 2 ** 20;
+	const room = (cpu = 64 * MiB) => createOpticalCapacity({ gpu: MiB, cpu });
+	const cellOf = new Map(CELLS.map((id, i) => [id, i]));
+	const expected = (...looks: [number, number][][][][]) => {
+		const cpu = new Ws6ScoredRoots(targets, CELLS);
+		for (const roots of looks)
+			for (const [r, own] of roots.entries()) cpu.add('sun', r, blockOf(own));
+		return cpu.read('sun', new Array(R).fill(looks.length * looks[0]![0]!.length))!.flat();
+	};
+
+	it('gives what would have been counted at once, whoever traced them', () => {
+		const table = tableOf();
+		const [first, second] = [draw(), draw()];
+		expect(first.flat().some((root) => root.length > 4)).toBe(true);
+		const capacity = room();
+		const later = holdDeferredScoring({ replicates: R, capacity });
+		expect(later.keep('sun', { firstOrdinal: 0, count: 64 }, traced(first, 64))).toBe(true);
+		// The GPU gave up here: the CPU goes on, one replicate after another.
+		for (const [r, own] of second.entries())
+			expect(
+				later.keep(
+					'sun',
+					{ firstOrdinal: 64, count: 64, only: r },
+					scoredOfBlock(r, blockOf(own), CELLS, cellOf),
+				),
+			).toBe(true);
+		expect(later.countable('sun', 128)).toBe(true);
+		expect(capacity.stats().used.cpu).toBe(later.bytes());
+		expect(later.bytes()).toBeGreaterThan(R * 64 * 32);
+		const counted = drainSteps(later.countSteps('sun', table, 128))!;
+		expect([...counted]).toEqual(expected(first, second));
+		// What is counted needs no words any more.
+		expect(capacity.stats().used.cpu).toBe(0);
+		expect(later.countable('sun', 128)).toBe(false);
+
+		// Goals of a finer World name the same cells otherwise.
+		const turned = [...CELLS].reverse();
+		const again = holdDeferredScoring({ replicates: R, capacity: null });
+		again.keep('sun', { firstOrdinal: 0, count: 64 }, traced(first, 64));
+		const other = scoredTable(
+			terminalSlots(CELLS.length, {
+				...targets,
+				objectives: targets.objectives.map((o) => ({
+					...o,
+					leaves: o.leaves.map((leaf) => turned.indexOf(CELLS[leaf]!)),
+				})),
+			}),
+			turned,
+			table.names,
+		);
+		expect([...drainSteps(again.countSteps('sun', other, 64))!]).toEqual(expected(first));
+	});
+
+	it('loses a source, and only that one, when its words cannot all be held', () => {
+		const roots = draw();
+		const whole = traced(roots, 64);
+		const keep = (own: object | undefined, range = { firstOrdinal: 0, count: 64 }, cpu = 64 * MiB) => {
+			const capacity = room(cpu);
+			const later = holdDeferredScoring({ replicates: R, capacity });
+			expect(later.keep('sky', { firstOrdinal: 0, count: 64 }, whole)).toBe(cpu > 30000);
+			expect(later.keep('sun', range, own as never)).toBe(false);
+			expect(later.countable('sky', 64)).toBe(cpu > 30000);
+			expect(later.countable('sun', 64)).toBe(false);
+			expect(drainSteps(later.countSteps('sun', tableOf(), 64))).toBeNull();
+			// Nothing that comes after makes it whole again.
+			expect(later.keep('sun', { firstOrdinal: 64, count: 64 }, whole)).toBe(false);
+			return later.lossOf('sun');
+		};
+		expect(keep(undefined)).toBe('no-records');
+		expect(keep({ ...whole, notes: null })).toBe('no-records');
+		expect(keep({ ...whole, key: 'goals of a pilot' })).toBe('no-records');
+		expect(keep({ ...whole, loose: new Uint32Array() })).toBe('unnamed-roots');
+		expect(keep(whole, { firstOrdinal: 64, count: 64 })).toBe('range');
+		expect(keep(whole, { firstOrdinal: 0, count: 32 })).toBe('range');
+		expect(keep(whole, undefined, 1000)).toBe('capacity');
+	});
+
+	it('does not count a source of which a replicate or a look is missing', () => {
+		const later = holdDeferredScoring({ replicates: R, capacity: null });
+		const [first, second] = [draw(), draw()];
+		for (const r of [0, 1, 2, 3, 4, 5, 6])
+			later.keep('sun', { firstOrdinal: 0, count: 64, only: r }, scoredOfBlock(r, blockOf(first[r]!), CELLS, cellOf));
+		expect(drainSteps(later.countSteps('sun', tableOf(), 64))).toBeNull();
+		// Dark roots count as roots: that a source lit nothing has to be seen, not assumed.
+		expect(later.countable('moon', 64)).toBe(false);
+		later.keep('moon', { firstOrdinal: 0, count: 64 }, traced(draw().map((own) => own.map(() => [])), 64));
+		expect([...drainSteps(later.countSteps('moon', tableOf(), 64))!].every((n) => n === 0)).toBe(true);
+		// A source that is traced again starts over.
+		later.forget('sun');
+		later.keep('sun', { firstOrdinal: 0, count: 64 }, traced(second, 64));
+		expect([...drainSteps(later.countSteps('sun', tableOf(), 64))!]).toEqual(expected(second));
+	});
+
+	it('lets everything go at once when it is cancelled, and keeps nothing that ends late', () => {
+		const capacity = room();
+		const later = holdDeferredScoring({ replicates: R, capacity: capacity.scoped('base-1') });
+		const own = traced(draw(), 64);
+		later.keep('sun', { firstOrdinal: 0, count: 64 }, own);
+		later.keep('sky', { firstOrdinal: 0, count: 64 }, own);
+		expect(capacity.scratchFor('base-1').cpu).toBe(later.bytes());
+		const counting = later.countSteps('sun', tableOf(), 64);
+		counting.next();
+		later.release();
+		expect(capacity.scratchFor('base-1').cpu).toBe(0);
+		expect(capacity.stats().leases).toBe(0);
+		expect(drainSteps(counting)).toBeNull();
+		expect(later.keep('sun', { firstOrdinal: 0, count: 64 }, own)).toBe(false);
+		expect(capacity.stats().leases).toBe(0);
 	});
 });
