@@ -45,6 +45,7 @@ import {
 	type WorkerHeld,
 } from './scene-recipes';
 import { LEFT, serveDevice } from './device-service';
+import { createRecoveryBudget, healthyDevice, RELAY_FAILED } from './relay-recovery';
 import { inGpuSlot, type SlotRun } from './gpu-slot';
 import { offerDevice } from './lent-device';
 import type { GpuDevice, ResidentPassTextures } from '../gpu-view/device';
@@ -277,8 +278,8 @@ export function createWorldOpticalQueries(
 	}
 	const ownership = { connect: connectDevice, disconnect: disconnectDevice };
 	/** Give a worker the device of this Canvas; what it had on another is lost. */
-	function connectDevice(target: Worker): void {
-		if (!canvasDevice) return;
+	function connectDevice(target: Worker, device = canvasDevice): void {
+		if (!device) return;
 		endService('replaced');
 		connected = target;
 		// DEV-only control: the same work on a device of the worker's own.
@@ -292,7 +293,7 @@ export function createWorldOpticalQueries(
 		const { port1, port2 } = new MessageChannel();
 		target.postMessage({ kind: 'gpu-device', port: port2 }, [port2]);
 		const asked = (deviceAsked = {});
-		void canvasDevice()
+		void device()
 			.catch(() => null)
 			.then((device) => {
 				if (disposed || asked !== deviceAsked) {
@@ -300,12 +301,33 @@ export function createWorldOpticalQueries(
 					port1.close();
 					return;
 				}
-				deviceService = serveDevice({
+				const service = serveDevice({
 					port: port1 as unknown as RelayPort,
 					device,
 					group: workerGroup,
+					ended: (reason) => {
+						if (reason === RELAY_FAILED && deviceService === service)
+							recoverRelay(target, device, service);
+					},
 				});
+				deviceService = service;
 			});
+	}
+	const recoveries = createRecoveryBudget();
+	/** Names the relay that holds the light of this World, and goes along with it. */
+	let relayAttempt = 0;
+	const relayListeners = new Set<() => void>();
+	/** Another relay for the same worker; until the device proves well, whoever asks for it waits. */
+	function recoverRelay(
+		target: Worker,
+		device: GpuDevice | null,
+		failed: ReturnType<typeof serveDevice>,
+	): void {
+		if (disposed || !recoveries.take(`${generation()}:${epochKey(epoch)}`)) return;
+		const freed = failed.close(RELAY_FAILED);
+		relayAttempt += 1;
+		connectDevice(target, () => healthyDevice(device, freed));
+		for (const tell of [...relayListeners]) tell();
 	}
 	let deviceAsked: object | null = null;
 	/** Services for threads of the page that belong to no Canvas, and what ends each. */
@@ -612,6 +634,7 @@ export function createWorldOpticalQueries(
 			leased,
 			settled: install,
 			tokenSerial,
+			relayAttempt,
 			held: workerHeld,
 			causticBytes: causticCommittedLease?.bytes().cpu ?? 0,
 			products: new Map(kept),
@@ -646,7 +669,7 @@ export function createWorldOpticalQueries(
 		if (thread) connectDevice(thread);
 		generationShift = 0;
 		generationShift = worker.stats().deviceGeneration - generation();
-		({ epoch, lease, leased, settled, tokenSerial } = world);
+		({ epoch, lease, leased, settled, tokenSerial, relayAttempt } = world);
 		building = null;
 		kept.clear();
 		for (const [name, value] of world.products) kept.set(name, value);
@@ -1397,7 +1420,7 @@ export function createWorldOpticalQueries(
 		residencyKey: () => {
 			if (!resident() || !leased) return null;
 			const stats = worker.stats();
-			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}`;
+			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}:${relayAttempt}`;
 		},
 		invalidate,
 		stats: () => {
@@ -1459,6 +1482,12 @@ export function createWorldOpticalQueries(
 			leaving.add(keep);
 			return () => leaving.delete(keep);
 		},
+		/** Called when a failed relay was given up for another: what it held on the GPU is gone. */
+		onRelayReplaced(tell: () => void): () => void {
+			relayListeners.add(tell);
+			return () => relayListeners.delete(tell);
+		},
+		relayRecoveries: () => recoveries.total(),
 		/** A finished product of the accepted World that goes along with it. */
 		/** False when no other view can take it: the caller still owns what it offered. */
 		keep(name: string, value: unknown): boolean {

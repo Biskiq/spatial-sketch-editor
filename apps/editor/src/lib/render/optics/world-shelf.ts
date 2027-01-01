@@ -23,6 +23,8 @@ export type ShelvedWorld = {
 	readonly leased: { readonly snapshotId: string; readonly generation: number };
 	readonly settled: Install;
 	readonly tokenSerial: number;
+	/** Which relay to the device its light was made through (`relay-recovery.ts`). */
+	readonly relayAttempt: number;
 	/** What the worker says it holds, and the part of it that is caustic light. */
 	readonly held: CapacityBytes;
 	readonly causticBytes: number;

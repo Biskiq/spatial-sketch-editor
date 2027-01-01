@@ -139,6 +139,8 @@ export type CausticControllerClient = {
 	drawables?(): ReadonlySet<string> | null;
 	/** What goes along when another view takes the World over (`optics/world-shelf.ts`). */
 	onHandOver?(keep: () => void): () => void;
+	/** Called when the worker got another relay to the same device (`optics/relay-recovery.ts`). */
+	onRelayReplaced?(tell: () => void): () => void;
 	keep?(name: string, value: unknown): boolean;
 	takeKept?(name: string): unknown;
 };
@@ -540,6 +542,16 @@ export function createCausticController(options: {
 		key = null;
 	}
 	const stopHandingOver = options.client.onHandOver?.(handOver);
+	/** The light of the relay that failed is gone, and so is the work under way: begin it again. */
+	const stopRelay = options.client.onRelayReplaced?.(() => {
+		if (disposed) return;
+		stop();
+		releaseCurrent('relay-replaced');
+		key = null;
+		retryAfter = null;
+		clearOutcome();
+		options.invalidate();
+	});
 
 	/** Take what came with the World. It is used only once its dependencies prove equal. */
 	function takeHanded(): void {
@@ -1933,6 +1945,7 @@ export function createCausticController(options: {
 			disposed = true;
 			handOver();
 			stopHandingOver?.();
+			stopRelay?.();
 			stop();
 			releaseCurrent('disposed');
 			key = null;

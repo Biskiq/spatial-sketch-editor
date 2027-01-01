@@ -15,6 +15,7 @@ import type {
 	ResidentPassTextures,
 } from '../gpu-view/device';
 import { MAP_READ, USAGE } from '../gpu-view/device';
+import { RELAY_FAILED } from './relay-recovery';
 import { holdDevice } from '../gpu-view/device-leave';
 import type {
 	EncoderCommand,
@@ -62,6 +63,8 @@ export function serveDevice(options: {
 	 * `null` when this device takes no more work.
 	 */
 	readonly group: (submit: () => void) => Promise<SlotRun | null>;
+	/** Told once, when it ends for whatever reason. */
+	readonly ended?: (reason: string) => void;
 }) {
 	const { port, device, group } = options;
 	const objects = new Map<number, unknown>();
@@ -151,6 +154,7 @@ export function serveDevice(options: {
 		if (freed) return freed;
 		reply({ kind: 'lost', reason });
 		closed = true;
+		if (options.ended) queueMicrotask(() => options.ended!(reason));
 		const going = reason === LEFT ? takeAlong() : null;
 		port.onmessage = null;
 		queue.length = 0;
@@ -585,7 +589,7 @@ export function serveDevice(options: {
 			}
 		} catch (error) {
 			reply({ kind: 'error', message: String(error).slice(0, 300) });
-			void close('relay-failed');
+			void close(RELAY_FAILED);
 		} finally {
 			running = false;
 		}
