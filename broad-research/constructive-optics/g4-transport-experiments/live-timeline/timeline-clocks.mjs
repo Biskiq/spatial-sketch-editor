@@ -43,8 +43,11 @@ export function measureStep(name, before, s) {
 	const traced = first && s.shown && !!p && !!s.version && p.pass === s.published && p.pass > prior &&
 		p.epoch === s.epoch && p.version === s.version && p.generation === s.generation;
 	const lit = traced && !s.running && p.interim === false;
-	const settled = lit && p.final && s.finals > (remounted ? 0 : before?.finals ?? 0);
+	// A final draw of light that never said how accurate it is proves nothing about the finished solve.
+	const settled = lit && p.final && s.terminal === true && s.finals > (remounted ? 0 : before?.finals ?? 0);
 	const failure = s.wrong > (remounted ? 0 : before?.wrong ?? 0) ? 'wrong-epoch'
-		: s.viewFailure?.pass > prior ? s.viewFailure.reason : null;
+		: s.viewFailure?.pass > prior ? s.viewFailure.reason
+		// The worker broke: what is still shown is the look before, however often it is drawn.
+		: changed && !s.running && /^worker-/.test(s.reason ?? '') ? s.reason : null;
 	return { first, traced, lit, settled, failure };
 }

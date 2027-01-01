@@ -7,7 +7,7 @@ import { measureStep, observeDraws } from './timeline-clocks.mjs';
 const before = { canvasId: 1, published: 4, finals: 1, generation: 'old/1', epoch: 'E' };
 const presented = { pass: 5, generation: 'new/1', epoch: 'E', version: 'v', interim: false, final: false, spp: 1 };
 const current = { ...before, published: 5, generation: 'new/1', version: 'v', status: 'published', shown: true, running: false, presented };
-const final = { ...current, finals: 2, presented: { ...presented, final: true, spp: 64 } };
+const final = { ...current, terminal: true, finals: 2, presented: { ...presented, final: true, spp: 64 } };
 const measure = (s) => measureStep('move', before, s);
 
 test('a previous final, even with the same generation suffix, cannot settle an edit', () => {
@@ -33,6 +33,14 @@ test('the draw must match this visible pass, generation, version and epoch', () 
 		assert.equal(measure({ ...final, presented: { ...final.presented, ...wrong } }).traced, false);
 	assert.equal(measure({ ...final, shown: false }).lit, false);
 	assert.equal(measure({ ...final, generation: before.generation }).first, false);
+});
+
+test('a worker that broke, or light without terminal evidence, never settles', () => {
+	const broken = measure({ ...final, reason: 'worker-caustic-error: Invalid string length' });
+	assert.equal(broken.failure, 'worker-caustic-error: Invalid string length');
+	assert.equal(measure({ ...final, terminal: false }).settled, false);
+	assert.equal(measure({ ...final, reason: 'field-noise-missed' }).failure, null);
+	assert.equal(measure({ ...final, reason: 'field-noise-missed' }).settled, true);
 });
 
 test('a remounted surface restarts counters and a camera edit needs a new pass only', () => {

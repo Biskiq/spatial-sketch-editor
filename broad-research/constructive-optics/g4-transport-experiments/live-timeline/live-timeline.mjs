@@ -27,6 +27,8 @@
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // CAPTURE=1 writes capture.json: the replicates of every goal that the finished light missed or that had no support,
 // by stable ID, or of the goals that WANT=<another capture.json> lists. It makes the tables, so its times are not to be compared.
+// DIGEST=1 writes digest.json: for each finished solve a SHA-256 of every goal, target and per-replicate value, by source and
+// technique, sent in pieces so that no World is too big. It makes the tables too. Two arms agree where the digests do.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
 // REPAIR=off disables the routes in FORGET. Add REUSE=off for the relightable solve.
 // Check arm.json's forgotten and per-consumer counters before claiming fresh work.
@@ -50,7 +52,8 @@ import { createHash } from 'node:crypto';
 
 const quick = process.env.QUICK === '1';
 const allowFallback = process.env.ALLOW_FALLBACK === '1';
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT, DIGEST } = process.env;
+if (CAPTURE && DIGEST) throw new Error('Use CAPTURE or DIGEST, not both.');
 if (!['0', '1'].includes(SETTLE)) throw new Error('Use SETTLE=0 or SETTLE=1.');
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
@@ -72,7 +75,7 @@ const settings = {
 	mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'),
 	pose: POSE, camera: CAMERA, steps: STEPS, settle: SETTLE, limit: LIMIT, device: DEVICE ?? 'canvas', cpu: cpus()[0].model,
 	// Whatever else changes what is drawn, or costs time while it is measured.
-	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PEAKS', 'SPANS'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
+	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PEAKS', 'SPANS', 'CAPTURE', 'DIGEST'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
 };
 if (PLAN && PLAN !== 'here' && PLAN !== 'check') {
 	console.log(JSON.stringify(settings));
@@ -193,8 +196,28 @@ const arm = {
 		}
 		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
 			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
+			if (CAPTURE || DIGEST) put('const wantsTables = Boolean(', 'const wantsTables = Boolean(true ||');
+			if (DIGEST)
+				put(`if (observers.onTerminalReplicates)
+				observers.onTerminalReplicates({`, `if (wantsTables)
+				((own: any) => {
+					(globalThis as any).__replicates = own;
+					const solve = ((globalThis as any).__digests = ((globalThis as any).__digests ?? 0) + 1);
+					const { targets, techniques, leafIds, ...rest } = own;
+					const { objectives, ...other } = targets;
+					const lists: [string, any[]][] = [
+						...Object.entries({ ...rest, ...Object.fromEntries(Object.entries(other).map(([k, v]) => ['targets.' + k, v])) }).map(([k, v]): [string, any[]] => [k, Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v as any) : [v instanceof Map ? [...v] : v]]),
+						['leafIds', leafIds ?? []], ['objectives', objectives],
+						...techniques.flatMap((t: any): [string, any[]][] => [[t.sourceId + '/' + t.technique + '/roots', [t.roots]], [t.sourceId + '/' + t.technique + '/slots', t.slots]]),
+					];
+					void (async () => {
+						for (const [name, list] of lists)
+							for (let i = 0; i === 0 || i < list.length; i += 2000)
+								await fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), name, count: String(list.length) }), { method: 'POST', body: JSON.stringify(list.slice(i, i + 2000), (_, v) => (ArrayBuffer.isView(v) ? Array.from(v as any) : v)) });
+						await fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), done: '1' }), { method: 'POST', body: '' });
+					})().catch((error) => void fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), failed: String(error) }), { method: 'POST', body: '' }));
+				})({`);
 			if (CAPTURE) {
-				put('const wantsTables = Boolean(', 'const wantsTables = Boolean(true ||');
 				put(`if (observers.onTerminalReplicates)
 				observers.onTerminalReplicates({`, `if (wantsTables)
 				((own: any) => ((globalThis as any).__replicates = own))({`);
@@ -204,7 +227,8 @@ const arm = {
 					const rows = terminalInventory.rows.filter((row: any) => listed ? false : row.status === 'missed' || row.status === 'unsupported');
 					const ids = new Set(listed ?? rows.map((row: any) => row.objectiveId));
 					const kept = own.targets.objectives.flatMap((objective: any, i: number) => ids.has(objective.objectiveId) ? [i] : []);
-					void fetch(self.location.origin + '/__capture', { method: 'POST', body: JSON.stringify({
+					// What is asked for here may be longer than a string can be. That must not break the solve.
+					const body = () => { try { return JSON.stringify({
 						salt: ${JSON.stringify(SALT ?? null)},
 						families: terminalInventory.families,
 						reverse: (globalThis as any).__reverse ?? null,
@@ -216,7 +240,8 @@ const arm = {
 							gatheredBySource: own.gatheredBySource?.map((scales: number[]) => scales.length ? kept.map((i: number) => scales[i]) : []),
 							techniques: own.techniques.map((stream: any) => ({ ...stream, slots: stream.slots.filter((slot: any) => ids.has(slot.objectiveId)) })),
 						},
-					}) });
+					}); } catch (error) { return JSON.stringify({ failed: 'the capture is too big, name its goals with WANT: ' + error }); } };
+					void fetch(self.location.origin + '/__capture', { method: 'POST', body: body() });
 				}`);
 			}
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
@@ -360,7 +385,30 @@ if (CAPTURE)
 				writeFileSync(`${dir}/capture.json`, Buffer.concat(parts));
 				captures++;
 				response.end();
-				captured.resolve();
+				const head = parts.length === 1 && parts[0].length < 500 ? JSON.parse(parts[0]) : {};
+				if (head.failed) captured.reject(new Error(head.failed));
+				else captured.resolve();
+			}),
+	});
+captured.promise.catch(() => {});
+/** What DIGEST told of each finished solve. */
+const digests = [];
+if (DIGEST)
+	plugins.push({
+		name: 'take-digest',
+		configureServer: ({ middlewares }) =>
+			void middlewares.use('/__digest', async (request, response) => {
+				const query = new URL(request.url, 'http://x').searchParams;
+				const own = (digests[query.get('solve') - 1] ??= { lists: {} });
+				if (query.has('name')) {
+					const list = (own.lists[query.get('name')] ??= { count: +query.get('count'), hash: createHash('sha256') });
+					for await (const part of request) list.hash.update(part);
+				} else {
+					for (const list of Object.values(own.lists)) list.sha256 = list.hash.digest('hex'), delete list.hash;
+					if (query.has('done')) own.done = true;
+					else own.failed = query.get('failed');
+				}
+				response.end();
 			}),
 	});
 const server = await createServer({
@@ -525,6 +573,8 @@ try {
 				spp: g.last?.spp ?? 0,
 				published: g.published ?? 0,
 				finals: g.finals ?? 0,
+				/** Whether the light says how accurate it is. */
+				terminal: !!v.caustic?.lastReport?.terminal,
 				taken: v.optical?.worldsTaken ?? 0,
 				tracer: (g.last?.labels ?? []).filter((label) => label.startsWith('gpu-view')).join(),
 			};
@@ -775,7 +825,7 @@ try {
 				const elapsed = +(time - from).toFixed(2);
 				const measured = measureStep(name, before, s);
 				record.events.push({ at: time, step: name, ...s });
-				if (measured.failure) {
+				if (measured.failure && !(FAULT && /^worker-/.test(measured.failure))) {
 					clocks.fallback = measured.failure;
 					if (!allowFallback || measured.failure === 'wrong-epoch') break;
 				}
@@ -837,6 +887,12 @@ try {
 	if (CAPTURE) {
 		await Promise.race([captured.promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Nothing was captured.')), 30000))]);
 		record.captures = captures;
+	}
+	if (DIGEST) {
+		const until = Date.now() + 60000;
+		while (Date.now() < until && !(digests.length && digests.every((own) => own?.done || own?.failed))) await new Promise((resolve) => setTimeout(resolve, 200));
+		writeFileSync(`${dir}/digest.json`, JSON.stringify(digests, null, 1));
+		if (digests.length < record.steps.length || !digests.every((own) => own?.done)) throw new Error('Not every finished solve has its digest.');
 	}
 	record.privateDevices = await page.evaluate(() => window.privateDevices);
 	await heap('end');
