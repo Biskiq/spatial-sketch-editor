@@ -291,6 +291,35 @@ describe('Stage 6b WS3 · resident generation store and reference publication', 
 		expect(disposed.ok).toBe(false);
 	}, 60_000);
 
+	it.each(['before', 'after'])(
+		'keeps the generation at hand, and no memory of the next, where that breaks %s it is resident',
+		async (when) => {
+			const capacity = createOpticalCapacity({ gpu: 2 ** 26, cpu: 2 ** 28 });
+			const store = createCausticGenerationStore();
+			const outcome = publishedOutcomeFromWitness(await loadStage3cWitness());
+			const first = store.installAtomic(outcome, STAGE3C_EPOCH, { capacity });
+			if (!first.ok) throw new Error('refused');
+			const before = { used: capacity.stats().used.cpu, bytes: store.stats().residentBytes };
+			const broken = { ...outcome, candidate: { ...outcome.candidate } };
+			const fail = () => {
+				throw new Error('late');
+			};
+			if (when === 'before') Object.defineProperty(broken, 'identity', { get: fail });
+			else {
+				const { uStore } = outcome.candidate;
+				Object.defineProperty(broken.candidate, 'uStore', {
+					get: () => (store.generationIds().length > 1 ? fail() : uStore),
+				});
+			}
+			expect(() => store.installAtomic(broken, STAGE3C_EPOCH, { capacity })).toThrow('late');
+			expect(store.generationIds()).toEqual([first.descriptor.generationId]);
+			expect(store.stats().residentBytes).toBe(before.bytes);
+			expect(capacity.stats().used.cpu).toBe(before.used);
+			store.dispose();
+			expect(capacity.stats().used.cpu).toBe(0);
+		},
+	);
+
 	it('binding memoizes publication builds, fails closed on resident release and releases ledger bytes', async () => {
 		const witness = await loadStage3cWitness();
 		const capacity = createOpticalCapacity();

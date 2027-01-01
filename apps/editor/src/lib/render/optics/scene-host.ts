@@ -695,7 +695,13 @@ export function createSceneHost(
 			} = effective.candidate;
 			effective = { ...effective, candidate: fullCandidate };
 		}
-		const installed = generations.installAtomic(effective, produced.epoch, { capacity });
+		let installed: ReturnType<typeof generations.installAtomic>;
+		try {
+			installed = generations.installAtomic(effective, produced.epoch, { capacity });
+		} catch (error) {
+			if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
+			throw error;
+		}
 		if (!installed.ok) {
 			if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
 			return {
