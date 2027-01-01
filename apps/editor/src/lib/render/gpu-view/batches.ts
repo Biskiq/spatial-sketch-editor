@@ -68,8 +68,9 @@ export type Pace = { units: number };
 const lost = () => {};
 
 /**
- * When a device last had something done, and how long it had held work back by then. Work of several kinds takes turns on it, and none of them
- * may count the time of the others as its own: it would shrink its pieces to nothing.
+ * When a device last had something done, and how long it had held work back by then. Work of several
+ * kinds takes turns on it, and none of them may count the time of the others as its own: it would
+ * shrink its pieces to nothing.
  */
 const lastDone = new WeakMap<GpuDevice, { readonly at: number; readonly held: number }>();
 

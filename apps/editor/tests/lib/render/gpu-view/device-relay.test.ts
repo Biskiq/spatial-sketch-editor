@@ -159,6 +159,35 @@ describe('the renderer device as the worker uses it', () => {
 		expect(seen.length).toBeGreaterThanOrEqual(3);
 	});
 
+	it('tells how long work was held back while the GPU was free, and not how long it was busy', async () => {
+		const real = fakeDevice();
+		let now = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			/** Each group waits, runs, and is done as long after as these say. */
+			const turns = [
+				{ wait: 0, work: 20 },
+				{ wait: 150, work: 20 },
+			];
+			const { relayed } = connect(real.device, async (submit) => {
+				const { wait, work } = turns.shift()!;
+				now += wait;
+				submit();
+				now += work;
+				return DONE;
+			});
+			const device = (await relayed)!;
+			expect(device.heldMs!()).toBe(0);
+			for (const held of [0, 150]) {
+				device.queue.submit([device.createCommandEncoder().finish()]);
+				await device.queue.onSubmittedWorkDone();
+				expect(device.heldMs!()).toBe(held);
+			}
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
 	it('writes nothing for a hidden Canvas, nor after a retirement that was not confirmed', async () => {
 		const real = fakeDevice();
 		const { coordinator, retire, inSlot } = slot();
