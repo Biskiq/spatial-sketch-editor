@@ -6,7 +6,7 @@
  * added up in one fixed order.
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import { createSliceClock, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import { yieldToAll } from '../optics/yield';
 import type { Epoch } from '../optics/types';
@@ -16,6 +16,7 @@ import {
 	planarBlockBuffers,
 	planarBlockRequests,
 	type PlanarBlock,
+	type PlanarBlockRequest,
 	type PlanarHelper,
 	type PlanarReceivers,
 	type PlanarSetup,
@@ -225,12 +226,38 @@ export function createPlanarAhead() {
 }
 export type PlanarAhead = ReturnType<typeof createPlanarAhead>;
 
-/** Serves blocks in a worker that helps. */
+/**
+ * Serves blocks in a worker that helps, one after the other. It pauses between steps, so that the worker
+ * hears when nobody wants them any more: what is under way then ends as `null`.
+ */
 export function openPlanarBlocks(
 	scene: OpticalScene,
 	setup: PlanarSetup,
 	receivers: PlanarReceivers,
 ) {
-	const drawing = openPlanarDraws(scene, drainSteps(openPlanarReceiversSteps(receivers)), setup);
-	return (request: Parameters<typeof drawing.steps>[0]) => drainSteps(drawing.steps(request));
+	const clock = createSliceClock();
+	let stopped = false;
+	const stop = () => stopped;
+	let drawing: ReturnType<typeof openPlanarDraws> | null = null;
+	const make = async (request: PlanarBlockRequest): Promise<PlanarBlock | null> => {
+		if (stopped) return null;
+		clock.beginUnit();
+		if (!drawing) {
+			const index = await runCooperativeSteps(openPlanarReceiversSteps(receivers), clock, stop);
+			if (!index) return null;
+			drawing = openPlanarDraws(scene, index.value, setup);
+		}
+		return (await runCooperativeSteps(drawing.steps(request), clock, stop))?.value ?? null;
+	};
+	let last: Promise<unknown> = Promise.resolve();
+	return {
+		draw(request: PlanarBlockRequest): Promise<PlanarBlock | null> {
+			const made = last.then(() => make(request));
+			last = made.catch(() => {});
+			return made;
+		},
+		end() {
+			stopped = true;
+		},
+	};
 }

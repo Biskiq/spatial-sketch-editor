@@ -682,7 +682,13 @@ export function createTileHelpers(options: {
 							draw: (request) =>
 								ask<PlanarBlock>(helper, (id) => ({ kind: 'planar-block', id, request })),
 						})),
-				end: () => task.end(),
+				end() {
+					// Its blocks hold memory until the helper has let go of them.
+					for (const helper of helpers)
+						if (helper.planar === task.id)
+							helper.worker.postMessage({ kind: 'planar-stop', id: task.id });
+					task.end();
+				},
 			};
 		},
 		/** Cast the display rays of an update of D1. */
