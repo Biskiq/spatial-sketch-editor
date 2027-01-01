@@ -14,6 +14,7 @@ serveSceneHost(
 	{},
 	{
 		openDevice,
+		deviceLost: openDevice.lost,
 		spawnTileWorker: () => {
 			const worker = new Worker(new URL('../transport/tile.worker.ts', import.meta.url), {
 				type: 'module',

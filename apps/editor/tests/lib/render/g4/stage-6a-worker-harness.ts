@@ -45,6 +45,8 @@ export class SceneWorker {
 	onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
 	onerror: ((event: { message?: string }) => void) | null = null;
 	onmessageerror: (() => void) | null = null;
+	/** Whether the device of every worker here is lost, and none has taken its place. */
+	static deviceLost = false;
 	terminated = false;
 	causticRequests = 0;
 	/** Where the page serves the device that it gave this worker last. */
@@ -56,7 +58,7 @@ export class SceneWorker {
 		this.sceneHost = createSceneHost({
 			onCausticResidency: (resident) => SceneWorker.residency.push(resident),
 			onCausticGeneration: (event) => SceneWorker.generationEvents.push(event),
-		});
+		}, { deviceLost: () => SceneWorker.deviceLost });
 		this.host = this.sceneHost.host();
 	}
 

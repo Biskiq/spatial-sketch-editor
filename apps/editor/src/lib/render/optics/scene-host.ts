@@ -65,6 +65,7 @@ import { createGpuPatchRays } from '../gpu-photons/patch-rays';
 import { createD1Projection } from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
+import { keepDevice } from './device-port';
 import { closeTables } from '../gpu-view/shared-tables';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
@@ -183,6 +184,8 @@ export type SceneHostOptions = {
 	readonly spawnTileWorker?: () => TileWorkerLike;
 	/** The device that everything here runs on; a device of its own otherwise. */
 	readonly openDevice?: typeof openDevice;
+	/** Whether the device that this worker was given is lost, and no other is there yet. */
+	readonly deviceLost?: () => boolean;
 };
 
 const CAPACITY_REFUSED = 'capacity-admission-refused';
@@ -252,16 +255,13 @@ export function createSceneHost(
 		observers.onCausticGeneration?.(event);
 	});
 	/** One device for all that runs on the GPU here; opened anew after it was lost. */
-	let opened: ReturnType<typeof openDevice> | null = null;
-	const device = () => {
-		opened ??= (hostOptions.openDevice ?? openDevice)().then((made) => {
-			void made?.lost.then(() => {
-				opened = null;
-			});
-			return made;
-		});
-		return opened;
-	};
+	const device = keepDevice(hostOptions.openDevice ?? openDevice);
+	/**
+	 * A solve that was meant for the GPU is not done without it while its device is being replaced: the
+	 * host has no room for all of it. Where the Canvas never had one, the host's own solve is meant.
+	 */
+	const deviceLost = () =>
+		resolveG4ExecutionMode() !== 'incumbent' && (hostOptions.deviceLost?.() ?? false);
 	const gpuPhotons = hostOptions.spawnTileWorker ? createGpuTransport({ capacity, device }) : null;
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({
@@ -1024,7 +1024,14 @@ export function createSceneHost(
 		context.signal.addEventListener('abort', stop, { once: true });
 		try {
 			if (previous) await previous.settled;
-			if (!token.stopped && !context.signal.aborted && scene.current(epoch)) {
+			if (deviceLost()) {
+				// Not a failure of the solve, which would have the next one do with less.
+				reply = {
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: false,
+					outcome: { status: 'cancelled', epoch, reason: 'gpu-device-lost' },
+				};
+			} else if (!token.stopped && !context.signal.aborted && scene.current(epoch)) {
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
@@ -1257,7 +1264,8 @@ export function createSceneHost(
 		let heldBefore: string | null = null;
 		try {
 			if (previous) await previous.settled;
-			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
+			// No reply says that it was cancelled.
+			if (!context.signal.aborted && !token.stopped && scene.current(epoch) && !deviceLost()) {
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
@@ -1617,7 +1625,7 @@ export function createSceneHost(
 		tileHelpers?.release();
 		gpuView?.release();
 		gpuPhotons?.release();
-		void opened?.then((held) => held && closeTables(held));
+		void device.opened()?.then((held) => held && closeTables(held));
 		gpuD1?.release();
 		releaseReceiverGeometry(scene);
 		generations.dispose();

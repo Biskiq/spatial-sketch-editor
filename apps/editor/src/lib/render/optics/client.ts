@@ -279,7 +279,12 @@ export function createWorldOpticalQueries(
 	}
 	const ownership = { connect: connectDevice, disconnect: disconnectDevice };
 	/** Give a worker the device of this Canvas; what it had on another is lost. */
-	function connectDevice(target: Worker, device = canvasDevice): void {
+	function connectDevice(
+		target: Worker,
+		device = canvasDevice,
+		/** There was a device, and it did not prove well: the worker is not to go on without one. */
+		unwell?: () => void,
+	): void {
 		if (!device) return;
 		endService('replaced');
 		connected = target;
@@ -297,9 +302,10 @@ export function createWorldOpticalQueries(
 		void device()
 			.catch(() => null)
 			.then((device) => {
-				if (disposed || asked !== deviceAsked) {
+				if (disposed || asked !== deviceAsked || (!device && unwell)) {
 					port1.postMessage({ kind: 'lost', reason: 'left' } satisfies RelayReply);
 					port1.close();
+					if (!disposed && asked === deviceAsked) unwell?.();
 					return;
 				}
 				const service = serveDevice({
@@ -327,15 +333,18 @@ export function createWorldOpticalQueries(
 		failed: ReturnType<typeof serveDevice>,
 	): void {
 		if (disposed) return;
-		if (!recoveries.take(`${generation()}:${epochKey(epoch)}`)) {
+		const giveUp = () => {
 			// The next World may ask less of the device, or other commands.
 			relayGone = { again: () => recoverRelay(target, device, failed) };
 			for (const tell of [...relayListeners]) tell();
+		};
+		if (!recoveries.take(`${generation()}:${epochKey(epoch)}`)) {
+			giveUp();
 			return;
 		}
 		const freed = failed.close(RELAY_FAILED);
 		relayAttempt += 1;
-		connectDevice(target, () => healthyDevice(device, freed));
+		connectDevice(target, () => healthyDevice(device, freed), giveUp);
 		for (const tell of [...relayListeners]) tell();
 	}
 	let deviceAsked: object | null = null;
