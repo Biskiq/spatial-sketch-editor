@@ -425,6 +425,7 @@ export function createSceneHost(
 			stopObservedAtMs: token.stopObservedAtMs ?? (aborted ? exitedAtMs : null),
 			producerExitedAtMs: exitedAtMs,
 			jobScratchAtExit: jobScratchNow(),
+			scratchOwnersAtExit: capacity.stats().scratchOwners,
 		};
 		causticRecentExits.push(causticLastExit);
 		if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
@@ -870,6 +871,7 @@ export function createSceneHost(
 					stopObservedAtMs: token.stopObservedAtMs ?? (context.signal.aborted ? exitedAtMs : null),
 					producerExitedAtMs: exitedAtMs,
 					jobScratchAtExit: jobScratchNow(),
+					scratchOwnersAtExit: capacity.stats().scratchOwners,
 				};
 				causticRecentExits.push(causticLastExit);
 				if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
@@ -1108,6 +1110,8 @@ export function createSceneHost(
 							},
 						};
 				} finally {
+					// A stopped plan has not left before the look it began has given back its memory.
+					if (token.stopped || context.signal.aborted || !reply?.ok) await endLook();
 					recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
 				}
 			}

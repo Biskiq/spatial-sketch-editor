@@ -547,7 +547,7 @@ try {
 						trigger: () => void window.g4Exhibition.load(next),
 					}, { armTimeoutMs: 30000 });
 					const exit = (await stage.causticWorkerStatus())?.recentExits.find((own) => own.tokenId === result.tokenId);
-					return { ...result, during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null };
+					return { ...result, during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
 				}, next));
 			}
 		} else throw new Error(`Unknown step ${name}.`);

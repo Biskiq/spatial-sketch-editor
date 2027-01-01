@@ -155,6 +155,10 @@ export type CausticWorkerExit = {
 	readonly producerExitedAtMs: WorkerEpochMs;
 	/** Worker `job-scratch` bytes sampled at that instant, before any replacement job starts. */
 	readonly jobScratchAtExit: { readonly gpu: number; readonly cpu: number };
+	/** Whose they are. Another product's work, such as live light, may hold some of its own. */
+	readonly scratchOwnersAtExit?: Readonly<
+		Record<string, { readonly gpu: number; readonly cpu: number }>
+	>;
 };
 
 export type CausticWorkerStatus = {

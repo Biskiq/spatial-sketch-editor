@@ -178,6 +178,8 @@ export type OpticalCapacityStats = {
 	cacheCount: number;
 	lastRefusal: CapacityRefusal | null;
 	owners: Record<string, CapacityBytes>;
+	/** Of that, the scratch of jobs, which is all given back when the last one leaves. */
+	scratchOwners: Record<string, CapacityBytes>;
 };
 
 const valid = (bytes: CapacityBytes) =>
@@ -1120,10 +1122,16 @@ export function createOpticalCapacity(
 		others: (): CapacityBytes => others(),
 		stats(): OpticalCapacityStats {
 			const owners: Record<string, { gpu: number; cpu: number }> = {};
-			for (const { owner, gpu, cpu } of live) {
+			const scratchOwners: Record<string, { gpu: number; cpu: number }> = {};
+			for (const { owner, gpu, cpu, residencyClass } of live) {
 				const total = (owners[owner] ??= { gpu: 0, cpu: 0 });
 				total.gpu += gpu;
 				total.cpu += cpu;
+				if (residencyClass === 'job-scratch' && (gpu || cpu)) {
+					const scratch = (scratchOwners[owner] ??= { gpu: 0, cpu: 0 });
+					scratch.gpu += gpu;
+					scratch.cpu += cpu;
+				}
 			}
 			return {
 				limits: { ...current },
@@ -1149,6 +1157,7 @@ export function createOpticalCapacity(
 				cacheCount: caches.size,
 				lastRefusal,
 				owners,
+				scratchOwners,
 			};
 		},
 	};
