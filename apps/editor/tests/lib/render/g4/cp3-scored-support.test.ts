@@ -298,9 +298,14 @@ describe('roots of a base, counted once the goals are named', () => {
 	const words = (root: [number, number][]) =>
 		root.map(([cell, mask]) => (cell | (mask << NOTE_LEAF_BITS)) >>> 0);
 	/** What a trace leaves that knows no goals: notes, and the roots that no note can name. */
-	const traced = (roots: [number, number][][][], stride: number) => {
+	const traced = (
+		roots: [number, number][][][],
+		stride: number,
+		{ sourceId = 'sun', firstOrdinal = 0 } = {},
+	) => {
 		const notes = new Uint32Array(R * stride * 8);
 		const loose: number[] = [];
+		const places: number[] = [];
 		for (const [r, own] of roots.entries())
 			for (const [i, root] of own.entries()) {
 				const at = 8 * (r * stride + i) + 4;
@@ -309,9 +314,19 @@ describe('roots of a base, counted once the goals are named', () => {
 				else {
 					notes[at] = NOTE_MANY_LEAVES;
 					loose.push(r, root.length, ...words(root));
+					places.push(i);
 				}
 			}
 		return {
+			of: {
+				sourceId,
+				firstOrdinal,
+				count: stride,
+				replicates: Array.from({ length: R }, (_, r) => r),
+				loose: Uint32Array.from(places),
+				// Two slices to a replicate, all of whose roots were asked for.
+				asked: { slice: stride / 2, roots: new Uint32Array(2 * R).fill(stride / 2) },
+			},
 			key: null,
 			lit: [],
 			counts: new Uint32Array(),
@@ -321,9 +336,16 @@ describe('roots of a base, counted once the goals are named', () => {
 			cellIds: CELLS,
 		};
 	};
-	const blockOf = (roots: [number, number][][]) => {
+	const blockOf = (
+		roots: [number, number][][],
+		replicate = 0,
+		{ sourceId = 'sun', firstOrdinal = 0 } = {},
+	) => {
 		let end = 0;
 		return {
+			sourceId,
+			replicateId: `r${replicate}`,
+			firstOrdinal,
 			leaves: {
 				names: CELLS,
 				place: new Uint32Array(roots.flatMap((root) => root.map(([cell]) => cell))),
@@ -359,7 +381,7 @@ describe('roots of a base, counted once the goals are named', () => {
 				later.keep(
 					'sun',
 					{ firstOrdinal: 64, count: 64, only: r },
-					scoredOfBlock(r, blockOf(own), CELLS, cellOf),
+					scoredOfBlock(r, blockOf(own, r, { firstOrdinal: 64 }), CELLS, cellOf),
 				),
 			).toBe(true);
 		expect(later.countable('sun', 128)).toBe(true);
@@ -392,10 +414,11 @@ describe('roots of a base, counted once the goals are named', () => {
 	it('loses a source, and only that one, when its words cannot all be held', () => {
 		const roots = draw();
 		const whole = traced(roots, 64);
+		const sky = traced(roots, 64, { sourceId: 'sky' });
 		const keep = (own: object | undefined, range = { firstOrdinal: 0, count: 64 }, cpu = 64 * MiB) => {
 			const capacity = room(cpu);
 			const later = holdDeferredScoring({ replicates: R, capacity });
-			expect(later.keep('sky', { firstOrdinal: 0, count: 64 }, whole)).toBe(cpu > 30000);
+			expect(later.keep('sky', { firstOrdinal: 0, count: 64 }, sky)).toBe(cpu > 30000);
 			expect(later.keep('sun', range, own as never)).toBe(false);
 			expect(later.countable('sky', 64)).toBe(cpu > 30000);
 			expect(later.countable('sun', 64)).toBe(false);
@@ -407,9 +430,9 @@ describe('roots of a base, counted once the goals are named', () => {
 		expect(keep(undefined)).toBe('no-records');
 		expect(keep({ ...whole, notes: null })).toBe('no-records');
 		expect(keep({ ...whole, key: 'goals of a pilot' })).toBe('no-records');
-		expect(keep({ ...whole, loose: new Uint32Array() })).toBe('unnamed-roots');
+		expect(keep({ ...whole, loose: new Uint32Array(), of: { ...whole.of, loose: new Uint32Array() } })).toBe('unnamed-roots');
 		expect(keep(whole, { firstOrdinal: 64, count: 64 })).toBe('range');
-		expect(keep(whole, { firstOrdinal: 0, count: 32 })).toBe('range');
+		expect(keep(whole, { firstOrdinal: 0, count: 32 })).toBe('identity');
 		expect(keep(whole, undefined, 1000)).toBe('capacity');
 	});
 
@@ -417,11 +440,11 @@ describe('roots of a base, counted once the goals are named', () => {
 		const later = holdDeferredScoring({ replicates: R, capacity: null });
 		const [first, second] = [draw(), draw()];
 		for (const r of [0, 1, 2, 3, 4, 5, 6])
-			later.keep('sun', { firstOrdinal: 0, count: 64, only: r }, scoredOfBlock(r, blockOf(first[r]!), CELLS, cellOf));
+			later.keep('sun', { firstOrdinal: 0, count: 64, only: r }, scoredOfBlock(r, blockOf(first[r]!, r), CELLS, cellOf));
 		expect(drainSteps(later.countSteps('sun', tableOf(), 64))).toBeNull();
 		// Dark roots count as roots: that a source lit nothing has to be seen, not assumed.
 		expect(later.countable('moon', 64)).toBe(false);
-		later.keep('moon', { firstOrdinal: 0, count: 64 }, traced(draw().map((own) => own.map(() => [])), 64));
+		later.keep('moon', { firstOrdinal: 0, count: 64 }, traced(draw().map((own) => own.map(() => [])), 64, { sourceId: 'moon' }));
 		expect([...drainSteps(later.countSteps('moon', tableOf(), 64))!].every((n) => n === 0)).toBe(true);
 		// A source that is traced again starts over.
 		later.forget('sun');
@@ -434,7 +457,7 @@ describe('roots of a base, counted once the goals are named', () => {
 		const later = holdDeferredScoring({ replicates: R, capacity: capacity.scoped('base-1') });
 		const own = traced(draw(), 64);
 		later.keep('sun', { firstOrdinal: 0, count: 64 }, own);
-		later.keep('sky', { firstOrdinal: 0, count: 64 }, own);
+		later.keep('sky', { firstOrdinal: 0, count: 64 }, { ...own, of: { ...own.of, sourceId: 'sky' } });
 		expect(capacity.scratchFor('base-1').cpu).toBe(later.bytes());
 		const counting = later.countSteps('sun', tableOf(), 64);
 		counting.next();
@@ -444,5 +467,151 @@ describe('roots of a base, counted once the goals are named', () => {
 		expect(drainSteps(counting)).toBeNull();
 		expect(later.keep('sun', { firstOrdinal: 0, count: 64 }, own)).toBe(false);
 		expect(capacity.stats().leases).toBe(0);
+	});
+
+	const RANGE = { firstOrdinal: 0, count: 64 };
+	type Own = ReturnType<typeof traced>;
+	const lossOf = (own: object | undefined, range: object = RANGE) => {
+		const capacity = room();
+		const later = holdDeferredScoring({ replicates: R, capacity });
+		const kept = later.keep('sun', range as typeof RANGE, own as never);
+		expect(kept).toBe(later.lossOf('sun') === null);
+		// What was refused holds nothing and can never be counted.
+		if (!kept) expect([capacity.stats().leases, later.countable('sun', 64)]).toEqual([0, false]);
+		return later.lossOf('sun');
+	};
+
+	it('does not take an empty record for a population, however it is said', () => {
+		const empty = {
+			key: null,
+			lit: [],
+			counts: new Uint32Array(),
+			notes: new Uint32Array(),
+			stride: 0,
+			loose: new Uint32Array(),
+			cellIds: CELLS,
+		};
+		const count = 4096;
+		expect(lossOf(empty, { firstOrdinal: 0, count })).toBe('identity');
+		const of = {
+			sourceId: 'sun',
+			firstOrdinal: 0,
+			count,
+			replicates: [0, 1, 2, 3, 4, 5, 6, 7],
+			loose: new Uint32Array(),
+			asked: null,
+		};
+		expect(lossOf({ ...empty, of }, { firstOrdinal: 0, count })).toBe('incomplete');
+		// Notes that nothing wrote to are no dark roots either.
+		const asked = { slice: 4096, roots: new Uint32Array(R).fill(4096) };
+		const blank = { ...empty, notes: new Uint32Array(R * count * 8), stride: count };
+		expect(lossOf({ ...blank, of: { ...of, asked } }, { firstOrdinal: 0, count })).toBe('incomplete');
+	});
+
+	it('takes populations that lit nothing, and counts none of them', () => {
+		const dark = draw().map((own) => own.map((): [number, number][] => []));
+		const ofGpu = traced(dark, 64);
+		const later = holdDeferredScoring({ replicates: R, capacity: null });
+		expect(later.keep('sun', RANGE, ofGpu)).toBe(true);
+		for (const [r, own] of dark.entries()) {
+			const block = blockOf(own, r, { firstOrdinal: 64 });
+			const range = { firstOrdinal: 64, count: 64, only: r };
+			expect(later.keep('sun', range, scoredOfBlock(r, block, CELLS, cellOf))).toBe(true);
+		}
+		const counted = drainSteps(later.countSteps('sun', tableOf(), 128))!;
+		expect([...counted]).toEqual(new Array(counted.length).fill(0));
+		// Of each slice only the first 20 could meet anything; of the rest there are no notes.
+		const few = structuredClone(ofGpu) as Own;
+		few.of.asked.roots.fill(20);
+		for (let i = 0; i < R * 64; i++) if (i % 32 >= 20) few.notes.fill(0, 8 * i, 8 * i + 8);
+		expect(lossOf(few)).toBeNull();
+		few.of.asked.roots[3] = 21;
+		expect(lossOf(few)).toBe('incomplete');
+		few.of.asked.roots[3] = 19;
+		expect(lossOf(few)).toBe('incomplete');
+	});
+
+	it('refuses records of the GPU that lack, repeat or mistake a root', () => {
+		const roots = draw();
+		const five = CELLS.slice(0, 5).map((_, cell): [number, number] => [cell, 7]);
+		roots[0]![0] = roots[0]![1] = five;
+		const whole = traced(roots, 64);
+		expect(lossOf(whole)).toBeNull();
+		const places = whole.of.loose;
+		expect(places.length).toBeGreaterThan(R);
+		const second = 2 + whole.loose[1]!;
+		const withOf = (of: object) => ({ ...whole, of: { ...whole.of, ...of } });
+		// One root in place of another: there are as many records as before.
+		const twice = places.slice();
+		twice[1] = twice[0]!;
+		expect(whole.loose[second]).toBe(whole.loose[0]);
+		expect(lossOf(withOf({ loose: twice }))).toBe('incomplete');
+		const elsewhere = places.slice();
+		elsewhere[0] = 64;
+		expect(lossOf(withOf({ loose: elsewhere }))).toBe('incomplete');
+		expect(lossOf({ ...whole, loose: whole.loose.slice(second), of: { ...whole.of, loose: places.slice(1) } })).toBe('unnamed-roots');
+		expect(lossOf({ ...whole, loose: whole.loose.slice(second) })).toBe('incomplete');
+		expect(lossOf({ ...whole, loose: whole.loose.slice(0, -1) })).toBe('incomplete');
+		expect(lossOf(withOf({ loose: Uint32Array.of(...places, 7) }))).toBe('incomplete');
+		expect(lossOf({ ...whole, notes: whole.notes.slice(0, -8) })).toBe('incomplete');
+		expect(lossOf(withOf({ loose: places.slice().reverse() }))).toBe('incomplete');
+		expect(lossOf(withOf({ asked: null }))).toBe('incomplete');
+		expect(lossOf({ ...whole, stride: 0 })).toBe('incomplete');
+		const foreign = whole.loose.slice();
+		foreign[2] = (CELLS.length | (1 << NOTE_LEAF_BITS)) >>> 0;
+		expect(lossOf({ ...whole, loose: foreign })).toBe('incomplete');
+		for (const of of [
+			{ sourceId: 'sky' },
+			{ firstOrdinal: 64 },
+			{ count: 32 },
+			{ replicates: [0, 1, 2, 3, 4, 5, 6] },
+			{ replicates: [1, 0, 2, 3, 4, 5, 6, 7] },
+		])
+			expect(lossOf(withOf(of))).toBe('identity');
+	});
+
+	it('asks for a root that the GPU left to the CPU, also where it lit nothing', () => {
+		const own = traced(draw().map((roots) => roots.map(() => [])), 64);
+		const at = 8 * (2 * 64 + 5);
+		own.notes.set([0xffffffff, 0xffffffff, 0, 0xffffffff], at);
+		expect(lossOf(own)).toBe('unnamed-roots');
+		const finished = { ...own, loose: Uint32Array.of(2, 0), of: { ...own.of, loose: Uint32Array.of(5) } };
+		expect(lossOf(finished)).toBeNull();
+		expect(lossOf({ ...finished, loose: Uint32Array.of(3, 0) })).toBe('incomplete');
+	});
+
+	it('refuses records of the CPU that lack, repeat, move or mistake a root', () => {
+		const roots = rootsOf(64);
+		const block = blockOf(roots, 3);
+		const own = scoredOfBlock(3, block, CELLS, cellOf)!;
+		const range = { ...RANGE, only: 3 };
+		expect(lossOf(own, range)).toBeNull();
+		expect(lossOf(own, { ...RANGE, only: 4 })).toBe('identity');
+		// One replicate is not all eight.
+		expect(lossOf(own)).toBe('identity');
+		const rows = roots.map((root) => [3, root.length, ...words(root)]);
+		const places = [...rows.keys()];
+		const as = (kept: number[], named = kept) => ({
+			...own,
+			loose: Uint32Array.from(kept.flatMap((i) => rows[i]!)),
+			of: { ...own.of!, loose: Uint32Array.from(named) },
+		});
+		expect(lossOf(as(places), range)).toBeNull();
+		const swapped = [1, 0, ...places.slice(2)];
+		for (const bad of [
+			as(places.slice(1)),
+			as(places.slice(0, -1)),
+			as([0, 0, ...places.slice(2)]),
+			as(swapped),
+			as(places.slice(1), places),
+			{ ...own, loose: new Uint32Array() },
+		])
+			expect(lossOf(bad, range)).toBe('incomplete');
+		// A block that does not hold what it names leaves no record at all.
+		expect(scoredOfBlock(2, block, CELLS, cellOf)).toBeUndefined();
+		expect(scoredOfBlock(3, { ...block, count: 65 }, CELLS, cellOf)).toBeUndefined();
+		const dark = blockOf([...roots, []], 3);
+		expect(scoredOfBlock(3, { ...dark, count: 64 }, CELLS, cellOf)).toBeUndefined();
+		expect(scoredOfBlock(3, block, CELLS, new Map())).toBeUndefined();
 	});
 });

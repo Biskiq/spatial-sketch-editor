@@ -77,6 +77,28 @@ export function* scoredTableSteps(
 export const scoredTable = (...given: Parameters<typeof scoredTableSteps>): ScoredTable =>
 	drainSteps(scoredTableSteps(...given));
 
+/**
+ * Which roots a trace speaks for, root by root. Counts of records do not tell a root that is missing
+ * from one that lit nothing, so every root is here by its place: among the notes, or in `loose`.
+ */
+export type TracedRoots = {
+	readonly sourceId: string;
+	/** Of each of `replicates`, the roots `firstOrdinal … firstOrdinal + count`. */
+	readonly firstOrdinal: number;
+	readonly count: number;
+	readonly replicates: readonly number[];
+	/**
+	 * The place of each root of `loose` among those of its replicate: that of its note, or, where there
+	 * are no notes, its ordinal after the first.
+	 */
+	readonly loose: Uint32Array;
+	/**
+	 * How many roots of each slice were sent to the kernel, slice after slice in each replicate. They
+	 * have the first notes of the slice. The others can meet nothing, and their notes stay blank.
+	 */
+	readonly asked: { readonly slice: number; readonly roots: Uint32Array } | null;
+};
+
 /** What one trace of a source left to count its roots by. */
 export type ScoredOfLight = {
 	/** Of the goals that the kernel counted by; `null` where it knew none. */
@@ -91,6 +113,8 @@ export type ScoredOfLight = {
 	readonly loose: Uint32Array;
 	/** The cells that `notes` and `loose` number. */
 	readonly cellIds: readonly string[];
+	/** Whose records these are. Without it they can be counted at once, and not kept for later. */
+	readonly of?: TracedRoots;
 };
 
 /** The lit goals of the dense counts that a kernel wrote, `[replicate * goals + goal]`. */
@@ -124,8 +148,12 @@ export const scoredRootsBytes = ({ goals }: ScoredTable, replicates: number) => 
 });
 
 /** Host bytes of what one trace says of its roots. */
-export const scoredLightBytes = ({ lit, counts, notes, loose }: ScoredOfLight): number =>
-	counts.byteLength + 8 * lit.length + (notes?.byteLength ?? 0) + loose.byteLength;
+export const scoredLightBytes = ({ lit, counts, notes, loose, of }: ScoredOfLight): number =>
+	counts.byteLength +
+	8 * lit.length +
+	(notes?.byteLength ?? 0) +
+	loose.byteLength +
+	(of ? of.loose.byteLength + (of.asked?.roots.byteLength ?? 0) : 0);
 
 /**
  * Roots of one source that lit each goal of a table in each replicate, `[goal * replicates + replicate]`.

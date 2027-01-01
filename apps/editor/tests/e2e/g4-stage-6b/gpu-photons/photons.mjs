@@ -543,7 +543,7 @@ try {
 				// Counted by the kernel as the CPU counts them; from notes never more, where paths are the same.
 				const counts = sum.scored?.apart <= APART[name] && (roots > 65536 || sum.scoredOfNotes?.apart <= APART[name]);
 				// When the goals are known changes no count, and what is handed on of a root is what the kernel saw of it.
-				const support = sum.scoredInTwo === 0 && sum.byRoot?.apart <= 2 * APART[name] * sum.byRoot?.lit && sum.single?.replayApart === 0 && sum.single.replayed >= sum.single.overflowing - sum.single.kernelApart;
+				const support = sum.scoredInTwo === 0 && sum.keptForLater?.loss === null && sum.keptForLater.baseLoss === null && sum.keptForLater.apart === 0 && sum.byRoot?.apart <= 2 * APART[name] * sum.byRoot?.lit && sum.single?.replayApart === 0 && sum.single.replayed >= sum.single.overflowing - sum.single.kernelApart;
 				const pass = !sum.refused && counts && support && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);

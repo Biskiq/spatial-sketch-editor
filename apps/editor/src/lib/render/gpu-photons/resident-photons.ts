@@ -480,6 +480,8 @@ type Kernels = {
 	readonly ops: ResidentFieldGpuOps;
 };
 
+const NO_PLACE = 0xffffffff;
+
 /** One root that the CPU finished, as `ScoredOfLight.loose` has it. */
 function addLoose(
 	loose: number[],
@@ -2053,6 +2055,15 @@ export function createGpuResidentPhotons(options: {
 					const undecidedLabels = new Set<string>();
 					const leafIndexById = new Map(places.leafIds.map((id, i) => [id, i]));
 					const loose: number[] = [];
+					/** The place of each loose root among the notes of its replicate. */
+					const loosePlaces: number[] = [];
+					const notePlaceOf = (replicate: number, ordinal: number): number => {
+						const slice = Math.floor((ordinal - firstOrdinal) / SLICE_ROOTS);
+						const own = notedPlacesByRep[replicate]?.[slice];
+						const at = own ? own.places.indexOf(ordinal - own.firstOrd) : -1;
+						// A place that no note has: whoever asks for every root finds this one missing.
+						return at < 0 ? NO_PLACE : slice * SLICE_ROOTS + at;
+					};
 					const undecidedLeafDeltas: {
 						readonly rep: number;
 						readonly randomizationId: string;
@@ -2129,8 +2140,12 @@ export function createGpuResidentPhotons(options: {
 									const { ranking } = ws6PilotDepositScores(deposit.payload);
 									if (Number.isFinite(ranking) && ranking > 0) score += ranking;
 								}
-								if (depLeafIdx.length > 0) {
+								// Who counts later has to see that a root was finished, also one that lit nothing.
+								if (depLeafIdx.length > 0 || !scored) {
 									addLoose(loose, replicateIndex, depLeafIdx, depVals);
+									loosePlaces.push(notePlaceOf(replicateIndex, ordinal));
+								}
+								if (depLeafIdx.length > 0) {
 									undecidedLeafDeltas.push({
 										rep: replicateIndex,
 										randomizationId: launchKey,
@@ -2258,6 +2273,7 @@ export function createGpuResidentPhotons(options: {
 										light[lane]!.push(value);
 								}
 								addLoose(loose, replicate, cells, light);
+								loosePlaces.push(at);
 							}
 						};
 						clock.beginUnit();
@@ -2275,6 +2291,19 @@ export function createGpuResidentPhotons(options: {
 							stride: noteStride,
 							loose: Uint32Array.from(loose),
 							cellIds: places.leafIds,
+							of: {
+								sourceId,
+								firstOrdinal,
+								count: rootsPerReplicate,
+								replicates: Array.from({ length: replicates }, (_, r) => r),
+								loose: Uint32Array.from(loosePlaces),
+								asked: read.found.notes && {
+									slice: SLICE_ROOTS,
+									roots: Uint32Array.from(
+										notedPlacesByRep.flatMap((own) => own.map(({ places }) => places.length)),
+									),
+								},
+							},
 						},
 						ledger: {
 							launchPower: ledgerAcc.launchPower,

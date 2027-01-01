@@ -33,6 +33,7 @@ import { createFaults } from '$lib/render/gpu-view/faults';
 import { type GpuDevice, openDevice, USAGE } from '$lib/render/gpu-view/device';
 import { CELL } from '$lib/render/gpu-view/receiver-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
+import { holdDeferredScoring } from '$lib/render/g4/ws6-deferred-scoring';
 import type { OpticalScene } from '$lib/render/optics/scene';
 
 /** What a production session asks the resident photons for. */
@@ -274,6 +275,24 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		const added = [early, tail].every((part) => part?.scored && addScoredRoots(inTwo, part.scored, table, replicates));
 		const atOnce = noScoredRoots(table, replicates);
 		addScoredRoots(atOnce, whole.scored!, table, replicates);
+		/** Roots kept until the goals are named: in two looks, and in a whole look of a base. */
+		const later = holdDeferredScoring({ replicates, capacity: null });
+		const rest = await session.traceSource({ sourceId, replicates, rootsPerReplicate: roots - cut, firstOrdinal: cut, stopped: () => false });
+		later.keep(sourceId, { firstOrdinal: 0, count: cut }, early?.scored);
+		later.keep(sourceId, { firstOrdinal: cut, count: roots - cut }, rest?.scored);
+		const loss = later.lossOf(sourceId);
+		const then = drainSteps(later.countSteps(sourceId, table, roots));
+		const base = await session.traceSource({ sourceId, replicates, rootsPerReplicate: 4096, firstOrdinal: 0, stopped: () => false });
+		const whole4096 = holdDeferredScoring({ replicates, capacity: null });
+		whole4096.keep(sourceId, { firstOrdinal: 0, count: 4096 }, base?.scored);
+		const keptForLater = {
+			loss,
+			baseLoss: whole4096.lossOf(sourceId),
+			apart: then ? then.reduce((n, count, i) => n + Number(count !== atOnce[i]), 0) : -1,
+			loose: base?.scored?.of?.loose.length ?? -1,
+			undecided: base?.undecidedCount ?? -1,
+			asked: base?.scored?.of?.asked?.roots.reduce((n, count) => n + count, 0) ?? -1,
+		};
 		const told = noted?.scored && rootsTold(noted.scored, replicates);
 		/** Roots that light more cells than a note names, each alone: by the kernel, and by what is handed on without it. */
 		const single = { roots: 0, overflowing: 0, undecided: 0, kernelApart: 0, replayApart: 0, replayed: 0, of: many.size };
@@ -305,6 +324,7 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 			scoredOfNotes: noted && countedAs(noted),
 			/** Goals and replicates whose count depends on when the goals were known. */
 			scoredInTwo: added ? inTwo.reduce((n, count, i) => n + Number(count !== atOnce[i]), 0) : -1,
+			keptForLater,
 			byRoot: told && {
 				lit: litBy.reduce((n, roots) => n + roots.filter(Boolean).length, 0),
 				apart: litBy.reduce((n, roots, r) => n + rootsApart(roots.filter(Boolean), told.told[r]!), 0),
