@@ -9,6 +9,7 @@ import type {
 } from '../g4/resident-generation';
 import type {
 	Ws6AllocationReply,
+	Ws6BaseRequester,
 	Ws6MilestoneReply,
 	Ws6MilestoneRequest,
 } from '../g4/ws6-delivery';
@@ -1047,6 +1048,7 @@ export function createWorldOpticalQueries(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
+		base?: Ws6BaseRequester<CausticResidentPublished>,
 	): Promise<Ws6AllocationReply | null> => {
 		const envelope = await coordinated<{
 			status: string;
@@ -1074,9 +1076,24 @@ export function createWorldOpticalQueries(
 							job,
 							key: dependency,
 							...(capacitySync ? { capacitySync } : {}),
+							...(base ? { base: base.ids } : {}),
 						},
 						combined,
 						'first-valid',
+						// The light of the base comes before the plan, and is taken or given back as any is.
+						(early) => {
+							const candidate = early.base?.reply.candidate;
+							if (!early.base || !candidate) return;
+							if (!base || stale(expected, combined) || incompleteGeometry() !== null) {
+								void discardResidentOutcome(
+									{ status: 'published', generation: candidate.generation },
+									expected,
+								);
+								return;
+							}
+							commitCausticCommittedBytes(candidate.generation.residentBytes);
+							base.deliver(early.base);
+						},
 					);
 					if (stale(expected, combined) || incompleteGeometry() !== null)
 						return { status: 'cancelled', epoch, reply: null };

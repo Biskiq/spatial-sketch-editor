@@ -45,6 +45,8 @@ import {
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
 	ws6PublishedReplyFlags,
+	ws6BaseRequest,
+	type Ws6BaseIds,
 } from '../g4/ws6-delivery';
 import { compactIdentity, transferableCausticReport } from '../g4/ws6-transfer-report';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
@@ -419,8 +421,11 @@ export function createSceneHost(
 	type ActiveContinuation = {
 		readonly continuationId: string;
 		readonly epoch: Epoch;
-		readonly plan: Ws6ProductionPlan;
-		readonly planKey: string;
+		/** A base's plan, until the whole plan has extended it. */
+		plan: Ws6ProductionPlan;
+		planKey: string;
+		/** Its first step was traced as a base: nothing of it is final before it is extended. */
+		provisional?: boolean;
 		readonly physicalKey: string;
 		readonly realizationKey: string;
 		readonly epochKey: string;
@@ -1062,7 +1067,7 @@ export function createSceneHost(
 	 * generation is installed and no continuation is opened.
 	 */
 	async function causticAllocateProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, key, capacitySync } = input<CausticAllocateInput>(context);
+		const { epoch, job, key, capacitySync, base } = input<CausticAllocateInput>(context);
 		syncExternalCapacity(capacitySync);
 		releaseAllContinuations('superseded');
 		const id = context.token.id;
@@ -1086,6 +1091,8 @@ export function createSceneHost(
 			diffuse.cancel(token.id);
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
+		/** The base, once its first look began; it answers why it has no light, if it has none. */
+		let tracing: Promise<string | null> | null = null;
 		try {
 			if (previous) await previous.settled;
 			// Release any unclaimed early look from a prior naturally completed allocation before starting anew.
@@ -1145,6 +1152,10 @@ export function createSceneHost(
 											void endLook();
 											lookOwnerTag = causticTag(id);
 											look = beginCausticLook({ ...planning, plan });
+											if (!base) return;
+											const early = takeLook();
+											// The continuation that follows is named by its own entry.
+											if (early) tracing = traceBase(context, early, planning, token, plan, base);
 										},
 									},
 								});
@@ -1191,6 +1202,10 @@ export function createSceneHost(
 							},
 						};
 				} finally {
+					// Nor before its base has: both are this job, and what stops one stops the other.
+					const refused = await tracing;
+					if (refused && reply?.ok)
+						reply = { ...reply, labels: [...reply.labels, `ws6-base-refused:${refused}`] };
 					// A stopped plan has not left before the look it began has given back its memory.
 					const over = token.stopped || context.signal.aborted;
 					if (over || !reply?.ok) await endLook();
@@ -1212,6 +1227,173 @@ export function createSceneHost(
 		else if (look) unclaimed = setTimeout(endLook, LOOK_CLAIM_MS);
 		if (!context.signal.aborted)
 			emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);
+	}
+
+	/**
+	 * Walks one step of a live continuation and installs what it publishes. The entry is let go where
+	 * the step was stopped, refused or the last.
+	 */
+	async function walkStep(
+		context: BoundedProductContext,
+		entry: ActiveContinuation,
+		token: CausticToken,
+		epoch: Epoch,
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+	): Promise<{
+		readonly reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null;
+		readonly deliveredGenerationId: string | null;
+	}> {
+		let reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null = null;
+		let deliveredGenerationId: string | null = null;
+		const stopped = () => entry.stopped || token.stopped || context.signal.aborted;
+		entry.busy = true;
+		entry.token = token;
+		let outcome: CausticOutcome;
+		try {
+			outcome = await entry.continuation.runStep({
+				step: request.step,
+				ranges: request.ranges,
+				finalSeal: request.finalSeal,
+				d1Id: token.id,
+				stopped,
+			});
+		} catch (error) {
+			outcome = {
+				status: 'failed',
+				epoch,
+				reason: 'worker-caustic-error',
+				detail: error instanceof Error ? error.message : String(error),
+			};
+		}
+		entry.busy = false;
+		entry.token = null;
+		if (stopped()) {
+			letFieldGo(outcome);
+			releaseEntry(entry, entry.stopReason ?? 'cancelled');
+		} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
+			releaseEntry(entry, outcome.reason);
+		} else if (outcome.status === 'published') {
+			const sealedRanges = entry.continuation.sealedRanges;
+			const sealedBySource = entry.continuation.sealedBySource;
+			const installed = installPublishedOutcome(outcome);
+			if (!installed.ok) {
+				releaseEntry(entry, 'install-refused');
+				const detail = 'detail' in installed.outcome ? installed.outcome.detail : undefined;
+				reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
+			} else {
+				const published = installed.published;
+				const progressFlags = ws6PublishedReplyFlags(outcome.report);
+				reply = {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges,
+					sealedBySource,
+					outcome: 'publication',
+					...(progressFlags ? { flags: progressFlags } : {}),
+					candidate: published,
+				};
+				deliveredGenerationId = published.generation.generationId;
+				if (request.finalSeal) releaseEntry(entry, 'sealed');
+				else entry.step = request.step + 1;
+			}
+		} else {
+			releaseEntry(entry, 'withheld');
+			const detail = 'detail' in outcome ? outcome.detail : undefined;
+			const reportLabels =
+				outcome.status === 'withheld' || outcome.status === 'absent' ? outcome.report.labels : [];
+			reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
+			if (reportLabels.includes('failed-physical-law') || reportLabels.includes('invalid-solver')) {
+				reply = {
+					...reply,
+					flags: {
+						...(reportLabels.includes('failed-physical-law') ? { failedPhysicalLaw: true } : {}),
+						...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
+					},
+				};
+			}
+		}
+		return { reply, deliveredGenerationId };
+	}
+
+	/**
+	 * Traces the base of the plan that is being made, from its first look, and sends its light ahead of
+	 * the plan. The continuation that it leaves is what the plan will extend. Where it cannot, nothing
+	 * is sent and the whole plan is traced as a whole; what it answers with says why.
+	 */
+	async function traceBase(
+		context: BoundedProductContext,
+		early: { readonly look: CausticLook },
+		planning: Omit<
+			OpenCausticContinuationInput,
+			'continuationId' | 'plan' | 'physicalKey' | 'realizationKey' | 'captureKey' | 'epochKey'
+		>,
+		token: CausticToken,
+		look: Ws6ProductionPlan,
+		ids: Ws6BaseIds,
+	): Promise<string | null> {
+		const { epoch } = planning;
+		const request = ws6BaseRequest(ids, look);
+		let entry: ActiveContinuation | null = null;
+		const stopped = () => planning.stopped() || entry?.stopped === true;
+		try {
+			const opened = await early.look.adopt({
+				...planning,
+				...ids,
+				plan: look,
+				stopped,
+				provisional: true,
+			});
+			if (!opened) {
+				await early.look.end();
+				return stopped() ? null : 'ws6-base-not-opened';
+			}
+			if (!opened.ok) return opened.outcome.reason;
+			entry = {
+				continuationId: ids.continuationId,
+				epoch,
+				plan: look,
+				planKey: look.planKey,
+				physicalKey: ids.physicalKey,
+				realizationKey: ids.realizationKey,
+				epochKey: ids.epochKey,
+				captureKey: ids.captureKey,
+				continuation: opened.continuation,
+				ownerTag: causticTag(token.id),
+				step: 0,
+				stopped: false,
+				stopReason: null,
+				busy: false,
+				token: null,
+				provisional: true,
+			};
+			activeContinuations.set(entry.continuationId, entry);
+			const walked = await walkStep(context, entry, token, epoch, request, look);
+			const { reply, deliveredGenerationId } = walked;
+			if (reply?.outcome !== 'publication') return reply?.reason ?? null;
+			const sent =
+				!token.stopped &&
+				!context.signal.aborted &&
+				scene.current(epoch) &&
+				emit(context, counted({ reply: null, base: { plan: look, reply } }), false);
+			if (sent && deliveredGenerationId) deliveredGenerations.set(token.id, deliveredGenerationId);
+			if (!sent) {
+				if (deliveredGenerationId) generations.release(deliveredGenerationId, 'delivery-obsolete');
+				releaseEntry(entry, 'delivery-obsolete');
+			}
+			return null;
+		} catch (error) {
+			if (entry) releaseEntry(entry, 'worker-milestone-error');
+			return `ws6-base-error: ${error instanceof Error ? error.message : String(error)}`;
+		}
 	}
 
 	/**
@@ -1280,7 +1462,9 @@ export function createSceneHost(
 			const identityMismatch =
 				request.expectedContinuationId !== entry.continuationId ||
 				request.step !== entry.step ||
-				request.planKey !== entry.planKey ||
+				(entry.provisional
+					? request.extendsPlanKey !== entry.planKey
+					: request.planKey !== entry.planKey) ||
 				request.physicalKey !== entry.physicalKey ||
 				request.realizationKey !== entry.realizationKey ||
 				request.epochKey !== entry.epochKey ||
@@ -1434,91 +1618,49 @@ export function createSceneHost(
 					});
 					entry.ownerTag = causticTag(id);
 				}
-				if (entry && reply === null) {
+				if (entry && reply === null && request.extendsPlanKey !== undefined && entry.provisional) {
 					entry.busy = true;
 					entry.token = token;
-					let outcome: CausticOutcome;
-					try {
-						heldBefore = generations.stats().generationId;
-						outcome = await entry.continuation.runStep({
-							step: request.step,
-							ranges: request.ranges,
-							finalSeal: request.finalSeal,
-							d1Id: token.id,
-							stopped: () => entry!.stopped || token.stopped || context.signal.aborted,
-						});
-					} catch (error) {
-						outcome = {
-							status: 'failed',
-							epoch,
-							reason: 'worker-caustic-error',
-							detail: error instanceof Error ? error.message : String(error),
-						};
-					}
+					const refused = (await entry.continuation.extend?.({
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () => entry!.stopped || token.stopped || context.signal.aborted,
+						observers: producing,
+						continuationId: request.continuationId,
+						plan,
+						physicalKey: request.physicalKey,
+						realizationKey: request.realizationKey,
+						epochKey: request.epochKey,
+						captureKey: request.captureKey,
+					})) ?? { status: 'withheld', reason: 'ws6-extension-unsupported' };
 					entry.busy = false;
 					entry.token = null;
-					if (entry.stopped || token.stopped || context.signal.aborted) {
-						letFieldGo(outcome);
-						releaseEntry(entry, entry.stopReason ?? 'cancelled');
-						reply = null;
-					} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
-						releaseEntry(entry, outcome.reason);
-						reply = null;
-					} else if (outcome.status === 'published') {
-						const sealedRanges = entry.continuation.sealedRanges;
-						const sealedBySource = entry.continuation.sealedBySource;
-						const installed = installPublishedOutcome(outcome);
-						if (!installed.ok) {
-							releaseEntry(entry, 'install-refused');
-							const detail = 'detail' in installed.outcome ? installed.outcome.detail : undefined;
-							reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
-						} else {
-							const published = installed.published;
-							const progressFlags = ws6PublishedReplyFlags(outcome.report);
-							reply = {
-								contract: WS6_MILESTONE_REPLY_CONTRACT,
-								continuationId: request.continuationId,
-								tokenId: request.tokenId,
-								physicalKey: request.physicalKey,
-								realizationKey: request.realizationKey,
-								planKey: request.planKey,
-								epochKey: request.epochKey,
-								captureKey: request.captureKey,
-								step: request.step,
-								finalSeal: request.finalSeal,
-								sealedRanges,
-								sealedBySource,
-								outcome: 'publication',
-								...(progressFlags ? { flags: progressFlags } : {}),
-								candidate: published,
-							};
-							deliveredGenerationId = published.generation.generationId;
-							if (request.finalSeal) releaseEntry(entry, 'sealed');
-							else entry.step = request.step + 1;
-						}
-					} else {
-						releaseEntry(entry, 'withheld');
-						const detail = 'detail' in outcome ? outcome.detail : undefined;
-						const reportLabels =
-							outcome.status === 'withheld' || outcome.status === 'absent'
-								? outcome.report.labels
-								: [];
-						reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
-						if (
-							reportLabels.includes('failed-physical-law') ||
-							reportLabels.includes('invalid-solver')
-						) {
-							reply = {
-								...reply,
-								flags: {
-									...(reportLabels.includes('failed-physical-law')
-										? { failedPhysicalLaw: true }
-										: {}),
-									...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
-								},
-							};
-						}
+					if (refused === null) {
+						entry.plan = plan;
+						entry.planKey = plan.planKey;
+						entry.provisional = false;
+					} else if ('status' in refused) {
+						const stopped = entry.stopped || token.stopped || context.signal.aborted;
+						releaseEntry(entry, stopped ? (entry.stopReason ?? 'cancelled') : refused.reason);
+						reply =
+							stopped || refused.status === 'cancelled' || refused.status === 'superseded'
+								? null
+								: withheldMilestoneReply(
+										request,
+										plan,
+										refused.reason,
+										'detail' in refused ? refused.detail : undefined,
+									);
+						entry = undefined;
 					}
+				}
+				if (entry && reply === null) {
+					const walked = await walkStep(context, entry, token, epoch, request, plan);
+					reply = walked.reply;
+					deliveredGenerationId = walked.deliveredGenerationId;
 				}
 			} else {
 				reply = null;

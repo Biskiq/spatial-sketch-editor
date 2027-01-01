@@ -57,6 +57,36 @@ export type Ws6MilestoneRequest = {
 	/** Absent on the first milestone; equals `continuationId` afterwards. */
 	readonly expectedContinuationId?: string;
 	readonly finalSeal: boolean;
+	/** The plan of the base that `planKey` appends to, on the steps after a base. */
+	readonly extendsPlanKey?: string;
+};
+
+/** What the page names of a solve before a plan does, so that its base can be traced meanwhile. */
+export type Ws6BaseIds = Pick<
+	Ws6MilestoneRequest,
+	'continuationId' | 'tokenId' | 'physicalKey' | 'realizationKey' | 'epochKey' | 'captureKey'
+>;
+
+/** The one request of a base, which the worker makes for itself once the base is a plan. */
+export const ws6BaseRequest = (ids: Ws6BaseIds, plan: Ws6ProductionPlan): Ws6MilestoneRequest =>
+	freezeContract({
+		contract: WS6_MILESTONE_REQUEST_CONTRACT,
+		...ids,
+		planKey: plan.planKey,
+		step: 0,
+		ranges: freezeContract(plan.milestones[0]!.ranges.map((range) => ({ ...range }))),
+		finalSeal: false,
+	});
+
+/** The light of a base, as the reply of its one step, and the plan that it is a step of. */
+export type Ws6BaseDelivery<TCandidate> = {
+	readonly plan: Ws6ProductionPlan;
+	readonly reply: Ws6MilestoneReply<TCandidate>;
+};
+/** Whoever asks for a plan and can take the light of its base before it. */
+export type Ws6BaseRequester<TCandidate> = {
+	readonly ids: Ws6BaseIds;
+	deliver(base: Ws6BaseDelivery<TCandidate>): void;
 };
 
 export type Ws6MilestoneReplyFlags = {
@@ -146,6 +176,11 @@ export type Ws6DeliveryHooks<TCandidate> = {
 	) => Ws6DeliveryInstallReceipt;
 	/** Release an uninstalled candidate transfer (rejected, stale, cancelled, withheld). */
 	readonly releaseCandidate: (candidate: TCandidate, reason: string) => void;
+	/**
+	 * With it, the plan of the configuration is a base: its one step ends nothing. This is asked for the
+	 * whole plan once that step is installed, and `null` says that none will come.
+	 */
+	readonly extend?: () => Promise<Ws6ProductionPlan | null>;
 	/** Release the worker continuation and discard its unsealed mutable prefix. */
 	readonly releaseContinuation: (continuationId: string, reason: string) => void;
 	readonly onMilestone?: (meta: Ws6MilestoneOutcomeMeta & { readonly durationMs: number }) => void;
@@ -163,6 +198,8 @@ export type Ws6DeliveryConfig = {
 	readonly epochKey: string;
 	readonly captureKey: string;
 	readonly continuationNonce?: string;
+	/** Named before the plan is, where a base is traced while the plan is made. */
+	readonly continuationId?: string;
 	readonly flags?: Ws6MilestoneReplyFlags;
 };
 
@@ -199,6 +236,25 @@ export type Ws6DeliveryResult = {
 	/** Whether a previously installed publication remains in force. */
 	readonly incumbentRetained: boolean;
 };
+
+/**
+ * The steps that append a whole plan to its base. A plan that appends no roots still has one: only its
+ * terminal checks end the solve.
+ */
+export function ws6ExtensionSteps(plan: Ws6ProductionPlan): readonly Ws6MilestonePlan[] {
+	return plan.milestones.length > 1
+		? plan.milestones.slice(1)
+		: [{ step: 1, sources: plan.milestones[0]!.sources, ranges: [] }];
+}
+
+/** A plan as a continuation or a delivery walks it once its first step was traced as a base. */
+export const ws6ExtendedPlan = (plan: Ws6ProductionPlan): Ws6ProductionPlan =>
+	plan.milestones.length > 1
+		? plan
+		: Object.freeze({
+				...plan,
+				milestones: [plan.milestones[0]!, ...ws6ExtensionSteps(plan)],
+			});
 
 function rangesKey(ranges: readonly Ws6MilestoneRange[]): string {
 	return encodeCanonicalTuple(
@@ -404,17 +460,19 @@ export function createWs6DeliveryTransaction<TCandidate>(
 	config: Ws6DeliveryConfig,
 	hooks: Ws6DeliveryHooks<TCandidate>,
 ): Ws6DeliveryTransaction {
-	const plan = config.plan;
-	const continuationId = encodeCanonicalTuple([
-		WS6_CONTINUATION_CONTRACT,
-		config.tokenId,
-		config.physicalKey,
-		config.realizationKey,
-		config.epochKey,
-		config.captureKey,
-		plan.planKey,
-		config.continuationNonce ?? null,
-	]);
+	let plan = config.plan;
+	const continuationId =
+		config.continuationId ??
+		encodeCanonicalTuple([
+			WS6_CONTINUATION_CONTRACT,
+			config.tokenId,
+			config.physicalKey,
+			config.realizationKey,
+			config.epochKey,
+			config.captureKey,
+			plan.planKey,
+			config.continuationNonce ?? null,
+		]);
 	let cancelled = false;
 	let cancelReason = 'cancelled';
 	let running = false;
@@ -487,11 +545,29 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				firstLightMs,
 			});
 		};
-		const totalSteps = plan.milestones.length;
-		for (let step = 0; step < totalSteps; step++) {
+		const base = hooks.extend ? plan.planKey : null;
+		for (let step = 0; step < plan.milestones.length || (base !== null && step === 1); step++) {
 			if (cancelled) return finishCancelled(cancelReason);
+			if (base !== null && step === 1) {
+				const whole = await hooks.extend!();
+				if (cancelled) return finishCancelled(cancelReason);
+				if (!whole) {
+					releaseContinuationOnce('extension-unavailable');
+					return finish({
+						status: 'withheld',
+						reason: 'ws6-extension-unavailable',
+						reasons: ['ws6-extension-unavailable'],
+						labels,
+						milestones,
+						publications,
+						firstLightMs,
+					});
+				}
+				plan = ws6ExtendedPlan(whole);
+			}
 			const milestone = plan.milestones[step]!;
-			const finalSeal = step === totalSteps - 1;
+			const provisional = base !== null && step === 0;
+			const finalSeal = !provisional && step === plan.milestones.length - 1;
 			const estimateBytes = hooks.estimateBytes({ step, ranges: milestone.ranges });
 			const admission = hooks.admit({ step, ranges: milestone.ranges, estimateBytes });
 			if (!admission.ok) {
@@ -517,6 +593,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				step,
 				ranges: freezeContract(milestone.ranges.map((r) => ({ ...r }))),
 				...(step > 0 ? { expectedContinuationId: continuationId } : {}),
+				...(step > 0 && base !== null ? { extendsPlanKey: base } : {}),
 				finalSeal,
 			});
 			const dispatchGeneration = generation;
@@ -640,6 +717,7 @@ export function createWs6DeliveryTransaction<TCandidate>(
 				committedBySource: reply.sealedBySource,
 				realizationKey: config.realizationKey,
 				continuationId,
+				...(provisional ? { provisional } : {}),
 				...ws6ProgressFlagFields(mergedFlags),
 			});
 			if (!evaluated.ok) {

@@ -21,6 +21,7 @@
  * realm/snapshot residency change, invalidation and disposal release the token
  * and request the worker release explicitly.
  */
+import { encodeCanonicalTuple } from './contract';
 import { ws6MostRoots } from './ws6-field-targets';
 import { momentEntryBytes, touchedMomentEntries } from './forward-executor';
 import { rootNodeLimit } from './forward-surface-address';
@@ -55,6 +56,10 @@ import {
 import {
 	createWs6DeliveryTransaction,
 	WS6_ALLOCATION_REPLY_CONTRACT,
+	WS6_CONTINUATION_CONTRACT,
+	type Ws6BaseDelivery,
+	type Ws6BaseIds,
+	type Ws6BaseRequester,
 	type Ws6AllocationReply,
 	type Ws6DeliveryTransaction,
 	type Ws6MilestoneReply,
@@ -111,6 +116,7 @@ export type CausticControllerClient = {
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
+		base?: Ws6BaseRequester<CausticResidentPublished>,
 	): Promise<Ws6AllocationReply | null>;
 	/** WS6 single-continuation milestone dispatch (absent in legacy mocks). */
 	causticMilestone?(
@@ -886,9 +892,20 @@ export function createCausticController(options: {
 				coarsenAbove: firstLightLeaves(degradedBudget.maxLeaves),
 			},
 		};
+		type Allocated = Extract<Ws6AllocationReply, { ok: true }>;
+		/** The one job that a plan is asked for by, and that a base is traced by. */
+		const allocateJob: CausticJob = { ...job, budget: degradedBudget };
+		/** Why this update went back to the sealed route, if it did. */
+		let fellBack: string | null = null;
 		const beginTransaction = (
 			plan: Ws6ProductionPlan,
-			allocation: CausticAllocationReport,
+			allocation: CausticAllocationReport | null,
+			base?: {
+				readonly ids: Ws6BaseIds;
+				readonly reply: Ws6MilestoneReply<CausticResidentPublished>;
+				/** The whole plan, or `null` where none came that can be used. */
+				readonly whole: Promise<Allocated | null>;
+			},
 		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
 			const basisDimension = CAUSTIC_BASIS.dimension;
@@ -899,43 +916,66 @@ export function createCausticController(options: {
 			const nodes = rootNodeLimit(maxBounces);
 			const perRootBytes =
 				384 + nodes * 704 + 4 * maxBounces * nodes + 640 + nodes * 448 + 384 + 256;
+			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
+			/** The plan that is being walked, and what it was allocated by: a base has neither yet. */
+			let walked = plan;
+			let allocated = allocation;
 			// The design measured the receivers. Statistics grow with the cells that receive light,
 			// so this counts what one block can add to a replicate; the worker charges the rest.
-			const { leaves, bytes: receiverBytes } = allocation.receiver;
-			const storeBytes =
-				touchedMomentEntries({ count: 256, maxBounces, leafCount: leaves, domainCount: leaves }) *
-				momentEntryBytes(basisDimension);
-			const fieldBytes = fieldBoundBytes(leaves, basisDimension, plan.sources.length);
-			const sliceRoots = Math.min(256, Math.max(1, Math.floor(degradedBudget.sliceRoots ?? 256)));
-			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number =>
-				receiverBytes +
-				storeBytes +
-				fieldBytes +
-				(ranges.length > 0 ? sliceRoots * perRootBytes : 0);
+			const estimateMilestoneBytes = (ranges: readonly Ws6MilestoneRange[]): number => {
+				// The worker admitted the base before it traced it.
+				if (!allocated) return 0;
+				const { leaves, bytes: receiverBytes } = allocated.receiver;
+				const storeBytes =
+					touchedMomentEntries({ count: 256, maxBounces, leafCount: leaves, domainCount: leaves }) *
+					momentEntryBytes(basisDimension);
+				const fieldBytes = fieldBoundBytes(leaves, basisDimension, walked.sources.length);
+				return (
+					receiverBytes +
+					storeBytes +
+					fieldBytes +
+					(ranges.length > 0 ? sliceRoots * perRootBytes : 0)
+				);
+			};
 			const targetPerReplicate = Math.max(
 				...plan.sources.map((source) => source.targetPerReplicate),
 			);
-			const stageJob: CausticJob = {
-				...job,
-				ws6Allocation: allocation,
-				budget: {
-					...degradedBudget,
-					replicates: plan.replicateCount,
-					rootsPerReplicate: targetPerReplicate,
-				},
-			};
+			let stageJob: CausticJob = base
+				? allocateJob
+				: {
+						...job,
+						...(allocation ? { ws6Allocation: allocation } : {}),
+						budget: {
+							...degradedBudget,
+							replicates: plan.replicateCount,
+							rootsPerReplicate: targetPerReplicate,
+						},
+					};
 			const epoch = options.client.epoch();
-			const realizationKey = `ws6:${nextKey}:${route}:${plan.planKey}`;
+			const realizationKey = base?.ids.realizationKey ?? `ws6:${nextKey}:${route}:${plan.planKey}`;
 			const tx = createWs6DeliveryTransaction<CausticResidentPublished>(
 				{
 					plan,
-					tokenId,
+					tokenId: base?.ids.tokenId ?? tokenId,
 					physicalKey: nextKey,
 					realizationKey,
 					epochKey: epochKey(epoch),
 					captureKey: dependencies.capture,
+					...(base ? { continuationId: base.ids.continuationId } : {}),
 				},
 				{
+					...(base
+						? {
+								extend: async () => {
+									const reply = await base.whole;
+									if (!reply) return null;
+									walked = reply.plan;
+									allocated = reply.allocation;
+									stageJob = { ...allocateJob, ws6Allocation: reply.allocation };
+									return walked;
+								},
+							}
+						: {}),
 					now: () => performance.now(),
 					estimateBytes: ({ ranges }) => estimateMilestoneBytes(ranges),
 					admit: ({ step, ranges, estimateBytes }) => {
@@ -971,6 +1011,8 @@ export function createCausticController(options: {
 						return { ok: true };
 					},
 					dispatch: async (request) => {
+						// The base was traced while its plan was made; its reply is here.
+						if (base && request.step === 0) return base.reply;
 						if (!options.client.causticMilestone) return null;
 						const purpose = request.finalSeal
 							? 'settled'
@@ -980,7 +1022,7 @@ export function createCausticController(options: {
 						return options.client.causticMilestone(
 							stageJob,
 							request,
-							plan,
+							walked,
 							nextKey,
 							controller.signal,
 							{ purpose },
@@ -993,7 +1035,13 @@ export function createCausticController(options: {
 						// milestone is then this key's one publication, but never its first light:
 						// `ws6FirstLightMs` times only the first-light solve and stays null here.
 						const alreadyPublishedForKey = current?.key === nextKey;
-						const labels = [...new Set([...candidate.report.labels, meta.progress.state])].sort();
+						const labels = [
+							...new Set([
+								...candidate.report.labels,
+								meta.progress.state,
+								...(fellBack ? ['ws6-base-fallback'] : []),
+							]),
+						].sort();
 						const labeled: CausticResidentPublished = {
 							...candidate,
 							report: { ...candidate.report, labels },
@@ -1060,9 +1108,29 @@ export function createCausticController(options: {
 				},
 			);
 			activeTransaction = { tx, key: nextKey };
-			void tx.start().then((result) => {
-				endTurn(controller);
+			void tx.start().then(async (result) => {
 				if (activeTransaction?.tx === tx) activeTransaction = null;
+				if (
+					base &&
+					result.status !== 'settled' &&
+					result.status !== 'limited' &&
+					result.status !== 'cancelled' &&
+					!stale()
+				) {
+					const why = reasonOf(result) ?? result.reason ?? result.status;
+					const whole = await base.whole;
+					if (stale()) return;
+					if (whole) {
+						// What could not be appended is traced whole, by the same plan, and said so.
+						fellBack = why;
+						lastReason = `ws6-base-fallback:${why}`;
+						beginTransaction(whole.plan, whole.allocation);
+						return;
+					}
+					keepBaseProvisional(why);
+					return;
+				}
+				endTurn(controller);
 				if (disposed || controller.signal.aborted || key !== nextKey) {
 					staleRejected++;
 					emit('stale-rejected', nextKey, result.status);
@@ -1148,8 +1216,51 @@ export function createCausticController(options: {
 				key = null;
 				return;
 			}
-			void allocate({ ...job, budget: degradedBudget }, nextKey, controller.signal).then(
+			const realizationKey = `ws6:${nextKey}:${route}:base`;
+			const epochOfBase = epochKey(options.client.epoch());
+			const ids: Ws6BaseIds = {
+				continuationId: encodeCanonicalTuple([
+					WS6_CONTINUATION_CONTRACT,
+					tokenId,
+					nextKey,
+					realizationKey,
+					epochOfBase,
+					dependencies.capture,
+					'base',
+				]),
+				tokenId,
+				physicalKey: nextKey,
+				realizationKey,
+				epochKey: epochOfBase,
+				captureKey: dependencies.capture,
+			};
+			/** Where the light of a base came first, its transaction waits here for the plan. */
+			let settleWhole: ((reply: Allocated | null) => void) | null = null;
+			const deliver = ({ plan, reply }: Ws6BaseDelivery<CausticResidentPublished>): void => {
+				const usable =
+					!stale() &&
+					verifyWs6PlanForm(plan).ok &&
+					plan.replicateCount === WS6_REPLICATE_COUNT &&
+					plan.milestones.length === 1;
+				if (!usable) {
+					if (reply.candidate) releaseUninstalled(reply.candidate, 'stale');
+					return;
+				}
+				const whole = new Promise<Allocated | null>((resolve) => (settleWhole = resolve));
+				beginTransaction(plan, null, { ids, reply, whole });
+			};
+			void allocate(allocateJob, nextKey, controller.signal, { ids, deliver }).then(
 				async (reply) => {
+					if (settleWhole) {
+						let usable = false;
+						try {
+							usable = !!reply?.ok && !validateWs6AllocationReply(reply, degradedBudget);
+						} catch {
+							// As if no plan came.
+						}
+						settleWhole(usable ? (reply as Allocated) : null);
+						return;
+					}
 					if (stale()) return;
 					if (!reply) {
 						finishRunning(controller);
@@ -1245,6 +1356,7 @@ export function createCausticController(options: {
 					}
 				},
 				() => {
+					if (settleWhole) return settleWhole(null);
 					finishRunning(controller);
 					if (disposed || controller.signal.aborted || key !== nextKey) {
 						staleRejected++;
@@ -1261,6 +1373,25 @@ export function createCausticController(options: {
 					key = null;
 				},
 			);
+		};
+		/**
+		 * The base is shown and nothing can follow it. It stays what it is, a base, which nothing reads
+		 * as settled; the update is asked again when something changes.
+		 */
+		const keepBaseProvisional = (why: string): void => {
+			finishRunning(controller);
+			markProvisionalFor(nextKey);
+			withheld++;
+			lastStatus = 'published';
+			lastReason = `ws6-base-only:${why}`;
+			if (lastReport)
+				lastReport = {
+					...lastReport,
+					labels: [...new Set([...lastReport.labels, 'ws6-base-only'])].sort(),
+				};
+			emit('withheld', nextKey, lastReason);
+			retryAfter = { serial, key: nextKey, resumes: since };
+			key = null;
 		};
 		/** First light is on the screen; the rest waits until no other world is solved in full. */
 		const allocateInTurn = async (): Promise<void> => {
@@ -1290,7 +1421,10 @@ export function createCausticController(options: {
 						outcome.status === 'cancelled' &&
 						(outcome.reason === 'relight-ready' || outcome.reason === 'design-ready')
 					) {
-						requestAllocation();
+						// A base is a full solve, so its turn is taken before the plan is asked for.
+						// Retained light traces none, and waits for nobody.
+						if (outcome.reason === 'design-ready') void allocateInTurn();
+						else requestAllocation();
 						return;
 					}
 					lastStatus = outcome.status;

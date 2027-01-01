@@ -8,6 +8,8 @@ import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome, CausticResidentPublished } from '../g4/resident-generation';
 import type {
 	Ws6AllocationReply,
+	Ws6BaseDelivery,
+	Ws6BaseIds,
 	Ws6MilestoneReply,
 	Ws6MilestoneRequest,
 } from '../g4/ws6-delivery';
@@ -92,9 +94,16 @@ export type CausticAllocateInput = {
 	readonly key: string;
 	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
 	readonly capacitySync?: CausticCapacitySync;
+	/**
+	 * Traces the base while the plan is made, under these names. Its light comes as a reply that is
+	 * not the last one, and the continuation stays for the plan to extend.
+	 */
+	readonly base?: Ws6BaseIds;
 };
 export type CausticAllocateOutput = WorkerHeld & {
 	readonly reply: Ws6AllocationReply | null;
+	/** Only on the reply before the last. */
+	readonly base?: Ws6BaseDelivery<CausticMilestoneCandidate>;
 };
 
 /** One WS6 single-continuation milestone request on the accepted World. */
@@ -189,9 +198,7 @@ export type CausticWorkerStatus = {
 	/** Live worker-wide `job-scratch` residency at `sampledAtMs`. */
 	readonly jobScratch: { readonly gpu: number; readonly cpu: number };
 	/** Per-owner breakdown of worker-wide `jobScratch` at `sampledAtMs`. */
-	readonly scratchOwners?: Readonly<
-		Record<string, { readonly gpu: number; readonly cpu: number }>
-	>;
+	readonly scratchOwners?: Readonly<Record<string, { readonly gpu: number; readonly cpu: number }>>;
 	/**
 	 * Live `job-scratch` bytes still held by exited caustic tokens awaiting GPU
 	 * retirement (keyed by tokenId). Independently observable after replacement

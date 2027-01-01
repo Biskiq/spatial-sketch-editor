@@ -11,6 +11,9 @@
  * persistent `RawMeasureStore`, ownership ledger and capacity timeline across
  * milestone requests and traces only newly declared contiguous prefixes.
  */
+import { commitWs6BaseOfLook, type Ws6BaseTerms, type Ws6CommittedBase } from './ws6-base-first';
+import { holdDeferredScoring } from './ws6-deferred-scoring';
+import { ws6ExtendedPlan } from './ws6-delivery';
 import type { GatheredPlanes, ResidentPhotonLight } from './solve-help';
 import type { ResidentIrradiance } from './caustic-rhs';
 import type { GatheredSource } from './receiver-gather';
@@ -411,6 +414,11 @@ export type CausticContinuation = {
 	release(reason: string): void;
 	/** Resolves once any background `traceAhead` work started by this continuation has exited. */
 	drain?(): Promise<void>;
+	/**
+	 * Takes the whole plan as what follows the base that was opened. A refusal says why it cannot, and
+	 * leaves nothing of the extension begun.
+	 */
+	extend?(input: OpenCausticContinuationInput): Promise<CausticContinuationRefusal | null>;
 };
 
 export type OpenCausticContinuationInput = {
@@ -427,6 +435,8 @@ export type OpenCausticContinuationInput = {
 	readonly realizationKey: string;
 	readonly epochKey: string;
 	readonly captureKey: string;
+	/** The plan is a base: its one step ends nothing, and `extend` brings the whole plan. */
+	readonly provisional?: boolean;
 };
 
 export type CausticContinuationRefusal = Exclude<CausticOutcome, { readonly status: 'published' }>;
@@ -4656,11 +4666,22 @@ async function runProductionSession(
 			return opened;
 		};
 		let scoring = await openScoringOfPlan();
+		/** The base that was committed, until the whole plan has followed it. */
+		let committed: Extract<Ws6CommittedBase, { ok: true }> | null = null;
+		/** What was traced of the base, until the goals are named that it has to be counted by. */
+		let deferred: ReturnType<typeof holdDeferredScoring> | null = null;
+		const baseTerms = (): Ws6BaseTerms => ({
+			support: activeMesh.partitionGeneration,
+			pilots: `${productionDesignEpoch}:pilot`,
+			stream: productionDesignEpoch,
+			mostRoots: ws6MostRoots(budget),
+		});
 		/** Of each source that the GPU traces, the roots by goal; `null` where a range did not say. */
 		const residentScored = new Map<string, ScoredRoots | null>();
 		/** Sources whose roots had no room to be counted: their goals are unproven, never met. */
 		const uncounted = new Set<string>();
 		dropTables = () => {
+			deferred?.release();
 			scoring = null;
 			residentScored.clear();
 			uncounted.clear();
@@ -4930,6 +4951,8 @@ async function runProductionSession(
 			const res = traced;
 			const prevCounts = residentCommitted[sourceId] ?? new Array<number>(replicates).fill(0);
 			residentCommitted[sourceId] = prevCounts.map((c) => c + rootsPerReplicate);
+			// Records that are not kept show when they are asked for: the extension is then refused.
+			deferred?.keep(sourceId, { firstOrdinal, count: rootsPerReplicate }, res.scored);
 			if (scoring && residentScored.get(sourceId) !== null) {
 				const counted = await countTraced(scoring.table, sourceId, res.scored, replicates);
 				if (halted()) return false;
@@ -4983,6 +5006,7 @@ async function runProductionSession(
 					new Ws6CasterScreenTally(plan?.replicateCount ?? budget.replicates),
 				);
 				scoring?.roots?.forget(sourceId);
+				deferred?.forget(sourceId);
 				labels.add('resident-source-replayed');
 			}
 			residentFields.delete(sourceId);
@@ -6482,6 +6506,17 @@ async function runProductionSession(
 				causticDesignKey(scene, identity.job) !== causticDesignKey(scene, job)
 			)
 				return failOpen(refuse('withheld', 'ws6-look-of-another-plan'));
+			if (identity.provisional) {
+				const own = commitWs6BaseOfLook(plan!, baseTerms());
+				if (!own.ok)
+					return failOpen(refuse('withheld', 'ws6-base-uncommitted', own.issues.sort().join(',')));
+				committed = own;
+				deferred = holdDeferredScoring({
+					replicates: plan!.replicateCount,
+					capacity: sharedCapacity,
+				});
+				labels.add('ws6-base');
+			}
 			job = identity.job;
 			if (job.ws6Allocation?.sliceTelemetry) sliceClock.absorb(job.ws6Allocation.sliceTelemetry);
 			// The mesh was handed over with the plan, and this session holds it already.
@@ -6491,10 +6526,13 @@ async function runProductionSession(
 		}
 		const sessionPlan = plan;
 		if (kind === 'continuation') {
-			const plan = sessionPlan!;
+			/** The plan that the steps walk; a base becomes the whole one once. */
+			let walked = sessionPlan!;
 			const continuation: CausticContinuation = {
 				continuationId: identity.continuationId,
-				planKey: plan.planKey,
+				get planKey() {
+					return walked.planKey;
+				},
 				physicalKey: identity.physicalKey,
 				realizationKey: identity.realizationKey,
 				epochKey: identity.epochKey,
@@ -6514,6 +6552,72 @@ async function runProductionSession(
 				},
 				get released() {
 					return released;
+				},
+				async extend(next: OpenCausticContinuationInput) {
+					if (!committed || !deferred || released || terminal || stepInFlight || stepDone !== 1)
+						return refuse('withheld', 'ws6-extension-out-of-turn');
+					stepInFlight = true;
+					try {
+						// Roots that came to the CPU would need the whole of the base traced again.
+						if (!staying) return refuse('withheld', 'ws6-extension-not-resident');
+						const base = plan!;
+						const refused = await admitPlan(next);
+						if (refused) return refused;
+						const issues = committed.extensionIssues(plan!);
+						if (causticDesignKey(scene, next.job) !== causticDesignKey(scene, job))
+							issues.push('extension-of-another-design');
+						if (issues.length > 0)
+							return refuse('withheld', 'ws6-extension-refused', issues.sort().join(','));
+						const count = base.sources[0]!.targetPerReplicate;
+						const lost = plan!.sources.flatMap(({ sourceId }) =>
+							deferred!.countable(sourceId, count)
+								? []
+								: [`${sourceId}:${deferred!.lossOf(sourceId) ?? 'missing'}`],
+						);
+						if (plan!.terminalTargets && lost.length > 0)
+							return refuse('withheld', 'ws6-extension-evidence-lost', lost.join(','));
+						job = next.job;
+						if (job.ws6Allocation?.sliceTelemetry)
+							sliceClock.absorb(job.ws6Allocation.sliceTelemetry);
+						labels.delete('ws6-allocation-frozen');
+						reportPlan?.();
+						sliceClock.beginUnit(SESSION_PHASE);
+						scoring = await openScoringOfPlan();
+						chargeScoring();
+						if (scoring) {
+							const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);
+							for (const { sourceId } of plan!.sources) {
+								if (!admitCounts(sourceId, counts)) continue;
+								const scratchOf = `scored-scratch:${sourceId}`;
+								if (!admitNumericBuffer(scratchOf, scratch, 'g4-scored-roots'))
+									return refuse('withheld', 'capacity-admission-refused', 'ws6-extension-scoring');
+								const counted = await runCooperativeSteps(
+									deferred.countSteps(sourceId, scoring.table, count),
+									sliceClock,
+									halted,
+								);
+								releaseNumericHolding(scratchOf);
+								if (!counted) return cancelled();
+								if (!counted.value)
+									return refuse('withheld', 'ws6-extension-evidence-lost', sourceId);
+								residentScored.set(sourceId, counted.value);
+							}
+						}
+						if (halted()) return cancelled();
+						deferred.release();
+						deferred = null;
+						committed = null;
+						walked = ws6ExtendedPlan(plan!);
+						labels.add('ws6-base-extended');
+						return null;
+					} finally {
+						sliceClock.endUnit();
+						stepInFlight = false;
+						if (releasePending) {
+							releasePending = false;
+							performRelease();
+						}
+					}
 				},
 				async runStep(stepInput: CausticContinuationStepInput): Promise<CausticOutcome> {
 					if (stepInFlight)
@@ -6539,7 +6643,7 @@ async function runProductionSession(
 							);
 						if (terminal)
 							return protocolFail('protocol-terminal-step', 'Continuation is already sealed.');
-						const milestone = plan.milestones[stepInput.step];
+						const milestone = walked.milestones[stepInput.step];
 						if (!milestone)
 							return protocolFail('protocol-step', `Unknown milestone step ${stepInput.step}.`);
 						if (stepInput.step !== stepDone)
@@ -6547,7 +6651,8 @@ async function runProductionSession(
 								'protocol-step',
 								`Expected step ${stepDone}, received ${stepInput.step}.`,
 							);
-						const lastStep = plan.milestones.length - 1;
+						// A base ends nothing, whatever it has traced.
+						const lastStep = committed ? -1 : walked.milestones.length - 1;
 						if (stepInput.finalSeal !== (stepInput.step === lastStep))
 							return protocolFail(
 								'protocol-final-seal',
@@ -6562,11 +6667,11 @@ async function runProductionSession(
 							const context = contexts.find((c) => c.source.sourceId === range.sourceId);
 							if (!context && !relightMode)
 								return protocolFail('protocol-source', `Unknown plan source ${range.sourceId}.`);
-							const planSource = plan.sources.find((s) => s.sourceId === range.sourceId)!;
+							const planSource = walked.sources.find((s) => s.sourceId === range.sourceId)!;
 							if (
 								!Number.isInteger(range.replicateIndex) ||
 								range.replicateIndex < 0 ||
-								range.replicateIndex >= plan.replicateCount
+								range.replicateIndex >= walked.replicateCount
 							)
 								return protocolFail('protocol-replicate', 'Invalid replicate index.');
 							if (!Number.isSafeInteger(range.firstOrdinal) || range.firstOrdinal < 0)
@@ -6589,7 +6694,7 @@ async function runProductionSession(
 								pendingBySource[range.sourceId] = [...sealedBySourceMutable[range.sourceId]!];
 							pendingBySource[range.sourceId]![range.replicateIndex] = nextTotal;
 						}
-						for (const planSource of plan.sources) {
+						for (const planSource of walked.sources) {
 							const expected =
 								stepInput.step >= planSource.milestones.length
 									? planSource.targetPerReplicate
@@ -6614,10 +6719,10 @@ async function runProductionSession(
 								if (residentSources.has(sourceId)) {
 									const first = ranges[0]!;
 									if (
-										isUniformPrefix(ranges, plan.replicateCount) &&
+										isUniformPrefix(ranges, walked.replicateCount) &&
 										(await traceResidentSource(
 											sourceId,
-											plan.replicateCount,
+											walked.replicateCount,
 											first.count,
 											first.firstOrdinal,
 										))
@@ -6629,7 +6734,7 @@ async function runProductionSession(
 									}
 									again = giveToStore(sourceId, [
 										...sources.slice(at).flatMap(([, own]) => own),
-										...plan.milestones
+										...walked.milestones
 											.slice(stepInput.step + 1)
 											.flatMap((later) => bySource(later.ranges).flatMap(([, own]) => own)),
 									]);
@@ -6663,8 +6768,8 @@ async function runProductionSession(
 							return ungathered;
 						}
 						// The GPU is free from here to the next milestone.
-						const next = plan.milestones[stepInput.step + 1];
-						if (next && !relightMode) traceAhead(next.ranges, plan.replicateCount);
+						const next = walked.milestones[stepInput.step + 1];
+						if (next && !relightMode) traceAhead(next.ranges, walked.replicateCount);
 						phase('forward');
 						const outcome = await executeStep(!stepInput.finalSeal);
 						if (outcome.status !== 'published' || stepInput.finalSeal) {
