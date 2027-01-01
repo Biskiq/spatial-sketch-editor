@@ -1,7 +1,11 @@
 /** WS6-correct · every D1 patch is restricted with its own material response. */
 import { BufferAttribute, BufferGeometry, Mesh, MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildCausticQOnlyRhs, buildCausticQOnlyRhsCooperative } from '$lib/render/g4/caustic-rhs';
+import {
+	buildCausticQOnlyRhs,
+	buildCausticQOnlyRhsCooperative,
+	type GpuProjectQToPatches,
+} from '$lib/render/g4/caustic-rhs';
 import { createKeptOverlaps } from '$lib/render/g4/kept-overlaps';
 import { buildV1ReceiverGeometry } from '$lib/render/g4/receiver-v1-geometry';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
@@ -330,5 +334,118 @@ describe('WS6 restriction response', () => {
 			if (!result.ok) throw new Error(`${result.reason}: ${result.message}`);
 			for (const value of result.rhs) expect(value).toBeCloseTo(0.5, 9);
 		}
+	});
+});
+
+/** What a GPU makes of light: the same sums in single precision. */
+const projectWith =
+	(light: Float32Array): GpuProjectQToPatches =>
+	async ({ patchCount, rowPtr, cellIdx, areaShare, cellRho }) => {
+		const [rhs, incident, naiveProduct] = [0, 1, 2].map(() => new Float64Array(3 * patchCount));
+		const f = Math.fround;
+		for (let k = 0; k < 3 * patchCount; k++) {
+			let [product, lit, mean] = [0, 0, 0];
+			for (let e = rowPtr[Math.floor(k / 3)]!; e < rowPtr[Math.floor(k / 3) + 1]!; e++) {
+				const at = 3 * cellIdx[e]! + (k % 3);
+				const own = f(areaShare[e]! * light[at]!);
+				lit = f(lit + own);
+				product = f(product + f(own * cellRho[at]!));
+				mean = f(mean + f(areaShare[e]! * cellRho[at]!));
+			}
+			rhs![k] = product;
+			incident![k] = lit;
+			naiveProduct![k] = f(lit * mean);
+		}
+		return { rhs: rhs!, incident: incident!, naiveProduct: naiveProduct! };
+	};
+
+describe('patches whose light stayed on the GPU', () => {
+	async function rig() {
+		const built = await splitFloor();
+		const bindings = built.patchBindings;
+		const ids = [...new Set(bindings.map(({ material }) => material))];
+		const reflectance = new Map(
+			ids.map((id, i) => [id, { rho: i ? [0.1, 0.3, 0.8] : [0.8, 0.2, 0.1] }]),
+		);
+		const leaves = built.mesh.cells.filter((cell) => cell.isLeaf);
+		const values = leaves.map((_, i) => [1 + i, 2 + 3 * i, 1 / (1 + i)]);
+		const field = makeRgbField(
+			built.mesh,
+			Object.fromEntries(leaves.map((leaf, i) => [leaf.cellId, values[i]!])),
+		);
+		const areas = new Map(leaves.map((leaf) => [leaf.cellId, leaf.coveredAreaM2]));
+		const light = new Float32Array(3 * field.cellIds.length);
+		const flux = [0, 0, 0];
+		for (const [row, id] of field.cellIds.entries())
+			for (let c = 0; c < 3; c++) {
+				light[3 * row + c] = field.cells[id]!.combinedValues[c]!;
+				flux[c]! += areas.get(id)! * light[3 * row + c]!;
+			}
+		const solve = (project: GpuProjectQToPatches | null, read = async () => light as Float32Array | null) =>
+			buildCausticQOnlyRhsCooperative(
+				{
+					mesh: built.mesh,
+					field,
+					set: {
+						patches: bindings.map((binding) => ({
+							key: binding.patchKey,
+							path: binding.path,
+							range: binding.range,
+							side: binding.side,
+							area: binding.area * binding.chartAreaScaleM2,
+						})),
+					} as never,
+					bindings,
+					reflectance: reflectance as never,
+					identity: IDENTITY,
+					expected: IDENTITY,
+					...(project ? { resident: { irradiance: {} as never, flux, read }, gpuProjectQToPatches: project } : {}),
+				},
+				createSliceClock({ yieldTask: async () => {} } as never),
+			);
+		return { light, flux, solve };
+	}
+
+	it('is what the host makes of the same light', async () => {
+		const { light, solve } = await rig();
+		const [there, here] = [await solve(projectWith(light)), await solve(null)];
+		if (!there.ok || !here.ok) throw new Error('no right-hand side');
+		expect(there.provenance.labels).toContain('d1-restriction-resident');
+		for (const [k, value] of here.rhs.entries())
+			expect(Math.abs(there.rhs[k]! - value)).toBeLessThanOrEqual(1e-6 * Math.abs(value));
+	});
+
+	/** The answer of a sound GPU, with something wrong in it. */
+	type Answer = NonNullable<Awaited<ReturnType<GpuProjectQToPatches>>>;
+	const wrong: readonly [string, (found: Answer) => unknown][] = [
+		['one patch is off by a thousandth', ({ rhs }) => (rhs[0]! *= 1.001)],
+		['two patches have each other\u2019s light', ({ rhs }) => ([rhs[0], rhs[3]] = [rhs[3]!, rhs[0]!])],
+		['what arrives is off', ({ incident }) => (incident[4]! *= 1.001)],
+		['the plain product is off', ({ naiveProduct }) => (naiveProduct[2]! *= 1.001)],
+		['a value is no number', ({ rhs }) => (rhs[1] = Number.NaN)],
+		['a value has no end', ({ incident }) => (incident[1] = Number.POSITIVE_INFINITY)],
+		['light is less than nothing', ({ rhs }) => (rhs[1]! *= -1)],
+		['it is all dark, as of a device that is gone', (all) => Object.values(all).map((v) => v.fill(0))],
+	];
+	it.each(wrong)('is asked of the host where %s', async (_, spoil) => {
+		const { light, solve } = await rig();
+		const found = await solve(async (asked) => {
+			const sound = (await projectWith(light)(asked))!;
+			spoil(sound);
+			return sound;
+		});
+		expect(found).toMatchObject({ ok: false, reason: 'light-on-gpu' });
+	});
+
+	it('is asked of the host where the GPU has no room, fails, or cannot be checked', async () => {
+		const { light, solve } = await rig();
+		const broken = async () => Promise.reject(new Error('lost'));
+		for (const found of [
+			await solve(async () => null),
+			await solve(broken),
+			await solve(projectWith(light), async () => null),
+			await solve(projectWith(light), broken),
+		])
+			expect(found).toMatchObject({ ok: false, reason: 'light-on-gpu' });
 	});
 });

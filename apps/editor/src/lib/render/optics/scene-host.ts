@@ -62,7 +62,7 @@ import {
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createGpuPatchRays } from '../gpu-photons/patch-rays';
-import { createGpuD1Solver, type GpuD1Solver } from '../gpu-photons/resident-d1-gpu';
+import { createD1Projection } from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
 import { closeTables } from '../gpu-view/shared-tables';
@@ -271,25 +271,7 @@ export function createSceneHost(
 			})
 		: null;
 	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
-	let gpuD1Opening: Promise<GpuD1Solver | null> | null = null;
-	let gpuD1Ref: GpuD1Solver | null = null;
-	const openGpuD1 = (): Promise<GpuD1Solver | null> => {
-		gpuD1Opening ??= device()
-			.then((dev) => (dev ? createGpuD1Solver(dev, capacity) : null))
-			.then((solver) => {
-				gpuD1Ref = solver;
-				if (solver) {
-					void solver.device.lost.then(() => {
-						solver.release();
-						if (gpuD1Ref === solver) gpuD1Ref = null;
-						gpuD1Opening = null;
-					});
-				}
-				return solver;
-			})
-			.catch(() => null);
-		return gpuD1Opening;
-	};
+	const gpuD1 = hostOptions.spawnTileWorker ? createD1Projection(device, capacity) : null;
 	const diffuse = createDiffuseHost(
 		scene,
 		tileHelpers && gpuRays
@@ -302,15 +284,9 @@ export function createSceneHost(
 	const planarAhead = createPlanarAhead();
 	const lanes = createKeptLanes(capacity);
 	const overlaps = createKeptOverlaps(capacity);
-	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined =
-		hostOptions.spawnTileWorker
-			? async (projInput) => {
-					if (resolveG4ExecutionMode() === 'incumbent') return null;
-					const solver = await openGpuD1();
-					if (!solver) return null;
-					return solver.projectQToPatchesFull(projInput);
-				}
-			: undefined;
+	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined = gpuD1
+		? async (asked) => (resolveG4ExecutionMode() === 'incumbent' ? null : gpuD1.project(asked))
+		: undefined;
 	const producing = {
 		capacity,
 		relightable: relightStore,
@@ -1638,9 +1614,7 @@ export function createSceneHost(
 		gpuView?.release();
 		gpuPhotons?.release();
 		void opened?.then((held) => held && closeTables(held));
-		gpuD1Ref?.release();
-		gpuD1Ref = null;
-		gpuD1Opening = null;
+		gpuD1?.release();
 		releaseReceiverGeometry(scene);
 		generations.dispose();
 		relightStore.releaseAll();

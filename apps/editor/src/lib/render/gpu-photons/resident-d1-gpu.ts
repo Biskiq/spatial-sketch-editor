@@ -62,24 +62,14 @@ struct ProjectUniforms {
 
 export type GpuD1Solver = {
 	readonly device: GpuDevice;
-	/** Project GPU/CPU reconstructed Q irradiance onto D1 patches on the Canvas GPU. */
-	projectQToPatches(input: {
+	/** What the cells' light comes to on the patches, and what those reflect of it; `null` without room. */
+	project(input: {
 		readonly patchCount: number;
 		readonly rowPtr: Uint32Array;
 		readonly cellIdx: Uint32Array;
 		readonly areaShare: Float32Array;
 		readonly cellRho: Float32Array;
-		readonly cellIrradiance?: Float32Array;
-		readonly gpuCellIrradiance?: GpuBuffer;
-	}): Promise<Float64Array | null>;
-	projectQToPatchesFull(input: {
-		readonly patchCount: number;
-		readonly rowPtr: Uint32Array;
-		readonly cellIdx: Uint32Array;
-		readonly areaShare: Float32Array;
-		readonly cellRho: Float32Array;
-		readonly cellIrradiance?: Float32Array;
-		readonly gpuCellIrradiance?: GpuBuffer;
+		readonly gpuCellIrradiance: GpuBuffer;
 	}): Promise<{
 		readonly rhs: Float64Array;
 		readonly incident: Float64Array;
@@ -104,13 +94,12 @@ export async function createGpuD1Solver(
 	const restrictions = createKeptRestrictions(device, capacity);
 	void device.lost.then(() => restrictions.clear(true));
 
-	const projectQToPatchesFull: GpuD1Solver['projectQToPatchesFull'] = async ({
+	const project: GpuD1Solver['project'] = async ({
 		patchCount,
 		rowPtr,
 		cellIdx,
 		areaShare,
 		cellRho,
-		cellIrradiance,
 		gpuCellIrradiance,
 	}) => {
 		if (patchCount === 0) {
@@ -120,10 +109,8 @@ export async function createGpuD1Solver(
 				naiveProduct: new Float64Array(0),
 			};
 		}
-		if (!gpuCellIrradiance && !cellIrradiance) return null;
 		const outBytes = Math.max(16, patchCount * 9 * 4);
-		const irrBytes = gpuCellIrradiance ? 0 : Math.max(16, cellIrradiance!.byteLength);
-		const projGpuBytes = 16 + irrBytes + 2 * outBytes;
+		const projGpuBytes = 16 + 2 * outBytes;
 		const projCpuBytes = outBytes + patchCount * 9 * 8;
 		const projLease =
 			capacity?.reserve(
@@ -138,23 +125,12 @@ export async function createGpuD1Solver(
 		try {
 			restriction = await restrictions.hold({ rowPtr, cellIdx, areaShare, cellRho });
 			if (!restriction) return null;
-			const upload = (arr: Uint32Array | Float32Array) => {
-				const b = device.createBuffer({
-					size: Math.max(16, arr.byteLength),
-					usage: USAGE.storage | USAGE.to,
-				});
-				bufs.push(b);
-				device.queue.writeBuffer(b, 0, arr);
-				return b;
-			};
 			let uBuf!: GpuBuffer;
-			let irrBuf!: GpuBuffer;
 			let outBuf!: GpuBuffer;
 			let readBuf!: GpuBuffer;
 			const ok = await hasRoom(device, () => {
 				uBuf = device.createBuffer({ size: 16, usage: USAGE.uniform | USAGE.to });
 				bufs.push(uBuf);
-				irrBuf = gpuCellIrradiance ?? upload(cellIrradiance!);
 				outBuf = device.createBuffer({
 					size: outBytes,
 					usage: USAGE.storage | USAGE.from | USAGE.to,
@@ -171,10 +147,12 @@ export async function createGpuD1Solver(
 			device.queue.writeBuffer(uBuf, 0, Uint32Array.of(patchCount, 0, 0, 0));
 			group = device.createBindGroup({
 				layout: projectLayout,
-				entries: [uBuf, ...restriction.buffers, irrBuf, outBuf].map((buffer, binding) => ({
-					binding,
-					resource: { buffer },
-				})),
+				entries: [uBuf, ...restriction.buffers, gpuCellIrradiance, outBuf].map(
+					(buffer, binding) => ({
+						binding,
+						resource: { buffer },
+					}),
+				),
 			});
 			const enc = device.createCommandEncoder();
 			const pass = enc.beginComputePass();
@@ -216,10 +194,58 @@ export async function createGpuD1Solver(
 			restrictions.clear();
 		},
 		restrictions: () => restrictions.status(),
-		projectQToPatchesFull,
-		async projectQToPatches(input) {
-			const full = await projectQToPatchesFull(input);
-			return full ? full.rhs : null;
+		project,
+	};
+}
+
+/**
+ * The solver of whichever device there is, opened when it is first asked. Whoever asks can do the same
+ * sums on the host, so a device that fails or goes meanwhile is no answer (`null`) and no error, and
+ * the next one to ask tries again.
+ */
+export function createD1Projection(
+	device: () => Promise<GpuDevice | null>,
+	capacity?: OpticalCapacity,
+): { readonly project: GpuD1Solver['project']; release(): void } {
+	let opening: Promise<GpuD1Solver | null> | null = null;
+	let current: GpuD1Solver | null = null;
+	let released = false;
+	const open = (): Promise<GpuD1Solver | null> => {
+		if (opening) return opening;
+		const own: Promise<GpuD1Solver | null> = device()
+			.then((there) => (there ? createGpuD1Solver(there, capacity) : null))
+			.catch(() => null)
+			.then((solver) => {
+				const forget = () => {
+					if (opening === own) opening = null;
+				};
+				if (!solver || released) {
+					solver?.release();
+					forget();
+					return null;
+				}
+				current = solver;
+				void solver.device.lost.then(() => {
+					solver.release();
+					if (current === solver) current = null;
+					forget();
+				});
+				return solver;
+			});
+		opening = own;
+		return own;
+	};
+	return {
+		async project(input) {
+			if (released) return null;
+			const solver = await open();
+			return solver ? solver.project(input).catch(() => null) : null;
+		},
+		release() {
+			released = true;
+			current?.release();
+			current = null;
+			opening = null;
 		},
 	};
 }
