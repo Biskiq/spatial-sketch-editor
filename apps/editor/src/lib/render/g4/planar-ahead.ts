@@ -44,6 +44,8 @@ export type PlanarRun = {
 	hurry(): void;
 	/** Lets go of helpers and of the room its blocks take. */
 	end(): void;
+	/** Settles once it was ended and nobody is at a block of it any more, so that all its room is free. */
+	readonly gone: Promise<void>;
 };
 
 /** What a block may take before one has come. */
@@ -74,6 +76,8 @@ export function startPlanarBlocks(input: {
 	let wake: () => void = () => {};
 	const task = help?.beginPlanar(scene, setup, receivers);
 	const over = () => ended || refused;
+	let leave!: () => void;
+	const gone = new Promise<void>((resolve) => (leave = resolve));
 
 	/** Room for one more block, before anybody makes it. Without any, those under way come first. */
 	const admit = (): { readonly lease: CapacityLease | null } | null => {
@@ -91,6 +95,7 @@ export function startPlanarBlocks(input: {
 		making -= 1;
 		if (!block || over()) {
 			lease?.release();
+			if (ended && making === 0) leave();
 			if (!block) todo.push(i);
 			return;
 		}
@@ -165,6 +170,7 @@ export function startPlanarBlocks(input: {
 	return {
 		blocks: run(),
 		receivers,
+		gone,
 		hurry() {
 			hurried = true;
 			wake();
@@ -175,6 +181,7 @@ export function startPlanarBlocks(input: {
 			leases.clear();
 			task?.end();
 			wake();
+			if (making === 0) leave();
 		},
 	};
 }
@@ -205,9 +212,22 @@ export const planarRunKey = (epoch: Epoch, partitionGeneration: string, setup: P
 /** One run that was begun before its solve asked for it. */
 export function createPlanarAhead() {
 	let ahead: { readonly key: string; readonly run: PlanarRun } | null = null;
+	/** Runs that somebody may still be at a block of, whoever they belong to by now. */
+	const about = new Set<PlanarRun>();
+	const watch = (run: PlanarRun) => {
+		if (about.has(run)) return;
+		about.add(run);
+		void run.gone.then(() => about.delete(run));
+	};
 	return {
+		watch,
+		/** Settles once none of them has any room. All of them must have been ended, or soon be. */
+		async gone(): Promise<void> {
+			await Promise.all(Array.from(about, (run) => run.gone));
+		},
 		begin(key: string, run: PlanarRun): void {
 			ahead?.run.end();
+			watch(run);
 			run.blocks.catch(() => {});
 			ahead = { key, run };
 		},

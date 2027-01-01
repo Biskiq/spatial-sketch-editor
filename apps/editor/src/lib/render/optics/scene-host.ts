@@ -341,6 +341,11 @@ export function createSceneHost(
 		if (taken) looksGone = Promise.all([looksGone, taken.end()]);
 		return looksGone;
 	};
+	/** Planar light that nobody wants any more, until the helpers have let go of it too. */
+	const endPlanarAhead = () => {
+		planarAhead.drop();
+		return planarAhead.gone();
+	};
 	const dropDesign = () => {
 		designing?.end();
 		designing = null;
@@ -1135,7 +1140,9 @@ export function createSceneHost(
 						};
 				} finally {
 					// A stopped plan has not left before the look it began has given back its memory.
-					if (token.stopped || context.signal.aborted || !reply?.ok) await endLook();
+					const over = token.stopped || context.signal.aborted;
+					if (over || !reply?.ok) await endLook();
+					if (over) await endPlanarAhead();
 					recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
 				}
 			}
@@ -1476,6 +1483,7 @@ export function createSceneHost(
 				);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
+			if (token.stopped || context.signal.aborted) await endPlanarAhead();
 			if (causticRunning === token) causticRunning = null;
 			if (resident) {
 				recordCausticExit(token, epoch, token.stopped || context.signal.aborted);

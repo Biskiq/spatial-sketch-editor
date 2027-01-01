@@ -4150,6 +4150,7 @@ async function runProductionSession(
 						) ?? (await beginPlanar(setup, planarClock, over));
 					if (!drawing) return 'stopped';
 					planarDrawing = drawing;
+					observers.planarAhead?.watch(drawing);
 					if (planarWaiting) drawing.hurry();
 					if (drawing.receivers.unbound > 0) labels.add('planar-receivers-unbound');
 					planarClock.endUnit();
