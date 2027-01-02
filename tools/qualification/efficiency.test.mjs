@@ -14,13 +14,18 @@ import {
 } from './evidence-store.mjs';
 import {
 	aggregateMissingOutcome,
+	evaluateMechanismChecks,
+	extractMechanismCounters,
+	formatMechanismExerciseReport,
 	formatPlanReport,
+	MECHANISM_CLAIM_BOUNDARY,
 	orderIndependentStages,
 	phaseTimingsFromRuns,
 	planExperiment,
 	resolveMissingSelection,
 	selectByMechanism,
 	validateExperimentManifest,
+	validateMechanismChecks,
 } from './preflight.mjs';
 import { acquireHostLock, cachedArtifact, createRun, need, readRuns, storeRoot } from './qei.mjs';
 import {
@@ -1485,4 +1490,815 @@ test('hardware coordinator is machine-scoped across QEI_STORE, protects survivin
 		rmSync(storeA, { recursive: true, force: true });
 		rmSync(storeB, { recursive: true, force: true });
 	}
+});
+
+// ---------------------------------------------------------------- mechanism-exercise verification (PR #652 gap #2)
+
+const BASE_EXPERIMENT_MANIFEST = {
+	id: 'cp10-repair-probe',
+	decision: 'verify incremental repair executes before commissioning 8-pair campaign',
+	mechanism: 'incremental-repair',
+	comparator: 'force-fresh',
+	fixtureDigest: 'deadbeef01',
+	budget: { replicates: 8, samplesPerReplicate: 1000, maxBudget: 4000 },
+	seeds: { pilot: 101, production: 202, reference: 303 },
+	tolerances: [{ id: 'edit-to-lit', tolerance: 0.05, systematicFloor: 0.001 }],
+};
+
+test('mechanism-check declaration validation rejects malformed schemas and preserves existing manifests unchanged', () => {
+	// Case 6: Existing manifest without mechanismChecks continues to behave unchanged
+	const legacyValid = validateExperimentManifest(BASE_EXPERIMENT_MANIFEST);
+	assert.equal(legacyValid.valid, true);
+	assert.deepEqual(legacyValid.mechanismCheckAssessments, []);
+
+	const legacyEval = evaluateMechanismChecks(BASE_EXPERIMENT_MANIFEST, { anything: 0 });
+	assert.equal(legacyEval.status, 'not-declared');
+	assert.equal(legacyEval.exercised, null);
+	assert.equal(legacyEval.stopExploratory, false);
+	assert.equal(legacyEval.exploratoryAction, 'no-checks-declared');
+	assert.equal(legacyEval.establishesQualification, false);
+	assert.match(formatMechanismExerciseReport(legacyEval), /NOT-DECLARED/);
+
+	// Valid minimal and rich declarations pass preflight validation
+	const validManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		mechanismChecks: [
+			{
+				id: 'repair-applied',
+				observation: 'repair.sources-repaired',
+				minCount: 1,
+				totalObservation: 'repair.sources-evaluated',
+				disjointObservations: ['repair.sources-declined'],
+				exhaustiveDisjoint: true,
+				description: 'At least one source repairs instead of declining',
+			},
+			{
+				id: 'rare-sliver-hit',
+				observation: 'sliver.hits',
+				minCount: 1,
+				mode: 'probabilistic',
+				totalObservation: 'sliver.trials',
+				minExposure: 500,
+			},
+		],
+	};
+	const validRes = validateExperimentManifest(validManifest);
+	assert.equal(validRes.valid, true);
+	assert.equal(validRes.mechanismCheckAssessments.length, 2);
+	assert.equal(validRes.mechanismCheckAssessments[0].mode, 'deterministic');
+	assert.equal(validRes.mechanismCheckAssessments[1].mode, 'probabilistic');
+
+	// Malformed declarations rejected before execution
+	const badCases = [
+		['non-array', { id: 'x' }],
+		['empty-array', []],
+		['non-object-item', [null]],
+		['missing-id', [{ observation: 'a', minCount: 1 }]],
+		[
+			'duplicate-id',
+			[
+				{ id: 'dup', observation: 'a', minCount: 1 },
+				{ id: 'dup', observation: 'b', minCount: 1 },
+			],
+		],
+		['blank-observation', [{ id: 'x', observation: '  ', minCount: 1 }]],
+		['untrimmed-observation', [{ id: 'x', observation: ' a ', minCount: 1 }]],
+		['zero-minCount', [{ id: 'x', observation: 'a', minCount: 0 }]],
+		['negative-minCount', [{ id: 'x', observation: 'a', minCount: -2 }]],
+		['float-minCount', [{ id: 'x', observation: 'a', minCount: 1.5 }]],
+		['nan-minCount', [{ id: 'x', observation: 'a', minCount: Number.NaN }]],
+		['invalid-mode', [{ id: 'x', observation: 'a', minCount: 1, mode: 'maybe' }]],
+		['same-total', [{ id: 'x', observation: 'a', minCount: 1, totalObservation: 'a' }]],
+		['empty-disjoint', [{ id: 'x', observation: 'a', minCount: 1, disjointObservations: [] }]],
+		[
+			'overlapping-disjoint',
+			[
+				{
+					id: 'x',
+					observation: 'a',
+					minCount: 1,
+					totalObservation: 't',
+					disjointObservations: ['t'],
+				},
+			],
+		],
+		[
+			'exhaustive-without-total',
+			[
+				{
+					id: 'x',
+					observation: 'a',
+					minCount: 1,
+					disjointObservations: ['b'],
+					exhaustiveDisjoint: true,
+				},
+			],
+		],
+		[
+			'self-prerequisite',
+			[{ id: 'x', observation: 'a', minCount: 1, prerequisiteObservations: ['a'] }],
+		],
+		[
+			'minExposure-on-deterministic',
+			[{ id: 'x', observation: 'a', minCount: 1, totalObservation: 't', minExposure: 10 }],
+		],
+		[
+			'minExposure-without-total',
+			[{ id: 'x', observation: 'a', minCount: 1, mode: 'probabilistic', minExposure: 10 }],
+		],
+		[
+			'minExposure-below-minCount',
+			[
+				{
+					id: 'x',
+					observation: 'a',
+					minCount: 5,
+					mode: 'probabilistic',
+					totalObservation: 't',
+					minExposure: 3,
+				},
+			],
+		],
+	];
+
+	for (const [label, badChecks] of badCases) {
+		const checkRes = validateMechanismChecks(badChecks);
+		assert.equal(checkRes.valid, false, `expected invalid declaration for ${label}`);
+		const manifestRes = validateExperimentManifest({
+			...BASE_EXPERIMENT_MANIFEST,
+			mechanismChecks: badChecks,
+		});
+		assert.equal(manifestRes.valid, false, `expected manifest failure for ${label}`);
+	}
+});
+
+test('mechanism-exercise evaluator catches unexercised cancellation, interaction, and repair regressions and distinguishes exercised runs', () => {
+	// Case 1: Forty cancellation trials all landing in allocation when provisional cancellation was requested
+	const cancelManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp09c-provisional-cancel',
+		mechanismChecks: [
+			{
+				id: 'provisional-cancellation-window',
+				observation: 'cancel.phase.base-visible',
+				minCount: 1,
+				totalObservation: 'cancel.trials',
+				disjointObservations: ['cancel.phase.allocate', 'cancel.phase.settled'],
+				exhaustiveDisjoint: true,
+				description: 'Cancellation trials must hit the provisional base-visible window',
+			},
+		],
+	};
+	const allAllocate = evaluateMechanismChecks(cancelManifest, {
+		'cancel.trials': 40,
+		'cancel.phase.allocate': 40,
+		'cancel.phase.base-visible': 0,
+		'cancel.phase.settled': 0,
+	});
+	assert.equal(allAllocate.status, 'unexercised');
+	assert.equal(allAllocate.reasonCode, 'mechanism-unexercised');
+	assert.equal(allAllocate.exercised, false);
+	assert.equal(allAllocate.stopExploratory, true);
+	assert.equal(allAllocate.exploratoryAction, 'stop-unexercised');
+	assert.equal(allAllocate.checks[0].observed, 0);
+	assert.equal(allAllocate.checks[0].total, 40);
+	assert.equal(allAllocate.checks[0].disjointCounts['cancel.phase.allocate'], 40);
+	const cancelReport = formatMechanismExerciseReport(allAllocate);
+	assert.match(cancelReport, /UNEXERCISED \(stop-unexercised\)/);
+	assert.match(cancelReport, /0\/40 of cancel\.trials/);
+	assert.match(cancelReport, /cancel\.phase\.allocate=40/);
+	assert.match(cancelReport, /STOP/);
+
+	// Case 2: Interaction ending before provisional publication (both prerequisite-unreached and post-interaction variants)
+	const interactionManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp09-interaction-provisional',
+		mechanismChecks: [
+			{
+				id: 'interaction-during-provisional',
+				observation: 'interaction.during-provisional',
+				minCount: 1,
+				totalObservation: 'interaction.bursts',
+				disjointObservations: ['interaction.before-provisional'],
+				prerequisiteObservations: ['provisional.published'],
+				description: 'Interaction burst must overlap provisional publication',
+			},
+		],
+	};
+	const beforePubZeroPrereq = evaluateMechanismChecks(interactionManifest, {
+		'provisional.published': 0,
+		'interaction.bursts': 12,
+		'interaction.before-provisional': 12,
+		'interaction.during-provisional': 0,
+	});
+	assert.equal(beforePubZeroPrereq.status, 'unexercised');
+	assert.equal(beforePubZeroPrereq.reasonCode, 'prerequisite-unexercised');
+	assert.equal(beforePubZeroPrereq.exercised, false);
+	assert.equal(beforePubZeroPrereq.stopExploratory, true);
+	assert.deepEqual(beforePubZeroPrereq.checks[0].unmetPrerequisites, ['provisional.published']);
+	assert.match(formatMechanismExerciseReport(beforePubZeroPrereq), /provisional\.published=0/);
+
+	const beforePubLatePublish = evaluateMechanismChecks(interactionManifest, {
+		'provisional.published': 1,
+		'interaction.bursts': 12,
+		'interaction.before-provisional': 12,
+		'interaction.during-provisional': 0,
+	});
+	assert.equal(beforePubLatePublish.status, 'unexercised');
+	assert.equal(beforePubLatePublish.reasonCode, 'mechanism-unexercised');
+	assert.equal(beforePubLatePublish.stopExploratory, true);
+	assert.equal(beforePubLatePublish.checks[0].disjointCounts['interaction.before-provisional'], 12);
+
+	// Case 3: A repair benchmark where every source declines repair
+	const repairManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp10-incremental-repair',
+		mechanismChecks: [
+			{
+				id: 'incremental-repair-applied',
+				observation: 'repair.sources-repaired',
+				minCount: 1,
+				totalObservation: 'repair.sources-evaluated',
+				disjointObservations: ['repair.sources-declined'],
+				exhaustiveDisjoint: true,
+			},
+		],
+	};
+	const allDeclined = evaluateMechanismChecks(repairManifest, {
+		'repair.sources-evaluated': 6,
+		'repair.sources-repaired': 0,
+		'repair.sources-declined': 6,
+	});
+	assert.equal(allDeclined.status, 'unexercised');
+	assert.equal(allDeclined.reasonCode, 'mechanism-unexercised');
+	assert.equal(allDeclined.exercised, false);
+	assert.equal(allDeclined.stopExploratory, true);
+	assert.equal(allDeclined.checks[0].disjointCounts['repair.sources-declined'], 6);
+	assert.match(formatMechanismExerciseReport(allDeclined), /repair\.sources-declined=6/);
+
+	// Case 4: Successful exercise of the intended mechanism (establishes relevance only, not qualification)
+	const exercised = evaluateMechanismChecks(cancelManifest, {
+		'cancel.trials': 40,
+		'cancel.phase.allocate': 8,
+		'cancel.phase.base-visible': 32,
+		'cancel.phase.settled': 0,
+	});
+	assert.equal(exercised.status, 'exercised');
+	assert.equal(exercised.reasonCode, 'mechanism-exercised');
+	assert.equal(exercised.exercised, true);
+	assert.equal(exercised.stopExploratory, false);
+	assert.equal(exercised.exploratoryAction, 'proceed');
+	assert.equal(exercised.scope, 'experimental-relevance-only');
+	assert.equal(exercised.establishesQualification, false);
+	assert.equal(exercised.claimBoundary, MECHANISM_CLAIM_BOUNDARY);
+	const exercisedReport = formatMechanismExerciseReport(exercised);
+	assert.match(exercisedReport, /EXERCISED \(proceed\)/);
+	assert.match(exercisedReport, /does not establish correctness, performance, or qualification/);
+});
+
+test('missing, negative, non-finite, malformed, and contradictory evidence never produces an exercised result', () => {
+	const manifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		mechanismChecks: [
+			{
+				id: 'provisional-window',
+				observation: 'cancel.phase.base-visible',
+				minCount: 1,
+				totalObservation: 'cancel.trials',
+				disjointObservations: ['cancel.phase.allocate', 'cancel.phase.settled'],
+				exhaustiveDisjoint: true,
+				prerequisiteObservations: ['provisional.published'],
+			},
+		],
+	};
+
+	// Missing evidence cases
+	for (const missingObs of [
+		null,
+		undefined,
+		{},
+		{
+			'cancel.trials': 40,
+			'cancel.phase.allocate': 10,
+			'cancel.phase.settled': 0,
+			'provisional.published': 1,
+		},
+		{
+			'cancel.phase.base-visible': 30,
+			'cancel.phase.allocate': 10,
+			'cancel.phase.settled': 0,
+			'provisional.published': 1,
+		},
+		{
+			'cancel.trials': 40,
+			'cancel.phase.base-visible': 30,
+			'cancel.phase.allocate': 10,
+			'cancel.phase.settled': 0,
+		},
+		// Prototype inheritance must never count as an observed counter
+		Object.create({
+			'cancel.trials': 40,
+			'cancel.phase.base-visible': 30,
+			'cancel.phase.allocate': 10,
+			'cancel.phase.settled': 0,
+			'provisional.published': 1,
+		}),
+	]) {
+		const res = evaluateMechanismChecks(manifest, missingObs);
+		assert.equal(res.status, 'missing-evidence');
+		assert.equal(res.exercised, false);
+		assert.equal(res.stopExploratory, true);
+		assert.equal(res.exploratoryAction, 'stop-missing-evidence');
+	}
+
+	// Malformed container & invalid numeric values
+	const invalidPayloads = [
+		['array', [40]],
+		['string', '40'],
+		['number', 40],
+		[
+			'negative-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': -1,
+				'cancel.phase.allocate': 40,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'nan-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': Number.NaN,
+				'cancel.phase.allocate': 40,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'infinity-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': Number.POSITIVE_INFINITY,
+				'cancel.phase.allocate': 0,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'fractional-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 1.5,
+				'cancel.phase.allocate': 38,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'string-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': '30',
+				'cancel.phase.allocate': 10,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'boolean-count',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': true,
+				'cancel.phase.allocate': 39,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'unsafe-integer',
+			{
+				'cancel.trials': Number.MAX_SAFE_INTEGER + 2,
+				'cancel.phase.base-visible': 1,
+				'cancel.phase.allocate': 0,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+	];
+	for (const [label, obs] of invalidPayloads) {
+		const res = evaluateMechanismChecks(manifest, obs);
+		assert.equal(res.status, 'invalid-evidence', `expected invalid-evidence for ${label}`);
+		assert.equal(res.exercised, false, `${label} must not produce exercised`);
+		assert.equal(res.stopExploratory, true);
+		assert.equal(res.exploratoryAction, 'stop-invalid-evidence');
+	}
+
+	// Contradictory evidence cases
+	const contradictoryPayloads = [
+		[
+			'observed-exceeds-total',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 45,
+				'cancel.phase.allocate': 0,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'disjoint-sum-exceeds-total',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 15,
+				'cancel.phase.allocate': 30,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'exhaustive-partition-shortfall',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 10,
+				'cancel.phase.allocate': 20,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			},
+		],
+		[
+			'positive-hit-with-zero-prerequisite',
+			{
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 10,
+				'cancel.phase.allocate': 30,
+				'cancel.phase.settled': 0,
+				'provisional.published': 0,
+			},
+		],
+	];
+	for (const [label, obs] of contradictoryPayloads) {
+		const res = evaluateMechanismChecks(manifest, obs);
+		assert.equal(res.status, 'invalid-evidence', `expected invalid-evidence for ${label}`);
+		assert.equal(
+			res.reasonCode,
+			'contradictory-evidence',
+			`expected contradictory-evidence for ${label}`,
+		);
+		assert.equal(res.exercised, false);
+		assert.equal(res.stopExploratory, true);
+	}
+
+	// Invalid declaration passed directly to evaluator fails closed
+	const badDecl = evaluateMechanismChecks([{ id: 'bad', observation: 'a', minCount: 0 }], {
+		a: 10,
+	});
+	assert.equal(badDecl.status, 'invalid-evidence');
+	assert.equal(badDecl.reasonCode, 'invalid-declaration');
+	assert.equal(badDecl.exercised, false);
+	assert.equal(badDecl.stopExploratory, true);
+});
+
+test('exploratory campaign stopping separates deterministic unexercised mechanisms from probabilistic repeated exposure', () => {
+	// Deterministic mechanism: stop immediately after repetition 1 instead of running 8 repetitions
+	const detManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		mechanismChecks: [
+			{
+				id: 'deterministic-repair',
+				observation: 'repair.sources-repaired',
+				minCount: 1,
+				mode: 'deterministic',
+				totalObservation: 'repair.sources-evaluated',
+			},
+		],
+	};
+	let detExecuted = 0;
+	for (let rep = 1; rep <= 8; rep += 1) {
+		detExecuted += 1;
+		const evalRes = evaluateMechanismChecks(detManifest, {
+			'repair.sources-evaluated': 6 * rep,
+			'repair.sources-repaired': 0,
+		});
+		if (evalRes.stopExploratory) break;
+	}
+	assert.equal(
+		detExecuted,
+		1,
+		'deterministic unexercised mechanism must halt after first diagnostic rep',
+	);
+
+	// Deterministic below-min-count also stops exploratory campaign
+	const detPartial = evaluateMechanismChecks(
+		[{ id: 'det-min5', observation: 'hits', minCount: 5, mode: 'deterministic' }],
+		{ hits: 2 },
+	);
+	assert.equal(detPartial.status, 'unexercised');
+	assert.equal(detPartial.reasonCode, 'below-min-count');
+	assert.equal(detPartial.checks[0].shortfall, 3);
+	assert.equal(detPartial.stopExploratory, true);
+
+	// Probabilistic event: repeated exposure is allowed until exercised or minExposure reached
+	const probManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp14-rare-sliver',
+		mechanismChecks: [
+			{
+				id: 'rare-sliver-hit',
+				observation: 'sliver.hits',
+				minCount: 1,
+				mode: 'probabilistic',
+				totalObservation: 'sliver.trials',
+				minExposure: 1000,
+			},
+		],
+	};
+	const repOutcomes = [
+		{ trials: 250, hits: 0 },
+		{ trials: 250, hits: 0 },
+		{ trials: 250, hits: 1 },
+		{ trials: 250, hits: 1 },
+	];
+	let cumTrials = 0;
+	let cumHits = 0;
+	let probExecuted = 0;
+	let reachedExercised = false;
+	for (const r of repOutcomes) {
+		probExecuted += 1;
+		cumTrials += r.trials;
+		cumHits += r.hits;
+		const res = evaluateMechanismChecks(probManifest, {
+			'sliver.trials': cumTrials,
+			'sliver.hits': cumHits,
+		});
+		if (probExecuted < 3) {
+			assert.equal(res.status, 'unexercised');
+			assert.equal(res.stopExploratory, false);
+			assert.equal(res.exploratoryAction, 'continue-exposure');
+		}
+		if (res.status === 'exercised') {
+			reachedExercised = true;
+			break;
+		}
+		if (res.stopExploratory) break;
+	}
+	assert.equal(
+		probExecuted,
+		3,
+		'probabilistic check should continue through rep 3 until exercised',
+	);
+	assert.equal(reachedExercised, true);
+
+	// Probabilistic event stops once minExposure is exhausted without reaching minCount
+	const probExhausted = evaluateMechanismChecks(probManifest, {
+		'sliver.trials': 1000,
+		'sliver.hits': 0,
+	});
+	assert.equal(probExhausted.status, 'unexercised');
+	assert.equal(probExhausted.stopExploratory, true);
+	assert.equal(probExhausted.exploratoryAction, 'stop-exposure-exhausted');
+	assert.match(formatMechanismExerciseReport(probExhausted), /exposure floor reached/i);
+
+	// Probabilistic event with zero trials executed still stops (zero exposure)
+	const probZeroExposure = evaluateMechanismChecks(probManifest, {
+		'sliver.trials': 0,
+		'sliver.hits': 0,
+	});
+	assert.equal(probZeroExposure.status, 'unexercised');
+	assert.equal(probZeroExposure.reasonCode, 'zero-exposure');
+	assert.equal(probZeroExposure.stopExploratory, true);
+
+	// Probabilistic check without minExposure allows continued exposure
+	const probUnbounded = evaluateMechanismChecks(
+		[{ id: 'rare-no-cap', observation: 'sliver.hits', minCount: 1, mode: 'probabilistic' }],
+		{ 'sliver.hits': 0 },
+	);
+	assert.equal(probUnbounded.status, 'unexercised');
+	assert.equal(probUnbounded.stopExploratory, false);
+	assert.equal(probUnbounded.exploratoryAction, 'continue-exposure');
+
+	// Mixed multi-check aggregation: highest severity wins and any deterministic unexercised check stops campaign
+	const mixedUnexercised = evaluateMechanismChecks(
+		[
+			{ id: 'c-ok', observation: 'ok', minCount: 1 },
+			{ id: 'c-prob', observation: 'rare', minCount: 1, mode: 'probabilistic' },
+			{ id: 'c-det', observation: 'det', minCount: 1, mode: 'deterministic' },
+		],
+		{ ok: 5, rare: 0, det: 0 },
+	);
+	assert.equal(mixedUnexercised.status, 'unexercised');
+	assert.equal(mixedUnexercised.stopExploratory, true);
+	assert.equal(mixedUnexercised.exploratoryAction, 'stop-unexercised');
+
+	const mixedSeverity = evaluateMechanismChecks(
+		[
+			{ id: 'c-ok', observation: 'ok', minCount: 1 },
+			{ id: 'c-miss', observation: 'missingKey', minCount: 1 },
+			{ id: 'c-bad', observation: 'badKey', minCount: 1 },
+		],
+		{ ok: 3, badKey: -4 },
+	);
+	assert.equal(mixedSeverity.status, 'invalid-evidence');
+	assert.equal(mixedSeverity.exercised, false);
+	assert.equal(mixedSeverity.stopExploratory, true);
+	assert.equal(mixedSeverity.exploratoryAction, 'stop-invalid-evidence');
+	assert.deepEqual(mixedSeverity.counts, {
+		exercised: 1,
+		unexercised: 0,
+		missingEvidence: 1,
+		invalidEvidence: 1,
+	});
+});
+
+test('end-to-end QEI integration: preflight CLI evaluates gzipped createRun checkpoints without altering formal witness gates', async () => {
+	const e2eProgramme = {
+		PROGRAMME: 'cp10-mechanism-e2e',
+		PHASES: [{ id: 'repair-probe', effect: 'read', requires: [] }],
+		WITNESSES: [
+			{
+				id: 'cp10.repair-smoke',
+				owner: 'CP10',
+				lane: 'diagnostic',
+				context: 'independent',
+				phases: ['repair-probe'],
+				evaluate(obs, gate) {
+					gate('probe-completed', () => [
+						need(obs.row?.completed, 'missing') === true,
+						'completed',
+					]);
+				},
+			},
+		],
+	};
+	const spec = {
+		groups: { src: ['src'] },
+		environment: { platform: 'cpu-fixture' },
+		config: { scenario: 'cp10-repair-e2e' },
+	};
+
+	const manifestPath = join(repo, 'cp10-e2e-manifest.json');
+	const repairManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp10-repair-e2e',
+		mechanismChecks: [
+			{
+				id: 'incremental-repair-applied',
+				observation: 'repair.sources-repaired',
+				minCount: 1,
+				totalObservation: 'repair.sources-evaluated',
+				disjointObservations: ['repair.sources-declined'],
+				exhaustiveDisjoint: true,
+			},
+		],
+	};
+	writeFileSync(manifestPath, JSON.stringify(repairManifest));
+
+	// Diagnostic Run 1: Completes cleanly, witness gate passes, but ALL 6 sources declined repair
+	let obs1 = { row: { completed: false }, mechanismCounters: null };
+	const run1 = createRun({
+		repo,
+		programme: e2eProgramme,
+		selected: ['cp10.repair-smoke'],
+		spec,
+		observe: () => obs1,
+		tierRequest: 'diagnostic',
+		label: 'all-declined',
+	});
+	await run1.phase('repair-probe', async () => {
+		obs1 = {
+			row: { completed: true },
+			mechanismCounters: {
+				'repair.sources-evaluated': 6,
+				'repair.sources-repaired': 0,
+				'repair.sources-declined': 6,
+			},
+		};
+	});
+	const finished1 = run1.finish();
+	assert.equal(finished1.status, 'complete');
+	// Formal witness gate passed — proving why mechanism verification is needed!
+	assert.equal(finished1.witnesses[0].verdict, 'pass');
+	const checkpoint1 = join(run1.dir, finished1.witnesses[0].checkpoint);
+
+	// CLI against gzipped QEI checkpoint catches unexercised mechanism and exits 1
+	let exit1 = 0;
+	let stdout1 = '';
+	try {
+		execFileSync(
+			process.execPath,
+			[
+				join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+				`--manifest=${manifestPath}`,
+				`--observations=${checkpoint1}`,
+				'--json',
+			],
+			{ encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+		);
+	} catch (err) {
+		exit1 = err.status;
+		stdout1 = err.stdout;
+	}
+	assert.equal(exit1, 1);
+	const parsed1 = JSON.parse(stdout1);
+	assert.equal(parsed1.valid, true);
+	assert.equal(parsed1.mechanismExercise.status, 'unexercised');
+	assert.equal(parsed1.mechanismExercise.stopExploratory, true);
+	assert.equal(parsed1.mechanismExercise.exploratoryAction, 'stop-unexercised');
+	assert.equal(parsed1.mechanismExercise.checks[0].disjointCounts['repair.sources-declined'], 6);
+
+	// Diagnostic Run 2: 4 of 6 sources repaired -> exercised (exits 0, relevance-only scope)
+	let obs2 = { row: { completed: false }, mechanismCounters: null };
+	const run2 = createRun({
+		repo,
+		programme: e2eProgramme,
+		selected: ['cp10.repair-smoke'],
+		spec,
+		observe: () => obs2,
+		tierRequest: 'diagnostic',
+		label: 'repair-exercised',
+	});
+	await run2.phase('repair-probe', async () => {
+		obs2 = {
+			row: { completed: true },
+			mechanismCounters: {
+				'repair.sources-evaluated': 6,
+				'repair.sources-repaired': 4,
+				'repair.sources-declined': 2,
+			},
+		};
+	});
+	const finished2 = run2.finish();
+	const checkpoint2 = join(run2.dir, finished2.witnesses[0].checkpoint);
+
+	const out2Json = execFileSync(
+		process.execPath,
+		[
+			join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+			`--manifest=${manifestPath}`,
+			`--observations=${checkpoint2}`,
+			'--json',
+		],
+		{ encoding: 'utf8' },
+	);
+	const parsed2 = JSON.parse(out2Json);
+	assert.equal(parsed2.valid, true);
+	assert.equal(parsed2.mechanismExercise.status, 'exercised');
+	assert.equal(parsed2.mechanismExercise.stopExploratory, false);
+	assert.equal(parsed2.mechanismExercise.establishesQualification, false);
+	assert.equal(parsed2.mechanismExercise.scope, 'experimental-relevance-only');
+
+	// Human-readable CLI output also includes actionable status and relevance boundary
+	const out2Human = execFileSync(
+		process.execPath,
+		[
+			join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+			`--manifest=${manifestPath}`,
+			`--observations=${checkpoint2}`,
+		],
+		{ encoding: 'utf8' },
+	);
+	assert.match(out2Human, /EXERCISED \(proceed\)/);
+	assert.match(out2Human, /4\/6 of repair\.sources-evaluated/);
+	assert.match(out2Human, /does not establish correctness, performance, or qualification/);
+
+	// Legacy manifest without mechanismChecks passes CLI unchanged with --observations
+	const legacyPath = join(repo, 'legacy-e2e-manifest.json');
+	writeFileSync(legacyPath, JSON.stringify(BASE_EXPERIMENT_MANIFEST));
+	const legacyOut = execFileSync(
+		process.execPath,
+		[
+			join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+			`--manifest=${legacyPath}`,
+			`--observations=${checkpoint1}`,
+			'--json',
+		],
+		{ encoding: 'utf8' },
+	);
+	assert.equal(JSON.parse(legacyOut).mechanismExercise.status, 'not-declared');
+
+	// Unreadable --observations path fails closed with exit 1
+	let missingFileExit = 0;
+	let missingFileOut = '';
+	try {
+		execFileSync(
+			process.execPath,
+			[
+				join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+				`--manifest=${manifestPath}`,
+				`--observations=${join(repo, 'does-not-exist.json')}`,
+				'--json',
+			],
+			{ encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+		);
+	} catch (err) {
+		missingFileExit = err.status;
+		missingFileOut = err.stdout;
+	}
+	assert.equal(missingFileExit, 1);
+	assert.equal(JSON.parse(missingFileOut).mechanismExercise.reasonCode, 'unreadable-observations');
+
+	// extractMechanismCounters unwraps QEI checkpoints and passes flat maps through unchanged
+	assert.deepEqual(extractMechanismCounters({ row: {}, mechanismCounters: { a: 1 } }), { a: 1 });
+	assert.deepEqual(extractMechanismCounters({ a: 1 }), { a: 1 });
 });
