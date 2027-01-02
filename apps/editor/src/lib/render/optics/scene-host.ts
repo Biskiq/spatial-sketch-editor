@@ -1210,6 +1210,13 @@ export function createSceneHost(
 					const over = token.stopped || context.signal.aborted;
 					if (over || !reply?.ok) await endLook();
 					if (over) await endPlanarAhead();
+					// Nor before its base has: what no plan will come for is held by nobody else.
+					if (over)
+						for (const entry of [...activeContinuations.values()])
+							if (entry.provisional && entry.ownerTag === causticTag(id)) {
+								releaseEntry(entry, 'cancelled');
+								await entry.continuation.drain?.();
+							}
 					recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'allocate');
 				}
 			}

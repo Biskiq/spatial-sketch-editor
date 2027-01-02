@@ -58,14 +58,14 @@ const changed = (name, wanted, file, at, to, since = false) => ({
 	},
 });
 const focused = 'optical && !caustic && optical.caustic && optical.dependencyKey';
-const held = 'for (let i = 0; i < 2000 && !halted(); i++) await new Promise((done) => setTimeout(done, 10));';
+const held = 'for (let i = 0; i < 12000 && !halted(); i++) await new Promise((done) => setTimeout(done, 10));';
 const inState = (state, at, to) => changed(`state-${state}`, CANCEL === state, '/g4/ws6-caustic-continuation.ts', at, to);
 const plugins = [
 	inState('plan', 'observers.beginLook(look.plan);', `observers.beginLook(look.plan); console.log('cp09c-state:plan'); ${held}`),
 	inState('admit', 'const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);', `console.log('cp09c-state:admit'); ${held} const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);`),
 	inState('trace', 'const res: Traced | null = await traceOf(session)({', `if (firstOrdinal > 0) console.log('cp09c-state:trace');\n\t\t\t\t\tconst res: Traced | null = await traceOf(session)({`),
 	inState('final', 'const outcome = await executeStep(!stepInput.finalSeal);', `if (stepInput.finalSeal) console.log('cp09c-state:final'); const outcome = await executeStep(!stepInput.finalSeal); if (stepInput.finalSeal) console.log('cp09c-left:final:' + outcome.status);`),
-	changed('state-left', Boolean(CANCEL), '/g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", "labels.add('ws6-base-extended'); console.log('cp09c-left:plan'); console.log('cp09c-left:admit');"),
+	changed('state-left', Boolean(CANCEL), '/g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", "labels.add('ws6-base-extended'); console.log('cp09c-left:plan'); console.log('cp09c-left:admit');", true),
 	changed('without-focused-light', G4 === 'off', '/skylight/world-skylight.svelte.ts', focused, `false && ${focused}`),
 	changed('without-live-caustics', LIVE === 'off', '/live-light/stage.ts', 'if (!view || !caustics.any()) {', 'if (!view || view) {'),
 	// Every second frame of a view that turns shows the caustic light of the frame before it.
@@ -607,10 +607,12 @@ try {
 					// Of the plan's wait, the base is on screen by then.
 					if (CANCEL === 'plan')
 						await page.waitForFunction((held) => {
-							const snapshot = window.__biskiqWorldQualification.stage.snapshot();
-							const id = snapshot.caustic?.generationId;
-							return id && id !== held && snapshot.g3?.presented?.generation === id;
-						}, held, { timeout: 1000 * LIMIT, polling: 20 });
+							const id = window.__biskiqWorldQualification.stage.snapshot().caustic?.generationId;
+							return id && id !== held && window.seen.light.some((row) => row.generation === id && row.lit && row.drawnAt !== undefined);
+						}, held, { timeout: 1000 * LIMIT, polling: 20 }).catch(async (error) => {
+							const seen = await page.evaluate(() => { const own = window.__biskiqWorldQualification.stage.snapshot(); return { caustic: { ...own.caustic, lastReport: own.caustic?.lastReport?.labels }, presented: own.g3?.presented ?? null, shown: own.g3?.shown }; });
+							throw new Error(`no base on screen while its plan was held: ${JSON.stringify({ held, seen, told: told9 })}; ${error.message}`);
+						});
 				} else await page.waitForTimeout(300 + (trial * 9000) / +TRIALS);
 				const leftBefore = CANCEL ? told9.some((text) => text.startsWith(`cp09c-left:${CANCEL}`)) : null;
 				const cut = CANCEL ? await page.evaluate(() => ({ at: performance.now(), epoch: window.seen.light.at(-1)?.epoch ?? null })) : null;
