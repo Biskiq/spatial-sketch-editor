@@ -1,17 +1,26 @@
 # CP09C · base first, then extend the same solve
 
-**Status: complete, awaiting independent review.** CP09D has not started.
+**Status: focused closure of the independent review done, awaiting its review.** CP09D is paused.
 
 | | |
 | --- | --- |
 | Accepted control | `ba41a2142` (CP09B evidence head) |
 | Frozen implementation | `f0cb86360` (`apps/editor/src` tree `132666b1`) |
 | Comparison run on | `455a2dddc` (tree `b8f77e10`) |
-| Records | [`cp09c-runs.json`](./cp09c-runs.json), each with the SHA-256 of its raw file |
+| Closure | Harness, tests and this report; `apps/editor/src` is unchanged at tree `132666b1` |
+| Records | [`cp09c-runs.json`](./cp09c-runs.json): each raw file's SHA-256 and what ran it |
 | Machine | MacBook Air M2, 16 GB, Metal WebGPU, on mains power |
 
-`f0cb86360` differs from the compared tree in one thing: what a **cancelled** allocation job releases
-before it exits. No solve that runs to its end takes that path, so the comparison is kept.
+### Records from before the freeze
+
+- **Comparison** (36 runs, `455a2dddc`). The freeze differs from it in one thing: what a **stopped
+  allocation job** releases before it exits. In none of the 18 steps of the 6 candidate records was an
+  allocation job stopped (the worker's exit history is complete, at most 8 of its 16 places), so the path never ran.
+  The two superseding edits that stopped a solve stopped an extension step, which the fix leaves alone.
+- **Plan-pending release.** Its one record after the fix was taken with the fix not yet committed.
+  Confirmed again on a clean tree: exit 5 ms after dispatch, no CPU memory left at exit.
+- **Hall late plan, capacity peaks, detached Preview** ran on the compared tree. None stops an
+  allocation job.
 
 ## Architecture
 
@@ -97,10 +106,12 @@ input latency at the instant of publication are unmeasured.
 ## Equivalence
 
 In all six World and step combinations, the three rounds of all three arms end with one and the same
-status, reason, terminal evidence and five linear probe readings: `limited` with
-`missing-sampled-strata` (Gallery) and `field-noise-missed` (Hall). CP09C differs only by its
-`ws6-base` labels. Deferred scoring is charged to the store and given back; lost, short and mistaken
-records are refused in `cp3-scored-support.test.ts`.
+status, reason, terminal evidence and linear probe readings: `limited` with `missing-sampled-strata`
+(Gallery) and `field-noise-missed` (Hall). CP09C differs only by its `ws6-base` labels.
+
+Gallery gives **four** readings, not five: `gallery:centre-floor-south` lies outside the traced
+picture in every run and is recorded as missing. Hall gives all five. Deferred scoring is charged to
+the store and given back; lost, short and mistaken records are refused in `cp3-scored-support.test.ts`.
 
 ## Hall capacity
 
@@ -113,7 +124,15 @@ was against a 1,073,741,824 B limit, which the control's own peak also exceeds. 
 stayed at that limit, and whether either order fits a machine that cannot grow past it, is **not
 established**.
 
-## Faults (mounted, frozen tree)
+### A shown base under refusal
+
+`base-no-room.test.ts` refuses each reservation of a real base continuation in turn, once and from
+then on: no base is made, a step is withheld by name, or the solve does without what was refused, and
+nothing stays charged. `continuation-delivery.test.ts` covers what the controller does with each. The
+refusal of the extension's scoring memory needs the GPU's records: it is the mounted "no room" fault.
+A fixed 1 GiB budget is not an eligibility condition of CP09C and was not measured.
+
+## Faults (mounted)
 
 | Fault | Outcome | Final probes |
 | --- | --- | --- |
@@ -124,42 +143,96 @@ established**.
 | No room for the extension | Fallback, settled 36.2 s | Equal |
 | GPU fails on the first extension source | Extends, source replayed, settled 37.0 s | Equal to the control with the same fault |
 | Worker relay broken as the base is drawn | Base withdrawn, sealed route; about 14 s without light; settled 42.6 s | Equal (one differs in the 7th digit) |
-| Base's sampling stream perturbed | Base probes differ at 4 of 5; **plan identical** | Equal |
+| Base and extension drawn anew | Every probe read differs; **design identical** (below) | Differ, as drawn |
+
+## Independence of the design from what the base observes
+
+**The first control was defective and is kept for its record** (`fault/gallery-base-perturbed-r1`). It
+renamed the path streams of the trace contexts but not of the recipes their plans were made from.
+Support replay then refused `sampling-recipe-mismatch`, roots could not be named, and the extension fell back (`ws6-base-fallback`, three installations). It never showed an
+extension, so it showed nothing about the design.
+
+**The corrected control** (`FAULT=base-redrawn`) changes only the numbers an aim's paths draw, in the
+one function that both the CPU's replay and the GPU's trace call. No key, recipe, aim, weight or range
+is renamed. Gallery, one run each, with the same material ids in both (`PIN=1`, see below):
+
+| | Against the unfaulted run |
+| --- | --- |
+| Mechanism | 4,962 seeds redrawn; `ws6-base`, then `ws6-base-extended`; no fallback |
+| Observed | 4 of 4 base readings and 4 of 4 final readings differ; terminal evidence differs |
+| Source census, partition and leaf keys, sources (exponents, targets, caps, aims) | Identical |
+| Each context's sampling plan and plan key (proposals), path weights, launch guide | Identical |
+| All 112 milestone ranges, and the ranges traced | Identical |
+| Terminal allocation | Identical |
+
+Material ids are random and handed out in the order loads end in, and every plan key hashes them. Two
+unfaulted loads therefore share no key. `PIN=1` names a material by its content in the harness; the
+pinned unfaulted run reads the same probes, to the last bit, as an unpinned one.
 
 ## Cancellation
 
-**At random times**, Hall, 40 trials a run: all confirmed and CPU scratch released (limit p95 50 ms).
+Six moments, which the earlier report ran together:
 
-| Run | p95 | Max |
-| --- | --- | --- |
-| CP09C frozen tree | 32.9 ms | 134 ms |
-| CP09C earlier trees, two runs | 28.5 and 44.2 ms | 343 and 77 ms |
-| Control | 25.2 ms | 84 ms |
+1. **Edit trigger**: the page is given the next World.
+2. **Dispatch**: the page posts `cancel` to the worker, after preparing the edit.
+3. **Observation**: the worker reads it.
+4. **Producer exit**: the job leaves.
+5. **CPU release**: no CPU scratch is charged to the job's token.
+6. **GPU retirement**: no GPU scratch is charged to it.
 
-All these trials landed in the allocate phase. The control run is the earlier one: its sources and
-the measured step are unchanged. The frozen-tree run had load averages up to 9.
+The limit is request to scratch released, p95 ≤ 50 ms. It is unchanged.
 
-The 343 ms outlier was 335 ms in which the worker had not read the cancel message; it left quickly
-once it had. Today's 134 ms is the same stage. The control's worst there is 80 ms. Whether CP09C
-makes long unread stretches likelier is **not established**.
+### At random times
 
-**With the base on screen**, Hall, 2 trials a state, entry confirmed by a mark:
+Hall, 40 trials on the frozen tree, all in the allocate phase. CPU was released at exit in 40 of 40.
+Dispatch to exit: **p95 32.9 ms, within the limit; 38 of 40 individually within 50 ms**. The other two:
+75.9 ms (71 ms between observation and exit) and 134.4 ms (134 ms before the worker read the message).
+GPU retirement: at exit in 30, 148–743 ms after in 7, not seen within 1 s in 3, where the next job
+already held GPU scratch.
 
-| State | Exit after the worker sees the cancel | Of its own still charged at exit |
-| --- | --- | --- |
-| Plan pending | 16–20 ms | nothing |
-| Extension admission | 1.3–1.4 s | buffers of the trace in flight |
-| Appended roots being traced | 1.4 s | buffers of the trace in flight |
-| Final reconstruction | 0.2–0.3 s | nothing in one; a 17 KB read buffer in the other |
+| 40 trials | Dispatch → exit, p95 / max | Edit → exit, p95 | Edit → dispatch, p50 / p95 |
+| --- | --- | --- | --- |
+| CP09C frozen tree | 32.9 / 134 ms | 330.4 ms | 236 / 310 ms |
+| CP09C earlier trees, two runs | 28.5 and 44.2 / 343 and 77 ms | 174 and 162 ms | 116 / 136 and 103 / 125 ms |
+| Control | 25.2 / 84 ms | 185.7 ms | 119 / 151 ms |
 
-No light of the World that was left was shown afterwards, and held bytes did not grow between trials.
+**330.4 against 185.7 ms** is edit preparation, before any cancel is sent. The same stage took 106–149 ms
+in the frozen tree's state trials and 103–116 ms (p50) in the earlier candidate runs. The slow run's
+load average rose to 9, its later trials fell back to 150–170 ms, and its other stages were slower too.
+Host load is the likely cause; it is an inference from these records, not a measurement of it.
 
-- **Fixed here (`f0cb86360`):** with the plan pending, the job exited while its base's continuation,
-  about 180 MB of CPU memory, was still charged to it. The trial failed before and passes after.
-- **Inherited, not fixed:** a GPU trace of a source that is under way ends before the worker leaves.
-  The control, cancelled while tracing ahead, took 0.6 and 1.5 s and left the same buffers. The 50 ms
-  limit has not covered this state in either. The read buffer is in `gather-tracer.ts`, which CP09C
-  does not change.
+The 343 ms case of an earlier tree was 335 ms in which the worker had not read the message. Whether
+CP09C makes long unread stretches likelier is **not established**.
+
+### With the base on screen
+
+Hall. Entry is confirmed by a mark. In the four CP09C trials made at closure, the light drawn at the
+edit was the base's (`ws6-base`, not yet extended); earlier trials did not record that. "Released" is
+by the job's own token.
+
+| State when cancelled | Dispatch → exit | CPU still charged at exit | All released | Control |
+| --- | --- | --- | --- | --- |
+| Plan pending (3 trials) | 5–20 ms | none | GPU 192 ms after exit | no such state |
+| Extension admitted, no trace dispatched (1) | 18 ms | none | GPU 156 ms after exit | no such state |
+| Extension trace on the GPU (5) | 1.0–1.4 s | 917,756 B | 1.0 s after exit (1 trial) | 0.6–1.5 s (3); same buffers and the gather's |
+| Final reconstruction (3) | 0.16–0.26 s | 17,408 B read buffer in 2 | 159 ms after exit (1 trial) | 0.23 s (1); same buffer |
+
+The trials first labelled "extension admission" had their trace already dispatched; they are counted in
+the third row. One trial a state shows the mechanism and gives no p95.
+
+- **Stale publication:** in the six candidate and control trials that watched for it, no generation of
+  the left World was installed after the page had left it (126–166 ms after the edit).
+- **Fixed in `f0cb86360`:** with the plan pending, the job exited while its base's continuation, about
+  180 MB of CPU memory, was still charged to it.
+- **Candidate-specific defects found beyond that: none.** The two states over the limit are over it in
+  the control with the same holders, and both trace the same ranges (4,096 then 28,672 roots a source
+  and replicate). What is new is only that the base is on screen while the later range is traced.
+
+**Escalated, not fixed.** A worker does not leave while a GPU submission or read of its job is
+outstanding, so the 50 ms limit cannot be met in those states by either route. Meeting it needs bounded
+submissions, or an exit that hands in-flight buffers to deferred retirement: a GPU-scheduling change in
+`resident-photons` and `resident-field`. Proposed owner: the WS7 cancellation verification, which
+measures the limit; it should not close on random-time trials alone.
 
 Deterministic cover: `base-release-anywhere.test.ts` lets a shown base go while the plan is awaited,
 while each appended trace is on the GPU and at points from admission to final reconstruction;
@@ -167,36 +240,45 @@ while each appended trace is on the GPU and at points from admission to final re
 
 ## Device loss
 
-An edit after device loss stalled in 7 of 22 earlier CP09C runs (control 0 of 10): a device given up
-with its canvas was counted as a shortage of GPU memory, which halved the budget. Fixed in
-`272378d2f`, with `device-room.test.ts`. Since then 14 of 14 full sequences and 3 of 3 on the frozen
-tree are clean; the last edit settles in 20.9–22.6 s.
+An edit after device loss could stall: a device given up with its canvas was counted as a shortage of
+GPU memory, which halved the budget. Fixed in `272378d2f`, with `device-room.test.ts`. From the raw
+runs (this replaces the earlier count of "7 of 22, control 0 of 10"):
+
+| Source | Tree | Runs that lose the device | Stalled |
+| --- | --- | --- | --- |
+| `263eb3f92`, `4dba7e12c` (before the fix) | uncommitted diagnostics and trials | 24 | 8 |
+| `ba41a2142` (control) | one uncommitted file | 11 | 0 |
+| `272378d2f` (fix) | one uncommitted file | 14 | 0 |
+| `f0cb86360` (frozen) | clean | 3 | 0 |
+
+Only the last row has a clean source. The runs before it support the fix's diagnosis and are not a
+rate. The three frozen runs settle their last edit in 20.9–22.6 s.
 
 The detached Preview shows the base first and extends it (one run; settled 26.6 s, control 25.8 s).
 
 ## Checks
 
-G4, optics and GPU-view tests: 191 files, 1,669 passed. `test:arch`: 298 passed. `svelte-check`: 0
-errors, 17 existing warnings. Biome: no errors.
+At the freeze: G4, optics and GPU-view tests 191 files, 1,669 passed; Biome no errors. At closure, with
+the source unchanged: `ws6-correct` 27 files, 257 passed; `test:arch` 298 passed; `svelte-check` 0
+errors, 17 existing warnings.
 
-## Open
+## Unresolved obligations
 
-- Light landing under a moving hand is unmeasured (above).
-- Cancel during an in-flight trace takes up to 1.5 s, in CP09C and in the control.
-- The long unread cancel message is unattributed.
-- Hall on a fixed 1 GiB budget is unmeasured.
-- Hall's cold settle is later by the median; three runs an arm do not settle by how much.
+| Obligation | State |
+| --- | --- |
+| Light landing under a moving hand, and continuous interaction generally | Unmeasured |
+| Cancel ≤ 50 ms during a GPU trace or final read | Not met by control or CP09C; escalated to WS7 |
+| Long unread cancel message (343 ms, 134 ms) | Unattributed |
+| Edit preparation before dispatch in the slow 40-trial run | Attributed to host load by inference only |
+| Hall's later cold settle | By the median only; three runs an arm do not settle by how much |
+| State-specific cancellation distributions | Not claimed; 1–5 trials a state |
 
 ## Recommendation
 
-Ready for independent CP09C review. A further 90-minute campaign is not justified: paired timings,
-probes, terminal reports, faults, cancellation and device loss are covered above, and none of the
-open items would be answered by repeating them.
-
-For CP09D: correctness holds and light after edits comes sooner than in the control. The weaker
-argument is against the one-line alternative: switching trace-ahead off does as well on Hall's cold
-load and first edit, without Hall's later cold settle. Whether the remaining gain is worth the added
-machinery is the reviewer's and owner's call.
+The base-first route is retained, with the control without trace-ahead kept as a comparator: it does as
+well on Hall's cold load and first edit, without Hall's later cold settle. Whether the remaining gain is
+worth the added machinery is the reviewer's and owner's call. No further broad timing campaign is
+justified by an open item.
 
 ## Reproduce
 
@@ -207,9 +289,10 @@ node tools/qualification/coord.mjs run --class=gpu-timing --owner=cp09c --label=
 ```
 
 - `measure.mjs`: `WORLD=gallery|hall`, `STEPS=cold,move,supersede`, `ROOT=<checkout>` for the control,
-  `FAULT=late-plan|late-base|refuse-base|refuse-extension|no-room|broken-relay|base-perturbed|cpu-extension|cpu-extension-control|no-ahead`.
+  `FAULT=late-plan|late-base|refuse-base|refuse-extension|no-room|broken-relay|base-redrawn|cpu-extension|cpu-extension-control|no-ahead`,
+  `PIN=1` for the independence pair (`base-perturbed` is the defective control).
 - `responsive.mjs` (`tests/e2e/g4-stage-6b/responsive/`): `STEPS=cold,cancel TRIALS=40`, or
-  `CANCEL=plan|admit|trace|final TRIALS=2` (the `plan` state holds the cold solve too, so that run
-  exits 1 after its trials).
+  `CANCEL=plan|admitted|admit|trace|final` (`admit` has its trace in flight; `plan` and `admitted` hold
+  the cold solve too, so those runs exit 1 after their trials).
 - `summarize.mjs <folder>` prints the comparison; `distill.py` cuts the raw records down to the
   committed file.
