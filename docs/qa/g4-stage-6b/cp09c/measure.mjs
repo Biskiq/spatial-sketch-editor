@@ -102,7 +102,7 @@ const MARKS = [
 ];
 const placed = new Set();
 
-/** Faults made on purpose, by name: [file, what is replaced, by what]. Each must find its place. */
+/** Faults made on purpose, by name: [file, what is replaced, by what, …]. Each must find its place. */
 const FAULTS = {
 	// The planner itself stops for long, after its pilots, with all that it holds still held.
 	'late-plan': [
@@ -127,6 +127,15 @@ const FAULTS = {
 		'g4/ws6-caustic-continuation.ts',
 		'designEpoch,\n\t\t\t\t\tlaunchGuide,\n\t\t\t\t);',
 		"settled ? `${designEpoch}:perturbed` : designEpoch,\n\t\t\t\t\tlaunchGuide,\n\t\t\t\t);",
+		// A source with a path budget draws by the budget's own stream.
+		'contexts.push({ source, plan: samplingPlan, launchGuide, pathBudget });',
+		'contexts.push({ source, plan: samplingPlan, launchGuide, pathBudget: settled && pathBudget ? { ...pathBudget, stream: `${pathBudget.stream}:perturbed` } : pathBudget });',
+	],
+	// The relay of the worker's commands fails once, as the base is first drawn.
+	'broken-relay': [
+		'optics/device-service.ts',
+		'if (ran.error) throw ran.error;',
+		"if (ran.error || (globalThis as any).__breakRelay) {\n(globalThis as any).__breakRelay = false;\nthrow ran.error ?? new Error('cp09c-broken-relay');\n}",
 	],
 	// The base is shown, and nothing may be appended to it.
 	'refuse-extension': [
@@ -170,11 +179,14 @@ const marks = {
 		const here = MARKS.filter(([file]) => id.endsWith(`/src/lib/render/${file}`));
 		let out = code;
 		if (id.endsWith('/src/lib/render/transport/stage.ts')) return observeDraws(code);
-		if (here.length === 0) return null;
 		const fault = FAULT && FAULTS[FAULT];
-		if (fault && id.endsWith(`/src/lib/render/${fault[0]}`)) {
-			if (out.split(fault[1]).length !== 2) throw new Error(`fault "${FAULT}" found no place`);
-			out = out.replace(fault[1], fault[2]);
+		const faulted = fault && id.endsWith(`/src/lib/render/${fault[0]}`);
+		if (here.length === 0 && !faulted) return null;
+		if (faulted) {
+			for (let i = 1; i < fault.length; i += 2) {
+				if (out.split(fault[i]).length !== 2) throw new Error(`fault "${FAULT}" found no place`);
+				out = out.replace(fault[i], () => fault[i + 1]);
+			}
 			placed.add(`fault:${FAULT}`);
 		}
 		for (const [, needle, name, inControl, meta] of here) {
@@ -423,6 +435,10 @@ try {
 					if (m.traced && clocks.traced === undefined) {
 						clocks.traced = at;
 						probes.base = await probe('base');
+					}
+					if (m.traced && FAULT === 'broken-relay' && clocks.broke === undefined) {
+						clocks.broke = at;
+						await page.evaluate(() => (globalThis.__breakRelay = true));
 					}
 					if (m.lit) clocks.lit ??= at;
 					if (m.settled) {
