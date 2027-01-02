@@ -1,0 +1,23 @@
+/* hints in the picture: slim and white like every other mark. A dashed line is what you're about to make, a small ring is where to press */
+.duo .ov .lk{stroke:#14231a;stroke-opacity:.55;stroke-width:3}.duo .ov .lg{stroke:#fff;stroke-width:1.5;stroke-dasharray:6 5}.duo .ov .lr2{stroke:#fff;stroke-opacity:.8;stroke-width:1.4;stroke-dasharray:1 6}.duo .ov .lf{fill:#fff;fill-opacity:.3;stroke:#fff;stroke-width:1.1}
+.duo .ov .la{stroke:#fff;stroke-width:1.7}.duo .ov .la.k2{stroke:#14231a;stroke-width:3.4;stroke-opacity:.6}
+.duo .ov .lc .b{fill:none;stroke:#14231a;stroke-width:3.6;stroke-opacity:.6}.duo .ov .lc .a{fill:#fff;fill-opacity:.12;stroke:#fff;stroke-width:1.9}.duo .ov .lc.go .a{fill-opacity:.8}
+.duo .ov .lt rect{fill:#14231a;fill-opacity:.88}.duo .ov .lt text{fill:#fff;font:600 13px 'Instrument Sans',Inter,system-ui,sans-serif}
+/* handles and the number, as in the design master draft */
+.duo .ov .arm text{font:700 10.5px var(--sans);stroke:none}.duo .ov .arm path,.duo .ov .ch path{fill:none;stroke-linecap:round;stroke-linejoin:round}.duo .ov .nm{font:600 15px var(--sans);fill:#fff;stroke:#14231a;stroke-opacity:.72;stroke-width:3.2;stroke-linejoin:round;paint-order:stroke;font-variant-numeric:tabular-nums}
+.duo[data-ws=studio] .rail{gap:1px;padding-top:4px}.duo[data-ws=studio] .rb{height:34px;flex:none}.duo .rail hr{width:26px;border:0;border-top:1px solid #ffffff2e;margin:4px 0}
+/* the slip: one instruction at a time, small enough to ignore */
+.duo .slip{position:absolute;left:12px;top:12px;width:346px;z-index:6;background:var(--ivory);color:var(--ink);border-radius:11px;padding:10px 14px 12px;box-shadow:0 4px 18px #0c1e1440}.duo .slip[hidden]{display:none}.duo .slip.rt{left:auto;right:12px}
+.duo .slip header{display:flex;align-items:flex-start;justify-content:space-between;margin:-2px -6px 6px -8px}.duo .slip header strong{font:600 15px/1.2 var(--serif);padding-left:8px}
+.duo .pcs{display:flex;flex-wrap:wrap;list-style:none;gap:1px}.duo .pcs button{height:28px;padding:0 9px;border-radius:6px;font-size:13px;color:var(--soft);gap:4px}.duo .pcs button:hover{background:#e3e6d6}.duo .pcs .nw button{background:#d5dfc4;color:var(--ink);font-weight:600}.duo .pcs i{font-style:normal;color:#2c6349}.duo .pcs .sk button{text-decoration:line-through}
+.duo .slip .x{width:28px;height:28px;justify-content:center;border-radius:6px;font-size:19px;line-height:1;color:var(--soft)}.duo .slip .x:hover{background:#e3e6d6}
+.duo .slip .sy{font:600 19px/1.25 var(--serif)}.duo .slip .sy b{font-weight:700}.duo .slip .so{color:var(--soft);font-size:14px;line-height:1.4;margin-top:4px}
+.duo .slip .sb{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}.duo .slip .sb button{height:32px;padding:0 11px;border-radius:7px;background:#e1e4d4;font-weight:500;justify-content:center;flex:0 0 auto}.duo .slip .sb button:hover:not(:disabled){background:#d3dac3}.duo .slip .sb .pri{background:var(--forest);color:#f5f2e9;font-weight:600;padding:0 15px}.duo .slip .sb .pri:hover:not(:disabled){background:var(--fern)}.duo .slip :focus-visible{outline-color:#8a6a1d}
+.duo .slip.no{animation:lno .28s}@keyframes lno{30%{transform:translateX(-5px)}65%{transform:translateX(4px)}}
+.duo .slip.rec{left:auto;right:12px;bottom:82px;width:272px;display:flex;flex-direction:column}.duo .slip.rec[hidden]{display:none}.duo .rl{overflow:auto;flex:1;min-height:0;margin-right:-8px;padding-right:8px;scrollbar-width:thin}.duo .rl h6{font:600 14px/1 var(--serif);margin:10px 0 5px}.duo .rl ol{list-style:none}.duo .rl li{padding:5px 8px;border-radius:6px;font-size:14px;line-height:1.35}.duo .rl .dn{color:var(--mute);text-decoration:line-through;text-decoration-color:#66756a80}.duo .rl .nw{background:#d5dfc4}.duo .rl small{display:block;font-size:13px;color:var(--soft);margin-top:3px}.duo .rl .sb{margin:8px 0 3px}.duo .rl .sb button{height:29px;padding:0 9px}
+.duo .lring{position:absolute;z-index:14;pointer-events:none;border-radius:10px;border:2px solid #fff;box-shadow:0 0 0 1.5px #14231a,inset 0 0 0 1px #14231a}.duo .lring[hidden],.duo .ldim[hidden]{display:none}.duo .lring.go{background:#ffffff80}
+.duo .ldim{position:absolute;z-index:13;pointer-events:none;box-shadow:0 0 0 3000px #0c1b1399}.duo[data-guide=spot] .stage{z-index:auto}.duo[data-guide=spot] .slip{z-index:15}
+.duo.noshelf .shelf{display:none}
+@media(prefers-reduced-motion:reduce){.duo .slip.no{animation:none}}
+/* a longer name makes its button wider, never a second line */
+.duo .shelf button{width:auto;min-width:66px;padding:0 7px}.duo .shelf span{white-space:nowrap}

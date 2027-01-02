@@ -1,5 +1,7 @@
 # T2 · Visual Depth — consolidated rendering research
 
+> **Current scope.** The [WebGPU-only decision](../../reference/rendering.md#one-renderer-one-generation) supersedes backend assumptions throughout these research companions. Retain historical results and donor descriptions. No WebGL2 qualification or feature work follows from them.
+
 **Status:** research and provisional architectural analysis for the next frontier specialist and owner. This programme reference and its linked technical sections are one coordinated research resource, not a product contract, approved architecture, implementation specification, roadmap, dependency admission or authorization. Existing [rendering contracts](../../reference/rendering.md) and owner-accepted plans remain authoritative. The specialist will evaluate the research alongside the separate product mandate and propose the architecture and sequence; the owner decides material changes.
 
 **Scope boundary:** the [single-level Chopin integration checkpoint](../t5-expressive-geometry/umbrella-plan.md#single-level-chopin-exit) is unchanged and keeps its acceptance criteria. It does not acquire new rendering, research, capture or acceptance requirements here. The checkpoint is temporarily deferred as a convergence milestone while the Asset Factory is suspended, so it is **not** a predecessor of independently useful Visual Depth work; look-changing Biskiq work is not sequenced behind the constructed Study, and the owning plan still governs approval. No production code or dependency is changed by this research.

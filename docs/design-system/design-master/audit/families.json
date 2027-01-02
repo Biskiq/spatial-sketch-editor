@@ -1,0 +1,2831 @@
+{
+ "title": "Biskiq interaction families, audited against House of Impressions",
+ "made": "2026-12-22",
+ "read": {
+  "main": "ea045dbc53a248651ac80684900a3470a2872dc0",
+  "programme": "codex/absent-hand-programme 8bcf01f459dbb1c680a879f44fa44b3fc64c1664 (PR 626, unmerged)"
+ },
+ "states": {
+  "works": "A creator can do it today. Backed by code.",
+  "accepted": "You have accepted a design, and the code is missing or partial. That means Observatory, plus Forest Atelier and its Studio, which you say are approved although the docs still say proposed.",
+  "proposed": "Written up in the programme, not accepted.",
+  "missing": "No coherent interaction anywhere, or several that disagree."
+ },
+ "state_rule": "state is where the family as a whole stands for a creator. parts says what is true inside it.",
+ "weight": "3 blocks or shapes the whole product, 2 matters to one discipline, 1 polish.",
+ "specimen_values": {
+  "now": "draw it in the lab",
+  "sketch": "one still is enough",
+  "covered": "an existing or planned specimen shows it",
+  "wait": "not yet, see why_wait",
+  "elsewhere": "another exploration has it"
+ },
+ "limits": [
+  "Code was read, not run: the editor was not opened in a browser.",
+  "Pull request and issue discussions were not read.",
+  "Weights, and the count of about 25 controls, are judgement.",
+  "No creator was watched using anything."
+ ],
+ "principles": [
+  {
+   "id": "borrowed-view",
+   "name": "Temporary views share one way back",
+   "say": "Hiding a wall, lifting a roof, slicing, isolating, comparing, freezing the rain: all borrow the view and change nothing you made. They sit in one place, say what is on, and leave by one button.",
+   "why": "The editor already has several separate ways out, and the programme adds more. A creator who can't see why the model looks different thinks they broke it.",
+   "draw": "One quiet line at the Stage edge listing what is temporary, for example 'Roof off · West wall hidden · Rain paused', each with its own undo mark and one 'Show everything'. Same words, same place, same Esc order for all of them.",
+   "covers": [
+    "view-strip",
+    "inside",
+    "levels",
+    "slice-section",
+    "shading",
+    "isolation",
+    "commit",
+    "compare",
+    "photograph",
+    "choices",
+    "sound",
+    "motion"
+   ]
+  },
+  {
+   "id": "point-to-point",
+   "name": "Point at one thing, then the other",
+   "say": "Pick where it starts, pick where it should end, see the result and what is in the way.",
+   "why": "Stairs, sunlight, lamps, spacing, drains, spouts and listening are all the same act, and each currently has its own invented verb.",
+   "draw": "A white dot, a thin line and a second dot. The line carries one number. A blocker lights up on the line itself. Enter keeps it, Esc drops it.",
+   "covers": [
+    "first-minutes",
+    "stairs",
+    "voids",
+    "fit-run",
+    "sweep",
+    "glass",
+    "sunlight",
+    "lamps",
+    "photograph",
+    "choices",
+    "sound",
+    "water",
+    "ground",
+    "plants",
+    "moving-parts"
+   ]
+  },
+  {
+   "id": "reach",
+   "name": "Show who else moves before it moves",
+   "say": "Before a change reaches other things, light those things up, count them, and offer 'only this one'.",
+   "why": "Finishes already do this well. Palettes, shared Views, shared paths, Levels, repeats and parts each do a different version or none.",
+   "draw": "Faint outline on every affected thing, one chip 'Changes 4' with 'Only this' beside it, and any left-out member marked as left out.",
+   "covers": [
+    "levels",
+    "isolation",
+    "selection",
+    "reach-sharing",
+    "voids",
+    "fit-run",
+    "materials-assign",
+    "guides",
+    "plants"
+   ]
+  },
+  {
+   "id": "one-fact",
+   "name": "Drag it, type it, open it: one fact",
+   "say": "Every important number is a handle on the thing, a field in the Card and a deeper setting, and all three are the same fact. The Card shows only the fact you are touching, then two or three others.",
+   "why": "Revolve, profiles, repeats, roofs and voids ship as tables of numbers. The light Card shows how good this can feel. It is also what keeps beginner and expert in the same tool.",
+   "draw": "The held handle and its field light up together. The rest of the Card goes quiet. 'More' opens the same subject deeper and never a second editor.",
+   "covers": [
+    "shading",
+    "selection",
+    "transform",
+    "commit",
+    "keys",
+    "first-minutes",
+    "roof",
+    "geometry-core",
+    "hand-shapes",
+    "imports",
+    "materials-assign",
+    "paint",
+    "sky-time",
+    "weather",
+    "lamps",
+    "exposure",
+    "styles",
+    "guides",
+    "wind",
+    "preferences"
+   ]
+  },
+  {
+   "id": "helpful-no",
+   "name": "Every no shows the nearest yes",
+   "say": "Keep what they tried, point at what stopped it, and offer the closest thing that works.",
+   "why": "The programme has dozens of refusals. Today they are sentences in at least three styles in different corners.",
+   "draw": "The attempt stays as a dashed ghost, the thing in the way is marked where it is, and one button carries the fix, for example 'Use 8' or 'Move landing 120 mm'.",
+   "covers": [
+    "transform",
+    "refusal",
+    "walls",
+    "roof",
+    "stairs",
+    "fit-run",
+    "geometry-core",
+    "sweep",
+    "imports",
+    "glass",
+    "sunlight",
+    "visitor",
+    "ground",
+    "moving-parts",
+    "saving",
+    "publishing"
+   ]
+  }
+ ],
+ "specimens": [
+  {
+   "rank": 1,
+   "name": "The viewing strip",
+   "scene": "The multilevel building, at rest, then with a roof off, a wall hidden and motion frozen.",
+   "families": [
+    "view-strip",
+    "inside",
+    "levels",
+    "slice-section",
+    "shading"
+   ],
+   "principle": "borrowed-view",
+   "proves": "You always know why the model looks different and how to get back."
+  },
+  {
+   "rank": 2,
+   "name": "Point at one thing, then the other",
+   "scene": "Window to floor for sunlight, lamp to painting, lower floor to upper for the stair. Same dot, line, dot.",
+   "families": [
+    "sunlight",
+    "lamps",
+    "stairs",
+    "refusal"
+   ],
+   "principle": "point-to-point",
+   "proves": "One hand movement can carry three disciplines, including when the answer is no."
+  },
+  {
+   "rank": 3,
+   "name": "Show who else moves",
+   "scene": "A run of pierced panels with one odd one, then five chairs and a lamp selected together.",
+   "families": [
+    "fit-run",
+    "reach-sharing",
+    "selection",
+    "isolation"
+   ],
+   "principle": "reach",
+   "proves": "Shared, copied and mixed things read the same everywhere."
+  },
+  {
+   "rank": 4,
+   "name": "The camera",
+   "scene": "Look through becomes a camera: frame, focus dot, exposure, one round button, and the picture developing.",
+   "families": [
+    "photograph",
+    "exposure",
+    "styles",
+    "compare"
+   ],
+   "principle": "one-fact",
+   "proves": "Photography leaves the Sky panel and becomes fun."
+  },
+  {
+   "rank": 5,
+   "name": "Making a shape by its source line",
+   "scene": "The Revolve edge, a pushed face, a hollowed block and a roof ridge, side by side.",
+   "families": [
+    "geometry-core",
+    "roof",
+    "commit"
+   ],
+   "principle": "one-fact",
+   "proves": "What you like about Revolve works for everything else."
+  },
+  {
+   "rank": 6,
+   "name": "Rain, and one play control",
+   "scene": "Pull the weather strip to rain. The canopy keeps its dry patch. Freeze it. The control says what it is playing.",
+   "families": [
+    "weather",
+    "motion",
+    "sky-time"
+   ],
+   "principle": "borrowed-view",
+   "proves": "Light, weather, motion and tours can share one clock."
+  },
+  {
+   "rank": 7,
+   "name": "A choice, and the visitor's phone",
+   "scene": "A tour splits and rejoins, and the same moment at 390 px.",
+   "families": [
+    "choices",
+    "guides",
+    "visitor"
+   ],
+   "principle": "point-to-point",
+   "proves": "Branching without a flowchart, and a public face for each direction."
+  },
+  {
+   "rank": 8,
+   "name": "The first fifteen minutes",
+   "scene": "Five beats using the real instruments above.",
+   "families": [
+    "first-minutes"
+   ],
+   "principle": "one-fact",
+   "proves": "The promise. Draw it last, from the parts that survived."
+  }
+ ],
+ "wait": [
+  {
+   "family": "hand-shapes",
+   "why": "One exhibit needs it, in M6 and M7. See whether Push/Pull and Paint's stamp can carry it first."
+  },
+  {
+   "family": "water",
+   "why": "M8, with no engine yet. The spout is dot-line-dot, so the sunlight specimen already proves its hand movement."
+  },
+  {
+   "family": "plants",
+   "why": "M9, no engine. Decide first whether simple planting comes before the pear. I think it should."
+  },
+  {
+   "family": "wind",
+   "why": "Nothing to move until plants exist."
+  },
+  {
+   "family": "saving",
+   "why": "Works. One quick win needs no specimen: 'Undo move chair'."
+  },
+  {
+   "family": "publishing",
+   "why": "T4 owns it and the reader isn't built."
+  }
+ ],
+ "families": [
+  {
+   "id": "view-strip",
+   "name": "The strip above the Stage",
+   "group": "See",
+   "state": "missing",
+   "mentioned_by_user": true,
+   "trying_to": "Know what I'm looking at, and change it without opening menus.",
+   "parts": {
+    "works": "A viewing bar with 3D, Plan, a hidden menu, Level, Living or Paper, Grid, Snap, Measure and settings.",
+    "accepted": "Forest Atelier's docked header: tool on the left; orientation, pivot and snap in the middle; view modes on the right.",
+    "proposed": "The programme's working edge: representation, Solid/Material/Rendered, Inside, quality status, Photograph. Then a motion strip as well.",
+    "missing": "One owner. Five designs claim the same strip and nobody has added them up. By my count that is about 25 controls."
+   },
+   "gap": "Observatory puts Find sunlight, Display exposure and Compare on this edge. The programme puts shading, Inside, status, Photograph and Play motion there. Atelier puts orientation, pivot, snap, Peek and Overlays there. The shipping bar already wraps at narrow widths.",
+   "weight": 3,
+   "shares_with": [
+    "inside",
+    "levels",
+    "shading",
+    "motion",
+    "photograph",
+    "sunlight",
+    "isolation"
+   ],
+   "principles": [
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageDraftingControl.svelte",
+     "shows": "The shipping bar and its flex-wrap"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "A place to work; Motion"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/panels.md",
+     "shows": "Docked 3-zone viewport header"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/README.md",
+     "shows": "Three actions live on the Stage edge"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Three zones by question. Left: what am I looking at (3D/Plan, Level). Middle: how is it shaded (one ball that opens to Solid, Material, Rendered). Right: only what is temporary right now, each with a way out. Everything else is a tool, a Card action or Find. Draw it at rest, with three temporary states on, and at 800 and 390 px.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "inside",
+   "name": "Looking inside: walls, roof, rooms",
+   "group": "See",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Get a wall or roof out of the way, work, and put it back.",
+   "parts": {
+    "works": "Near walls Cut/Whole (on by default, automatic), hold W for whole walls, Lift for overheads, Put back. Nothing is saved and visitors see the full building.",
+    "proposed": "Promote it to 'Inside', add Pin this cut and Restore.",
+    "missing": "Hiding one wall by hand. A constant reminder that something is hidden, and the way back."
+   },
+   "gap": "The programme keeps a 1 m wall stub, paper caps and a 2 px ink edge, and refuses to hide single walls. You asked for the opposite on both. The shipped version also decides for the creator as they orbit, which is the guessing you said you don't want.",
+   "weight": 3,
+   "shares_with": [
+    "levels",
+    "slice-section",
+    "isolation",
+    "view-strip"
+   ],
+   "principles": [
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/cutaway/near-wall-cutaway.svelte.ts",
+     "shows": "Default cut; decision follows the camera pose"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/cutaway/cutaway-caps.ts",
+     "shows": "Caps on the cut"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageModePills.svelte",
+     "shows": "Lift scope and Put back"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "The edge of the building, points 1, 2 and 4"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Whole wall goes, floor line stays as one thin quiet line. Always a deliberate act. Compare right-click, Blender's H and Alt+H, and an eye in the Index. Paintings and decoration go with the wall, as the user asked. The creator puts the wall back to work on them. A '3 hidden' counter stays on screen and clicking the wall's floor line brings it back.",
+   "why_wait": "",
+   "user_direction": "2026-12-22: hiding a whole wall is an intentional act from outside; put it back to work on its art and decoration; explore right-click and how to return."
+  },
+  {
+   "id": "levels",
+   "name": "Levels and working height",
+   "group": "See",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Pick the floor I'm working on, and the height I'm drawing at.",
+   "parts": {
+    "works": "Level menu with add above/below, the sliding Height Sheet with floor and surface ticks, Page Up/Down, Level Card with 'Carry what rests on it'.",
+    "proposed": "Edit the Height Sheet separately from the Level itself; connect floors.",
+    "missing": "Showing one storey among several, and terraces that belong to no single floor."
+   },
+   "gap": "The sliding instrument is good, so keep it. It sets where you draw but not what you see, so seeing a middle floor takes Level, Lift and Reveal interior. Reveal interior is really a Slice, so it cuts back walls too.",
+   "weight": 3,
+   "shares_with": [
+    "inside",
+    "view-strip",
+    "stairs"
+   ],
+   "principles": [
+    "borrowed-view",
+    "reach"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageHeightSheet.svelte",
+     "shows": "The sliding instrument"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageLevelControl.svelte",
+     "shows": "Level menu, Reveal interior"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/LayoutLevelCard.svelte",
+     "shows": "Carry what rests on it"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/stage-reveal-interior.ts",
+     "shows": "Reveal arms the Slice level cut"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/adoption.md",
+     "shows": "Levels and working horizon"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Put an eye beside each floor tick on the Height Sheet: this floor, this and below, everything. The rail shows the real stack as unequal slabs drawn from the project's own footprints, so a museum, tower or terrace looks like itself and never like a little house.",
+   "why_wait": "",
+   "user_direction": "Keep the sliding instrument; house metaphor is too specific."
+  },
+  {
+   "id": "slice-section",
+   "name": "Slice, Section, Face and Unroll",
+   "group": "See",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Cut through, or flatten a wall, to see and check something.",
+   "parts": {
+    "works": "Slice (level or drawn), read-only Section sheet, Face this wall, wall and room Unroll, Align view.",
+    "proposed": "A breadcrumb: Room, wall, opening, face."
+   },
+   "gap": "Strong readings with uneven exits: Put back, Put back again, 3D, Done and Esc all mean 'return'.",
+   "weight": 1,
+   "shares_with": [
+    "inside",
+    "isolation"
+   ],
+   "principles": [
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageModePills.svelte",
+     "shows": "Slice pill and Put back"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/readings/unfold-host.svelte.ts",
+     "shows": "Unroll"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/layout/wall-face-store.ts",
+     "shows": "Face"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/workspace/escape-ladder.ts",
+     "shows": "Esc order"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "Already works. It only needs the shared way back, which the temporary-views specimen shows.",
+   "user_direction": ""
+  },
+  {
+   "id": "shading",
+   "name": "Solid, Material, Rendered and picture quality",
+   "group": "See",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Work fast on shape, judge a finish, then check the real light.",
+   "parts": {
+    "works": "Paper and Living in Plan, plus 'Studio light while editing' in settings.",
+    "proposed": "Three named choices, a device setting (Automatic, Responsive, High), and a status that says what is still improving."
+   },
+   "gap": "Nothing in the editor today tells the creator whether the light is finished. 'Material' would also be the third thing called Material.",
+   "weight": 3,
+   "shares_with": [
+    "view-strip",
+    "photograph",
+    "motion"
+   ],
+   "principles": [
+    "borrowed-view",
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageViewingPanel.svelte",
+     "shows": "Studio light while editing is the only cheap reading"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/graphics.md",
+     "shows": "One viewport choice; scheduling"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "One ball icon in three finishes: chalk, swatch, lit. Status is a thin ring round the ball that closes as the picture settles. Say 'Finishing light', never a percentage. Quality preference sits behind the same ball.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "isolation",
+   "name": "Index, search, where-used and isolate",
+   "group": "See",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Find a thing, learn what else uses it, and look at just that.",
+   "parts": {
+    "works": "Index by Level with filter, Find (⌘K), and 'Used by N, select every surface' for Finishes in the Library.",
+    "proposed": "Search by role, material or sound; Show uses; temporary isolation with a count and Show all."
+   },
+   "gap": "Search matches name, kind and id only. Where-used exists for Finishes and nothing else, and isolate doesn't exist at all.",
+   "weight": 3,
+   "shares_with": [
+    "reach-sharing",
+    "inside",
+    "selection"
+   ],
+   "principles": [
+    "reach",
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/world-index-model.ts",
+     "shows": "Index search fields and groups"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/library/StageLibraryBody.svelte",
+     "shows": "Used by N, select them"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Finding and changing things"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Show uses, Show all"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Pick a brass lever. Its Card says 'Used in 6 places'. Press it: six things stay lit, the rest goes pale, the strip says '6 shown'. One row in the Index is marked 'its own copy'.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "selection",
+   "name": "Selecting, many things at once",
+   "group": "Core",
+   "state": "missing",
+   "mentioned_by_user": true,
+   "trying_to": "Select five chairs and change what they share.",
+   "parts": {
+    "works": "Click, shift-add, groups with drill-in, group Move and Turn.",
+    "accepted": "Box select on empty Stage, points/edges/faces in Studio.",
+    "proposed": "Pick through overlaps from an ordered list.",
+    "missing": "A Card for several things. Today it lists names and kinds, and explains why actions are off."
+   },
+   "gap": "No shared fields, no 'mixed' value, no box select in World. Dragging empty Stage pans today and box-selects in the approved Studio design, so the same hand movement would do two things.",
+   "weight": 3,
+   "shares_with": [
+    "reach-sharing",
+    "isolation",
+    "transform"
+   ],
+   "principles": [
+    "reach",
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneSelectionSetFields.svelte",
+     "shows": "The set Card lists names, kinds and reasons"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/route/stage-input.svelte.ts",
+     "shows": "Empty left-drag pans, shift orbits"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/interaction.md",
+     "shows": "Empty-Stage left-drag performs marquee"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "A pick through overlap lists candidates"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Five chairs, one lamp. Card head: '5 chairs, 1 lamp'. Then only what they share: Finish (mixed), Height 450, On floor. Editing a mixed field lights up who changes and who can't. A second tab lists them.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "transform",
+   "name": "Move, turn, scale, snap and exact numbers",
+   "group": "Core",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Put it exactly there.",
+   "parts": {
+    "works": "Move, turn, lift and size marks on objects, forms, groups and lights; Card fields run the same operation.",
+    "accepted": "G, R, S; X, Y, Z locks; planes; typed amounts; local or global; adjust the last move."
+   },
+   "gap": "None of G, R or S does anything in World today. Snap is a fixed 0.5 m. Snap's hold key is Alt in code and Ctrl in the design, and Alt also picks up a Finish in Paint.",
+   "weight": 3,
+   "shares_with": [
+    "geometry-core",
+    "selection",
+    "keys"
+   ],
+   "principles": [
+    "one-fact",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/stage-input.ts",
+     "shows": "The whole key map"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/object-marks.ts",
+     "shows": "Marks and Card share one planner"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageDraftingControl.svelte",
+     "shows": "Snap: fixed 0.5 m, hold Alt"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/interaction.md",
+     "shows": "Shared modal lifecycle"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "The lab already plays this one. Keep it as the baseline every direction must pass.",
+   "user_direction": ""
+  },
+  {
+   "id": "refusal",
+   "name": "When something can't be done",
+   "group": "Core",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Understand why, and get to something that works.",
+   "parts": {
+    "works": "Refusals exist nearly everywhere, in words, beside the control or on the mark.",
+    "accepted": "Studio's held attempt: keep the try, mark the spot, offer a fix only when it is checked.",
+    "proposed": "Show the workable range, Show conflict, 'Landing needs another 120 mm'.",
+    "missing": "One look for it."
+   },
+   "gap": "Three different treatments (refusal, error, message) plus notes and warnings. Most say what is wrong and few offer the fix.",
+   "weight": 3,
+   "shares_with": [
+    "stairs",
+    "roof",
+    "sunlight",
+    "fit-run",
+    "sweep"
+   ],
+   "principles": [
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/LayoutRegionCard.svelte",
+     "shows": "class=error"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneRevolveRevisionInstrument.svelte",
+     "shows": "class=refusal"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneProfileRevisionInstrument.svelte",
+     "shows": "class=refusal and class=message"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "Truthful limits and verified repairs"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Invalid field and Show conflict"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "The same small moment in four tools: door past the end of a wall, nine panels where eight fit, stair landing short by 120 mm, sun that never reaches. Dashed ghost, marked blocker, one button with the answer in it.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "commit",
+   "name": "Keep, cancel, undo",
+   "group": "Core",
+   "state": "missing",
+   "mentioned_by_user": true,
+   "trying_to": "Know when my change is real.",
+   "parts": {
+    "works": "Marks commit on release with one Undo. Esc order is defined in one place. Moving a shared View asks first.",
+    "accepted": "Studio: live by default, no Apply walls. Adjust the last operation.",
+    "proposed": "Apply for fitting several things or anything destructive.",
+    "missing": "One rule. Three are in play."
+   },
+   "gap": "Studio's own shipped Cards use Apply and Discard, the approved Studio design forbids that, and the programme wants Apply for fits. Exit words shipped today include Cancel, Discard, Done, Finish, Put back, Reset, Back, Close and Exit.",
+   "weight": 3,
+   "shares_with": [
+    "geometry-core",
+    "slice-section"
+   ],
+   "principles": [
+    "borrowed-view",
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneProfileRevisionInstrument.svelte",
+     "shows": "Apply and Discard"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneRepeatInstrument.svelte",
+     "shows": "Apply before opening Parameters"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/workspace/escape-ladder.ts",
+     "shows": "One Esc order"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "No modal Accept/Apply walls"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Multi-input fitting and destructive reach require Apply"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Two endings only. Dragging or typing one thing keeps itself. A change that touches several things or deletes shows a small 'Keep / Cancel' on the Stage beside the work. Temporary views never say Keep.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "compare",
+   "name": "Comparing two versions",
+   "group": "Core",
+   "state": "missing",
+   "mentioned_by_user": false,
+   "trying_to": "See this against that before I choose.",
+   "parts": {
+    "works": "'Previous' in Looks restores the last environment.",
+    "accepted": "Observatory Compare remembers one sky and display pair.",
+    "proposed": "At least seven more: alternative fits, fog removed, material on its own versus in place, raw versus finished photo, model replacement, lamp left/centre/right, sound as built versus direct.",
+    "missing": "One way to do it."
+   },
+   "gap": "The programme invents a new comparison for nearly every discipline.",
+   "weight": 2,
+   "shares_with": [
+    "weather",
+    "photograph",
+    "sound",
+    "lamps",
+    "fit-run"
+   ],
+   "principles": [
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/LooksPanel.svelte",
+     "shows": "Previous"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/HANDOFF.md",
+     "shows": "Exposure and comparison"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/creation.md",
+     "shows": "Compare fits"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/graphics.md",
+     "shows": "Raw / Finished"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Compare clear, Compare in place"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Hold a key or press a small two-tab chip 'Before | After' in the temporary-view line. Up to three named takes. Same chip for sky, finish, fit, photo and sound.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "reach-sharing",
+   "name": "Shared, copied or linked",
+   "group": "Core",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Change one, or change them all, on purpose.",
+   "parts": {
+    "works": "Finishes show reach before the edit and highlight the others. Palettes count followers. Shared Views and paths warn. Levels disclose what they carry.",
+    "accepted": "Studio: independent Duplicate and explicit Linked Copy.",
+    "proposed": "Change together across chosen copies, with a table of old and new values.",
+    "missing": "One look for all of these."
+   },
+   "gap": "Five good local answers and no shared one. The programme rules out links between copies ('No linked-copy fiction') while the approved Studio design includes them.",
+   "weight": 3,
+   "shares_with": [
+    "isolation",
+    "selection",
+    "geometry-core",
+    "materials-assign"
+   ],
+   "principles": [
+    "reach"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/FinishCardSection.svelte",
+     "shows": "Reach before the edit"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StagePaintTrayMore.svelte",
+     "shows": "Palette followers"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/experience/ExperienceTransitionWriter.svelte",
+     "shows": "Same path in N places"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageThroughOverlay.svelte",
+     "shows": "Also changes…"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "Linked Copies"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "No linked-copy fiction"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/creation.md",
+     "shows": "Change together"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Three pierced panels and one odd one out. Drag the width of one: the other two outline themselves, chip 'Changes 3', the odd one wears 'its own'. Tap a panel to drop it from the change.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "keys",
+   "name": "Keys, menus and finding commands",
+   "group": "Core",
+   "state": "accepted",
+   "mentioned_by_user": false,
+   "trying_to": "Learn it once and keep the skill in Blender.",
+   "parts": {
+    "works": "V, P, B, M, E, L, 2, 3, F, W, ⌘K and a small Keys panel.",
+    "accepted": "Named menus, G/R/S, a full command search, one key list.",
+    "missing": "What a letter means when you walk from World into Studio."
+   },
+   "gap": "B paints in World and bevels in Studio. P draws walls in World and pushes a face in Studio. V selects in World and splits the view in Studio. S switches reach in Paint and scales everywhere else. I samples in Paint and insets in Studio. T swaps the Paint tab and turns a profile in Studio.",
+   "weight": 2,
+   "shares_with": [
+    "transform",
+    "paint",
+    "geometry-core"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/stage-input.ts",
+     "shows": "World keys"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts",
+     "shows": "Paint T, S and I"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/interaction.md",
+     "shows": "Studio keys"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/commands.md",
+     "shows": "Shared keymap"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "One keyboard drawing with three layers: World, Studio, Paint. Red where a letter changes meaning. Blender's meaning wins ties, since that is the skill you want people to carry.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "first-minutes",
+   "name": "The first fifteen minutes",
+   "group": "Core",
+   "state": "missing",
+   "mentioned_by_user": false,
+   "trying_to": "Make something lovely before I know the words.",
+   "parts": {
+    "works": "A dialog: starter room or empty.",
+    "proposed": "Trials with unfamiliar makers. No beginner path is described. Studio's guided journeys were retired.",
+    "missing": "The whole thing."
+   },
+   "gap": "Your headline promise is 15 minutes to something beautiful, and no document owns those 15 minutes. The starter is one empty room. Eight tools in the dock are placeholders that say 'Planned · T2'.",
+   "weight": 3,
+   "shares_with": [
+    "view-strip",
+    "lamps",
+    "paint"
+   ],
+   "principles": [
+    "one-fact",
+    "point-to-point"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageBootPanels.svelte",
+     "shows": "Start this project"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/starter-gallery.ts",
+     "shows": "One enclosure, no objects, no View"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/world-toolbar/registry.ts",
+     "shows": "Eight planned tools"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "Learn retired from the workspace"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Working inside, unfamiliar maker"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Storyboard five beats on one screen: room with evening sun already in it, move one chair, paint one wall, drag the sun to the floor, take the picture. Each beat uses a real instrument with nothing explained in a popup.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "walls",
+   "name": "Walls, rooms, doors and windows",
+   "group": "Build",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Draw a place.",
+   "parts": {
+    "works": "Wall chains, boxes, circles, arcs by bending, joins and splits, hosted openings, open spaces, exact values, repeats.",
+    "proposed": "Hosted arch with typed sill, clearer Join, opening runs with clear span."
+   },
+   "gap": "The strongest part of the product. Two different things are both called an Opening: a door in a wall and a hole in a floor.",
+   "weight": 1,
+   "shares_with": [
+    "fit-run",
+    "voids"
+   ],
+   "principles": [
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/ink.ts",
+     "shows": "Drawing"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/opening-repeat.ts",
+     "shows": "Repeats"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/join-planners.ts",
+     "shows": "Joins"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/adoption.md",
+     "shows": "Building and seeing"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "Works. Use it as the build-up for the multilevel specimen.",
+   "user_direction": ""
+  },
+  {
+   "id": "roof",
+   "name": "Roofs",
+   "group": "Build",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Pitch it, turn the ridge, let it overhang.",
+   "parts": {
+    "works": "Flat, Shed and Gable, rise, azimuth, ridge offset, handles for eave, ridge and high side in Edit shape, Add ridge, Fit roof to walls and walls to roof.",
+    "proposed": "Comparing Flat, Shed and Gable on one bay, an impossible top refused clearly.",
+    "missing": "Overhang as its own idea."
+   },
+   "gap": "More is shipped than the lab's list says. The trouble is the Card: up to seven number fields, then relations, then four fit buttons. Overhang exists only as 'make it wider'. Pitch is a read-out when it should be the handle.",
+   "weight": 2,
+   "shares_with": [
+    "levels",
+    "refusal",
+    "stairs"
+   ],
+   "principles": [
+    "one-fact",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/LayoutRegionCard.svelte",
+     "shows": "Fields, relations, fits, pitch as a read-out"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/region-gesture-session.ts",
+     "shows": "Eave, ridge, high side, Add ridge"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/roadmap.md",
+     "shows": "M6"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Three handles in white: ridge up and down with the pitch angle on it, ridge sideways, eave out for overhang. Card shows Kind as three little roofs, Pitch and Overhang. Everything else behind More.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "stairs",
+   "name": "Stairs and connecting floors",
+   "group": "Build",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Get from this floor to that one.",
+   "parts": {
+    "works": "A placeholder button.",
+    "proposed": "Connect floors: pick the lower edge, a direction, the upper floor, then drag the turn. Fits the step count, checks headroom, offers to draw the hole.",
+    "missing": "Ramps, straight and curved stairs, and what a tower with several cores looks like."
+   },
+   "gap": "Best-specified new tool in the programme, and the dock can't do any of it yet. The placeholder offers Straight and L, while the spec builds only a U-shaped dogleg.",
+   "weight": 3,
+   "shares_with": [
+    "voids",
+    "roof",
+    "refusal",
+    "sunlight"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/world-toolbar/registry.ts",
+     "shows": "stair: planned, after T1; types Straight, L, U disabled"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/construction.md",
+     "shows": "Stair and bridge"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Ground and architecture"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Dot on the lower floor, line, dot on the upper. The stair appears between. One handle on the landing for the turn, one on the width. Headroom drawn as a soft volume that turns solid where the beam clips it, with 'Move landing 120 mm'.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "voids",
+   "name": "Holes through floors",
+   "group": "Build",
+   "state": "works",
+   "mentioned_by_user": false,
+   "trying_to": "Open the floor so the room below shows.",
+   "parts": {
+    "works": "Cut opening, target list, reach and stale warnings.",
+    "proposed": "Draw the hole from the stair's own outline."
+   },
+   "gap": "Works, though the Card reads like a form: five fields and a checklist of slabs.",
+   "weight": 1,
+   "shares_with": [
+    "stairs",
+    "levels"
+   ],
+   "principles": [
+    "point-to-point",
+    "reach"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/LayoutVoidCard.svelte",
+     "shows": "Size, span, targets"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/construction.md",
+     "shows": "Upper Void"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "The stair specimen can cut its own hole and prove this at the same time.",
+   "user_direction": ""
+  },
+  {
+   "id": "fit-run",
+   "name": "Repeats and fitting a run",
+   "group": "Build",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Fill this span with panels and keep the odd one.",
+   "parts": {
+    "works": "Repeats for openings and parts, count and spacing, suppress one, make one independent, driven values.",
+    "accepted": "Drag count, spacing or span. ƒx on any number.",
+    "proposed": "Fit between two marks: 'Fit eight', with the gap that is left."
+   },
+   "gap": "The logic is very good and the face of it is a spreadsheet: a list of 'Panel 7 · Active · Suppress · Make independent'.",
+   "weight": 3,
+   "shares_with": [
+    "reach-sharing",
+    "refusal",
+    "geometry-core"
+   ],
+   "principles": [
+    "point-to-point",
+    "reach",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneRepeatInstrument.svelte",
+     "shows": "Member list and Apply"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/LayoutOpeningRepeat.svelte",
+     "shows": "Openings repeat"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneParametersInstrument.svelte",
+     "shows": "Parameters and bindings"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/creation.md",
+     "shows": "A fitted run"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/construction.md",
+     "shows": "Fit a run is an operation"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Two end marks on the wall. Drag between them and panels drop in with the count on the line. Pull one panel out to leave a gap (it stays as a thin outline), or tap it to make it its own. Ask for nine and see '20 mm short · Use 8'.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "geometry-core",
+   "name": "Studio: draw, push, turn, hollow, round",
+   "group": "Build",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Make my own object.",
+   "parts": {
+    "works": "Drawn forms with holes and size handles, turned forms with a live edge you drag, assemblies, numbers that drive other numbers.",
+    "accepted": "One Draw family, Push/Pull, Inset, Shell, Bevel, Turn, all live and stackable.",
+    "proposed": "M1 stool, M2 panel, M6 press as real trials."
+   },
+   "gap": "Shell, Bevel and Inset have no code yet. The shipped Revolve feels good because the edge you drag is on the object and the solid follows live. Its Card is the weak half: a row of raw radius and height boxes for every point.",
+   "weight": 3,
+   "shares_with": [
+    "sweep",
+    "fit-run",
+    "commit",
+    "keys"
+   ],
+   "principles": [
+    "one-fact",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/revolve-revision.ts",
+     "shows": "Meridian handles, live ghost, one candidate"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/SceneRevolveRevisionInstrument.svelte",
+     "shows": "Numbers per point"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "packages/geometry-core/src/index.ts",
+     "shows": "Extrude and revolve families only"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/studio/StudioScopeStrip.svelte",
+     "shows": "World or Mat context"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "Capability ledger"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Borrow four things from Revolve for every maker: drag the source line on the object, the solid follows, one number shows (the one you hold), nothing else asks for attention. Show it for Push/Pull, Inset, Turn and roof ridge side by side.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "sweep",
+   "name": "Carrying a profile along a path",
+   "group": "Build",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Run a handrail or cornice along this edge.",
+   "parts": {
+    "accepted": "Listed as a future study in Studio.",
+    "proposed": "Pick the guide, pick the face that stays up, see join and seam; a bad turn offers 'End here'."
+   },
+   "gap": "The two owners disagree on timing: Studio calls Sweep future research, the programme needs it by M5 for the stair rail.",
+   "weight": 2,
+   "shares_with": [
+    "geometry-core",
+    "stairs"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/studio/README.md",
+     "shows": "Sweep, Loft, Booleans: future study only"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/construction.md",
+     "shows": "Swept rails and cornices"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Carry profile"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Same dot-line-dot. The profile rides the line like a bead you can roll to choose which way is up.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "hand-shapes",
+   "name": "Pressing, relief and moulds",
+   "group": "Build",
+   "state": "proposed",
+   "mentioned_by_user": false,
+   "trying_to": "Press fingers into paper and get the hollow back.",
+   "parts": {
+    "proposed": "Press marks with width, direction and depth handles; Make counterform."
+   },
+   "gap": "Made for one story in the house. 'Counterform' is the sort of coined word you've been cutting.",
+   "weight": 1,
+   "shares_with": [
+    "geometry-core"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/construction.md",
+     "shows": "Paper and chalk"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Press, Make counterform"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "One exhibit needs it, in M6 and M7. See whether Push/Pull and Paint's stamp can carry it first.",
+   "user_direction": ""
+  },
+  {
+   "id": "imports",
+   "name": "Bringing in models",
+   "group": "Build",
+   "state": "works",
+   "mentioned_by_user": false,
+   "trying_to": "Use a chair I found, at the right size.",
+   "parts": {
+    "works": "Import with scale, pivot, report and approval; placement on real floors.",
+    "proposed": "Replace a stand-in, compare in place, see rights status."
+   },
+   "gap": "Careful and dry. Scale is typed as 'metres per source unit' before you see the thing.",
+   "weight": 2,
+   "shares_with": [
+    "compare",
+    "reach-sharing"
+   ],
+   "principles": [
+    "one-fact",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/scene/import/ImportModelInstrument.svelte",
+     "shows": "Form first, model later"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/assets.md",
+     "shows": "Replace a subject"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Show the model standing next to a door and a person-height line. Drag it to size. The typed scale is the same fact.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "materials-assign",
+   "name": "Choosing, aligning and sharing finishes",
+   "group": "Surface",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Put oak on that floor, the right way round.",
+   "parts": {
+    "works": "Paint by surface or room, sample, favourites, quick Finish Card, Align view with offset and turn, swap, palette, Library editor.",
+    "proposed": "Use here, Change shared, Make a copy; drag the grain along an edge; end grain."
+   },
+   "gap": "One of the best journeys you have. The step from quick Card to material editor jumps to a different panel, and glass can't be chosen: only Opaque, Cutout and Glow are offered.",
+   "weight": 2,
+   "shares_with": [
+    "reach-sharing",
+    "paint",
+    "glass"
+   ],
+   "principles": [
+    "reach",
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/FinishCardRows.svelte",
+     "shows": "Quick Finish Card"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/align-chart.ts",
+     "shows": "Align"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/library/LibraryOpticalFields.svelte",
+     "shows": "Opaque, Cutout, Glow"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/materials.md",
+     "shows": "Work at the object"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Finish and imported objects"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Grain only: two dots on a board, and the wood turns to follow the line between them. The rest is with the materials exploration.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "paint",
+   "name": "Painting, layers, masks and nodes",
+   "group": "Surface",
+   "state": "missing",
+   "mentioned_by_user": true,
+   "trying_to": "Brush brick through plaster, then go as deep as I like.",
+   "parts": {
+    "works": "A Brush button, drawn and switched off.",
+    "accepted": "Named as a later stage in Appearance.",
+    "missing": "All of it. This is your own brainstorm and the materials thread has it."
+   },
+   "gap": "Not in the programme. The programme's materials spec also rules out a general graph editor, so optional nodes need that line changed.",
+   "weight": 3,
+   "shares_with": [
+    "materials-assign"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StagePaintTray.svelte",
+     "shows": "Inert Brush"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/disciplines/appearance.md",
+     "shows": "layers, masks, texture painting"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/materials.md",
+     "shows": "No generalized graph editor"
+    }
+   ],
+   "specimen": "elsewhere",
+   "treatment": "",
+   "why_wait": "Handled by the materials exploration. Listed here so the inventory is complete.",
+   "user_direction": "Separate exploration, not a programme requirement."
+  },
+  {
+   "id": "glass",
+   "name": "Glass and see-through things",
+   "group": "Surface",
+   "state": "proposed",
+   "mentioned_by_user": false,
+   "trying_to": "Glaze that arch, or set a glass weight on a page.",
+   "parts": {
+    "works": "The renderer draws glass. The creator can't assign it.",
+    "proposed": "Fit a pane to an opening, choose thickness and side, refuse a solid that isn't closed."
+   },
+   "gap": "An engine with no control. Two Milestones (M3 and M4) hang on it.",
+   "weight": 2,
+   "shares_with": [
+    "materials-assign",
+    "fit-run"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/render/optical/sheet-optics.ts",
+     "shows": "Rendered sheets"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/library/LibraryOpticalFields.svelte",
+     "shows": "No glass choice"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Fixture and glass"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/materials.md",
+     "shows": "Clear materials"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Pick the arch, press Glaze, the pane fills the opening. One handle for depth in the wall. Same gesture as fitting panels.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "sunlight",
+   "name": "Find sunlight",
+   "group": "Light",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Get the sun through that window onto this patch of floor.",
+   "parts": {
+    "works": "The solver and the accept step exist in code. Nothing calls them. A simpler 'Aim through windows' ships for preset skies.",
+    "accepted": "Pick opening, pick floor, choose from real times, six honest outcomes.",
+    "proposed": "Works on the live room; shows the blocking edge."
+   },
+   "gap": "Engine done, design accepted, no button. The finest example in the product of point at one thing, then the other.",
+   "weight": 3,
+   "shares_with": [
+    "stairs",
+    "lamps",
+    "weather",
+    "refusal"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/render/observatory/inverse-sunlight.ts",
+     "shows": "Solver"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/look-geographic.ts",
+     "shows": "acceptSunlight, with no caller"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/aim-through-windows.ts",
+     "shows": "Preset-sky version"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/HANDOFF.md",
+     "shows": "Find sunlight through an opening"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Observatory"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Dot on the window, dot on the floor, a soft beam between. Two times on the line, like two beads: 5:42 pm and 6:03 pm. Slide between them and the patch moves. If a gate blocks it, the gate lights up. Best single proof for the whole lab.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "sky-time",
+   "name": "Place, date and time of day",
+   "group": "Light",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Set the evening I have in mind.",
+   "parts": {
+    "works": "Preset skies with a time dial, a geographic mode with place, date and time, north, moon, a ground dial.",
+    "accepted": "Observatory: Horizon Clock and sky compass, either one alone, with a minimised summary.",
+    "proposed": "Exact seconds kept through every edit."
+   },
+   "gap": "What ships is a tall form of fields beside a small dial. Its date, time and offset edits rebuild the time from hours and minutes, so the seconds are lost. That would quietly break a Find sunlight result.",
+   "weight": 3,
+   "shares_with": [
+    "sunlight",
+    "weather",
+    "motion"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/SkyPanel.svelte",
+     "shows": "localToUtc drops seconds; geo-grid fields"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/GeographicSkyDial.svelte",
+     "shows": "Dial"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/README.md",
+     "shows": "One instrument, two ways in"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "Accepted and already has a working specimen. Reuse it in each direction rather than redrawing it.",
+   "user_direction": ""
+  },
+  {
+   "id": "weather",
+   "name": "Cloud, rain, haze and mist",
+   "group": "Light",
+   "state": "accepted",
+   "mentioned_by_user": true,
+   "trying_to": "Make it rain outside while the room stays dry.",
+   "parts": {
+    "works": "Haze. Clouds, wet surfaces and mist are drawn by the renderer with no control for a creator.",
+    "accepted": "Clear, Scattered, Overcast, Rain, then coverage, density, rain and haze.",
+    "proposed": "Falling rain, shelter under any roof including glass, wet and dry edges, local mist by drawing a box.",
+    "missing": "A Card for a patch of mist."
+   },
+   "gap": "Another engine with no control. Rain on the ground without rain in the air is also a real gap, and the programme says so.",
+   "weight": 3,
+   "shares_with": [
+    "sky-time",
+    "motion",
+    "sound",
+    "compare"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/render/weather/bake.ts",
+     "shows": "Wetness from precipitation"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "packages/project-model/src/units/weather.ts",
+     "shows": "Cloud layer and mist volumes"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/SkyPanel.svelte",
+     "shows": "Haze only"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/HANDOFF.md",
+     "shows": "Natural air and weather"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Rain"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "One small landscape strip you pull across: clear, cloud, rain. The World answers. Three sliders behind it. Draw the integrated moment: rain slider in the hand, dry strip under the canopy, slider for sound beside it.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "lamps",
+   "name": "Lamps, aiming and brightness",
+   "group": "Light",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Light that, and leave this dark.",
+   "parts": {
+    "works": "Point and Spot with a very good Card: brightness, warmth, beam drawing, reach, shadow; aim and beam handles; look through a lamp.",
+    "proposed": "Light this surface, width and height of a panel light, total light held while resizing, 'Keep this quiet', a pair saved together."
+   },
+   "gap": "The Card to copy elsewhere. It keeps odd stored values honest and shows only the everyday controls. Panel lights render but can't be created or edited.",
+   "weight": 2,
+   "shares_with": [
+    "sunlight",
+    "compare",
+    "transform"
+   ],
+   "principles": [
+    "point-to-point",
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/light/LightCardFields.svelte",
+     "shows": "Everyday Card"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/light/light-marks.ts",
+     "shows": "Aim, beam, soft edge"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "packages/project-model/src/scene-planning/light-operations.ts",
+     "shows": "create-light refuses an area light"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/creation.md",
+     "shows": "Aiming for a look"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Same dot-line-dot: lamp, surface. For a panel light, drag its two edges and the brightness readout stays still. A second dot can be marked 'keep dark'.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "exposure",
+   "name": "Exposure and how the World is shown",
+   "group": "Light",
+   "state": "accepted",
+   "mentioned_by_user": false,
+   "trying_to": "Brighten the picture, not the sun.",
+   "parts": {
+    "works": "Exposure, display exposure, a hold switch, sun gain and Spatial/Calibrated, all in the Sky panel.",
+    "accepted": "Metered or Held, with a meter and stops."
+   },
+   "gap": "Two controls called exposure, a source gain and a held baseline sit in one scroll. Only small notes explain which one touches the light.",
+   "weight": 2,
+   "shares_with": [
+    "sky-time",
+    "photograph",
+    "shading"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/SkyPanel.svelte",
+     "shows": "Exposure, Display exposure, Hold display baseline, Sun gain"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/look/display-authoring.svelte.ts",
+     "shows": "Display response"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/HANDOFF.md",
+     "shows": "Metered / Held"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "Belongs with the camera. Show it inside the Photograph specimen.",
+   "user_direction": ""
+  },
+  {
+   "id": "photograph",
+   "name": "Photograph, framing and focus",
+   "group": "Tell",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Take a picture I'd hang on a wall.",
+   "parts": {
+    "works": "Views, look through with safe frame, lens and height, Update View. Small thumbnails.",
+    "proposed": "Photograph: crop, size, shutter, proof, progress, cancel. Click to focus with a near and far preview."
+   },
+   "gap": "There is no way to save an image. To set focus you open Sky, then Looks, then Presentation, then Miniature, and type metres. That's a camera hidden inside the weather.",
+   "weight": 3,
+   "shares_with": [
+    "exposure",
+    "shading",
+    "compare",
+    "motion"
+   ],
+   "principles": [
+    "point-to-point",
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/LooksPanel.svelte",
+     "shows": "Aperture and focus live under Miniature"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/snapshot-image.ts",
+     "shows": "Used for thumbnails"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageThroughOverlay.svelte",
+     "shows": "Look through frame"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/graphics.md",
+     "shows": "A whole photograph"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Camera and photograph"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "Look through becomes a camera. Frame edges you pull, a dot you drop for focus with two faint planes, exposure and time on the frame itself, one round button. While it develops, the frame fills in tile by tile. The best moment to be playful.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "styles",
+   "name": "Treatments and illustrated looks",
+   "group": "Tell",
+   "state": "works",
+   "mentioned_by_user": false,
+   "trying_to": "Make it look drawn, or like a model.",
+   "parts": {
+    "works": "Looks, Natural/Flat colour/Clay, Physical/Architectural/Miniature/Illustrated/Painterly.",
+    "proposed": "Keep scale, focus and source size readable."
+   },
+   "gap": "Filed in the Sky panel. 'Presentation' here means a drawing style and in Experience it means a set of Views.",
+   "weight": 2,
+   "shares_with": [
+    "photograph",
+    "shading"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/environment/LooksPanel.svelte",
+     "shows": "Presentation group"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/experience/ExperiencePresentationWriter.svelte",
+     "shows": "The other Presentation"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Photography and illustration"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Move the styles to the camera as a strip of small pictures of this very room. Call them Styles.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "guides",
+   "name": "Tours: places, order and timing",
+   "group": "Tell",
+   "state": "works",
+   "mentioned_by_user": true,
+   "trying_to": "Walk someone through it.",
+   "parts": {
+    "works": "Views, Presentations, Guides, Stops, Cut or Travel, timeline scrub, playback, preview, explore and resume.",
+    "proposed": "Two Guides sharing a place, clearer previews."
+   },
+   "gap": "Complete and well made. The cost is words: Experience, Presentation, View, Guide, Stop, invitation, Cut, Travel. The programme adds Gate, Exhibit, Fact and Keep.",
+   "weight": 2,
+   "shares_with": [
+    "choices",
+    "visitor"
+   ],
+   "principles": [
+    "one-fact",
+    "reach"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/experience/ExperienceGuide.svelte",
+     "shows": "Guide strip"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/experience/ExperienceStopWriter.svelte",
+     "shows": "Stop Card"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Camera and Experience"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "Works. Show it only inside the choices specimen.",
+   "user_direction": ""
+  },
+  {
+   "id": "choices",
+   "name": "Choices, exhibits and things visitors can move",
+   "group": "Tell",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Let them pick a way, or push the lamp themselves.",
+   "parts": {
+    "works": "Guides are straight lines.",
+    "proposed": "Offer a choice between Stops, ways that rejoin, a remembered answer, 'Let visitors try' on a lamp or shutter, rehearse as a visitor."
+   },
+   "gap": "Well specified. The Experience contract still says linear and leaves branching open, so this needs your decision before anyone builds it.",
+   "weight": 3,
+   "shares_with": [
+    "guides",
+    "visitor",
+    "motion",
+    "lamps"
+   ],
+   "principles": [
+    "point-to-point",
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/reference/experience.md",
+     "shows": "Open seam: linear Guides versus future Gates"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/experience.md",
+     "shows": "How a creator makes this"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/visit.svg",
+     "shows": "The split and rejoin"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "The Guide strip splits into two lanes and joins again, with little pictures of the places. Add 'Let visitors try' to the lamp: a brass-free white slider with left, middle, right, and a dotted figure button 'Try it as a visitor'. No condition builder. One sentence: 'If they kept right, show this'.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "visitor",
+   "name": "The visitor's side",
+   "group": "Tell",
+   "state": "proposed",
+   "mentioned_by_user": false,
+   "trying_to": "Enjoy it on any device, by any means.",
+   "parts": {
+    "works": "Tour controls, timeline, places, explore, back to the tour, invitation.",
+    "proposed": "Labels, descriptions, current place, unavailable reasons, keyboard and screen reader runs, 320 px companion."
+   },
+   "gap": "The text model for all of that is already built and nothing on the visitor page reads it. The visitor chrome is also the only part of Biskiq most people will ever see, and Forest Atelier barely mentions it.",
+   "weight": 3,
+   "shares_with": [
+    "guides",
+    "choices",
+    "sound"
+   ],
+   "principles": [
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "packages/project-model/src/units/experience/companion.ts",
+     "shows": "Labels, destinations, reasons, announcements"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/visitor/visitor-runtime-state.svelte.ts",
+     "shows": "companion getter with no reader"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/visitor/VisitorTourHud.svelte",
+     "shows": "What visitors see"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/product.md",
+     "shows": "Visitor"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "A phone at 390 px. Picture on top, one line of where you are, Places, Next, and the offered action. No editor green unless the creator picks it. Draw it once per direction, because it is the public face.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "sound",
+   "name": "Sound and listening",
+   "group": "Tell",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Hear the rain on the zinc, and quieter indoors.",
+   "parts": {
+    "works": "Nothing. No audio code at all.",
+    "proposed": "Add a sound, drop it in place, near and far rings, 'Listen from', why am I hearing this, captions, visitor volume."
+   },
+   "gap": "A careful spec from a standing start. It needs a picture-first language because sound can't be seen.",
+   "weight": 2,
+   "shares_with": [
+    "lamps",
+    "weather",
+    "visitor",
+    "compare"
+   ],
+   "principles": [
+    "point-to-point",
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/sound.md",
+     "shows": "Make a sound in the house"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/listen.svg",
+     "shows": "Listener at E"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "A white pin with two rings, 'full here' and 'gone here', and an ear you walk through the plan. The line between them goes dashed when a wall is in the way. It is the lamp instrument with ears, so the lamp specimen should share its parts.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "motion",
+   "name": "Playing, pausing and stepping time",
+   "group": "Alive",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Freeze the drop just as it lands.",
+   "parts": {
+    "works": "Play for tours only.",
+    "accepted": "Observatory plays a day or a year from Compare.",
+    "proposed": "Play motion, Freeze, Step, Return to start; follow one drop; pause with the tour.",
+    "missing": "One play control. Tour, day, rain and sound would each have their own."
+   },
+   "gap": "Four clocks are coming: the tour, the time of day, moving things and sound. Two Play buttons on one screen is a trap.",
+   "weight": 3,
+   "shares_with": [
+    "sky-time",
+    "weather",
+    "guides",
+    "sound",
+    "water"
+   ],
+   "principles": [
+    "borrowed-view"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/experience/playback.svelte.ts",
+     "shows": "Tour playback"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/observatory/README.md",
+     "shows": "Play from Compare"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/dynamics.md",
+     "shows": "Time belongs to the run"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Motion"
+    }
+   ],
+   "specimen": "now",
+   "treatment": "One small transport with a label that says what it is playing: Tour, Day or Motion. Pick it from the label. Freeze shows in the temporary-view line. Step only appears when frozen.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "water",
+   "name": "Water, spouts and pools",
+   "group": "Alive",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "A thread of water into a still pool.",
+   "parts": {
+    "works": "A placeholder button.",
+    "proposed": "Trace a pool, set the level, feed from the lip and drag the landing, Still / Fed / Follows rain."
+   },
+   "gap": "Lovely interaction idea, heavy engine behind it. The placeholder promises ponds and rills, the spec makes one rectangular basin.",
+   "weight": 2,
+   "shares_with": [
+    "motion",
+    "weather",
+    "ground"
+   ],
+   "principles": [
+    "point-to-point"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/world-toolbar/registry.ts",
+     "shows": "water: planned, after T2; Pond, Pool, Rill"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/dynamics.md",
+     "shows": "The water table"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/site.md",
+     "shows": "From lip to ring"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "M8, with no engine yet. The spout is dot-line-dot, so the sunlight specimen already proves its hand movement.",
+   "user_direction": ""
+  },
+  {
+   "id": "ground",
+   "name": "Ground, slopes, paths and drains",
+   "group": "Alive",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Tip the paving 40 mm so the rain runs off.",
+   "parts": {
+    "works": "Placeholder buttons for Ground and Path.",
+    "proposed": "Grade a surface, Fall to here, Make path, Sink bed, Show fall.",
+    "missing": "Anything bigger than one courtyard."
+   },
+   "gap": "Exact and architectural. There is nothing yet for the person who only wants a gentle hill.",
+   "weight": 2,
+   "shares_with": [
+    "water",
+    "plants",
+    "stairs"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/world-toolbar/registry.ts",
+     "shows": "ground and path: planned"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/site.md",
+     "shows": "Draw the level changes"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Dot at the dry step, dot at the drain, and the number on the line is the fall. Arrows run downhill. One picture is enough for now.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "plants",
+   "name": "Trees, climbers and planting",
+   "group": "Alive",
+   "state": "proposed",
+   "mentioned_by_user": true,
+   "trying_to": "Train a pear along a wire and keep that branch.",
+   "parts": {
+    "works": "Placeholder buttons for Plants and Trees.",
+    "proposed": "Draw trunk, wire and crown; Leave this view clear; keep, prune, regrow; breeze.",
+    "missing": "Ordinary planting: a hedge, a bed, three trees."
+   },
+   "gap": "The spec goes straight to one hand-trained pear. The toolbar promises oaks, hedges and shrubs. Nobody has designed the simple case that most people will want first.",
+   "weight": 2,
+   "shares_with": [
+    "ground",
+    "motion"
+   ],
+   "principles": [
+    "point-to-point",
+    "reach"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/world-toolbar/registry.ts",
+     "shows": "plants and trees: planned"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/site.md",
+     "shows": "Train the tree"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/dynamics.md",
+     "shows": "Pear, grafts and cloth"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "M9, no engine. Decide first whether simple planting comes before the pear. I think it should.",
+   "user_direction": ""
+  },
+  {
+   "id": "moving-parts",
+   "name": "Doors, shutters and things that swing",
+   "group": "Alive",
+   "state": "proposed",
+   "mentioned_by_user": false,
+   "trying_to": "Open the shutter and let the rain in.",
+   "parts": {
+    "proposed": "Swing: pick the hinge edge, drag the handle to its stop, see the arc and what it hits.",
+    "missing": "Drawers, lids and sliding doors."
+   },
+   "gap": "Doors in Biskiq are holes. A door that opens is the first thing most people will try to do.",
+   "weight": 2,
+   "shares_with": [
+    "choices",
+    "motion",
+    "sound"
+   ],
+   "principles": [
+    "point-to-point",
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/adapters/layout/opening-planners.ts",
+     "shows": "Openings are profiles in walls"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/site.md",
+     "shows": "Open the shutter"
+    }
+   ],
+   "specimen": "sketch",
+   "treatment": "Two dots on the hinge edge, then pull the handle round its arc. The arc goes solid where it would hit the wall.",
+   "why_wait": "",
+   "user_direction": ""
+  },
+  {
+   "id": "wind",
+   "name": "Wind and breeze",
+   "group": "Alive",
+   "state": "missing",
+   "mentioned_by_user": false,
+   "trying_to": "A little movement in the leaves.",
+   "parts": {
+    "proposed": "One line: 'Drag an air arrow'.",
+    "missing": "What it affects, where it shows, how it relates to rain and sound."
+   },
+   "gap": "One sentence for something that touches trees, cloth, water and sound.",
+   "weight": 1,
+   "shares_with": [
+    "motion",
+    "plants",
+    "sound"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/instruments.md",
+     "shows": "Drag an air arrow for the breeze"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/dynamics.md",
+     "shows": "Bounded motion"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "Nothing to move until plants exist.",
+   "user_direction": ""
+  },
+  {
+   "id": "preferences",
+   "name": "Your editor, your colours and layout",
+   "group": "Keep",
+   "state": "missing",
+   "mentioned_by_user": true,
+   "trying_to": "Thicker lines, darker background, panels where I like them.",
+   "parts": {
+    "works": "A settings gear with labels, paper colour, Height Sheet side, reduce motion.",
+    "accepted": "Saved panel arrangements per workspace; keys you can change.",
+    "proposed": "Picture quality on this device.",
+    "missing": "Theme colours, outline thickness, point size."
+   },
+   "gap": "The Stage's colours live in one table in code, which is a good start. The programme never mentions preferences beyond quality.",
+   "weight": 2,
+   "shares_with": [
+    "keys",
+    "shading"
+   ],
+   "principles": [
+    "one-fact"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/design/spatial-paint.ts",
+     "shows": "One table for Stage colours"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageViewingPanel.svelte",
+     "shows": "The gear"
+    },
+    {
+     "where": "design-system",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/design-system/panels.md",
+     "shows": "Save / recover"
+    }
+   ],
+   "specimen": "covered",
+   "treatment": "",
+   "why_wait": "The lab already has a live preferences panel. Fold quality into it.",
+   "user_direction": "Wants Blender-like configurable colours and thicknesses."
+  },
+  {
+   "id": "saving",
+   "name": "Saving, repairing and coming back",
+   "group": "Keep",
+   "state": "works",
+   "mentioned_by_user": false,
+   "trying_to": "Never lose it.",
+   "parts": {
+    "works": "Explicit Save, conflict offers, missing-image repair, download and open.",
+    "proposed": "Checkpoints, keep going when the graphics device drops, never auto-save an unfinished change.",
+    "missing": "Named versions you can look at."
+   },
+   "gap": "Honest and careful. 'Undo' never says what it will undo: its tooltip reads 'Undo the latest accepted change'.",
+   "weight": 1,
+   "shares_with": [
+    "commit"
+   ],
+   "principles": [
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/save/save-state.ts",
+     "shows": "Conflict keeps local work"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/StageRepairDrawer.svelte",
+     "shows": "Repair"
+    },
+    {
+     "where": "code",
+     "branch": "main@ea045dbc5",
+     "path": "apps/editor/src/lib/authoring/stage/shell/EditorHead.svelte",
+     "shows": "Undo tooltip"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/custody.md",
+     "shows": "Restore drill"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "Works. One quick win needs no specimen: 'Undo move chair'.",
+   "user_direction": ""
+  },
+  {
+   "id": "publishing",
+   "name": "Sharing it with the world",
+   "group": "Keep",
+   "state": "proposed",
+   "mentioned_by_user": false,
+   "trying_to": "Send someone the link.",
+   "parts": {
+    "works": "Preview inside the editor. Publish refuses.",
+    "proposed": "A private, prepared edition in M11.",
+    "missing": "The creator's side: what is included, what is still loading, who can see it."
+   },
+   "gap": "Out of scope for the house, and still the end of every creator's story.",
+   "weight": 2,
+   "shares_with": [
+    "visitor",
+    "saving"
+   ],
+   "principles": [
+    "helpful-no"
+   ],
+   "evidence": [
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/delivery.md",
+     "shows": "Private edition"
+    },
+    {
+     "where": "programme",
+     "branch": "codex/absent-hand-programme@8bcf01f45",
+     "path": "docs/plans/master-showcase/baseline.md",
+     "shows": "Publish/Update still refuse"
+    }
+   ],
+   "specimen": "wait",
+   "treatment": "",
+   "why_wait": "T4 owns it and the reader isn't built.",
+   "user_direction": ""
+  }
+ ],
+ "contradictions": [
+  {
+   "id": "half-wall",
+   "between": "You and the programme",
+   "what": "Walls that are in the way",
+   "a": "instruments.md keeps a 1 m stub with paper caps and a 2 px ink edge, and says no single-wall hiding.",
+   "b": "You want the whole wall gone, no dark edge, and to hide it yourself.",
+   "suggest": "Change the programme. The automatic version can stay as a button that acts once."
+  },
+  {
+   "id": "studio-lens",
+   "between": "You and the programme",
+   "what": "Is Studio a workspace?",
+   "a": "product.md and instruments.md keep two lenses, World and Experience, and leave the Studio proposal out.",
+   "b": "You approved Forest Atelier, which has World, Studio and Experience.",
+   "suggest": "Change the programme's wording. Its own M2 already sends people into Studio."
+  },
+  {
+   "id": "nodes",
+   "between": "You and the programme",
+   "what": "Nodes for materials",
+   "a": "materials.md: 'No generalized graph editor'.",
+   "b": "You are open to layers or nodes, as long as they are predictable and teach a transferable skill.",
+   "suggest": "Keep the exploration separate, and reword that line only if a node idea wins."
+  },
+  {
+   "id": "links",
+   "between": "Studio and the programme",
+   "what": "Linked copies",
+   "a": "Studio's design has an explicit Linked Copy.",
+   "b": "The programme says copies are always independent and calls links a fiction.",
+   "suggest": "Your call. Both can hold if House of Impressions simply doesn't use links."
+  },
+  {
+   "id": "apply",
+   "between": "Studio, the programme and the code",
+   "what": "When a change is kept",
+   "a": "Studio's design: no Apply walls. The programme: Apply for fits. Shipped Studio Cards: Apply and Discard.",
+   "b": "",
+   "suggest": "One-thing changes keep themselves. Many-thing changes ask once, on the Stage."
+  },
+  {
+   "id": "empty-drag",
+   "between": "Studio and the code",
+   "what": "Dragging empty space",
+   "a": "Pans today, orbits with Shift.",
+   "b": "Box-selects in Studio, with orbit on the right or middle button.",
+   "suggest": "Use Studio's everywhere. It is also what Blender users expect."
+  },
+  {
+   "id": "letters",
+   "between": "Studio and the code",
+   "what": "Letters that change meaning",
+   "a": "B, P and V mean Paint, Draw walls and Select in World.",
+   "b": "B, P and V mean Bevel, Push/Pull and Split view in Studio.",
+   "suggest": "Give Studio and Blender's meaning priority and move World's."
+  },
+  {
+   "id": "snap-key",
+   "between": "Design system and the code",
+   "what": "Holding a key to change snap",
+   "a": "Code: Alt suspends snap, and Alt also samples a Finish in Paint.",
+   "b": "Design: Ctrl flips snap.",
+   "suggest": "Ctrl, as in Blender."
+  },
+  {
+   "id": "selection-colour",
+   "between": "You, the design system, the programme and the code",
+   "what": "The selection line",
+   "a": "Gold #d4ad45 ships, champagne #E6C78D is proposed, and the programme keeps gold plus proposal blue.",
+   "b": "You are leaning to a thin white line with quiet marks.",
+   "suggest": "Settle it in the lab, then change one table in code."
+  },
+  {
+   "id": "type",
+   "between": "Three documents",
+   "what": "Typefaces",
+   "a": "Shipped: Instrument Sans and DM Mono. Design system: Georgia, Inter and SF Mono.",
+   "b": "Programme: Georgia and Helvetica, with exact sizes.",
+   "suggest": "Let the design system decide and take type out of the programme."
+  },
+  {
+   "id": "sweep-time",
+   "between": "Studio and the programme",
+   "what": "Sweep",
+   "a": "Studio lists it as future study only.",
+   "b": "The programme needs it by M5 for the stair guard.",
+   "suggest": "Pull a simple straight-segment version forward."
+  },
+  {
+   "id": "stair-kind",
+   "between": "The programme and the code",
+   "what": "Which stair",
+   "a": "The dock's placeholder offers Straight and L, with U switched off.",
+   "b": "The spec builds only a U-shaped dogleg.",
+   "suggest": "Design the straight one first. The dogleg is two of them."
+  },
+  {
+   "id": "sky-seconds",
+   "between": "The accepted Observatory and the code",
+   "what": "Seconds",
+   "a": "The accepted design keeps exact seconds.",
+   "b": "The shipped date, time and offset fields rebuild the time from hours and minutes.",
+   "suggest": "A small bug worth fixing before Find sunlight gets a button."
+  },
+  {
+   "id": "branching",
+   "between": "The programme and the Experience contract",
+   "what": "Tours that branch",
+   "a": "experience.md in the programme adds choices that rejoin.",
+   "b": "docs/reference/experience.md is linear and leaves branching open.",
+   "suggest": "Needs your decision before anyone builds it."
+  },
+  {
+   "id": "name",
+   "between": "You and the documents",
+   "what": "The name",
+   "a": "The documents are still titled The Absent Hand.",
+   "b": "You call it House of Impressions, and so do the programme's own UI drawings.",
+   "suggest": "Rename it once, across the folder."
+  },
+  {
+   "id": "t5-stale",
+   "between": "Two of your own documents",
+   "what": "What Studio already has",
+   "a": "The T5 readme still calls assemblies and procedural members planned.",
+   "b": "The code and the programme's baseline have them landed.",
+   "suggest": "Update the T5 readme so nobody designs them twice."
+  }
+ ],
+ "vocabulary": [
+  {
+   "word": "Cut",
+   "meanings": [
+    "Lower the near walls",
+    "A hole through a floor (Cut opening)",
+    "A slice through the building",
+    "Jump between Views in a tour",
+    "Push a shape right through (Studio)"
+   ],
+   "use": "Keep it for the tour, where film people expect it. Walls are hidden, floors get a hole, buildings are sliced."
+  },
+  {
+   "word": "Material",
+   "meanings": [
+    "A coming viewport mode",
+    "A tab in Paint",
+    "A row on the Finish Card"
+   ],
+   "use": "Keep it for the thing itself. Call the viewport mode by its picture, or 'Preview' as Blender does."
+  },
+  {
+   "word": "Presentation",
+   "meanings": [
+    "A set of Views in Experience",
+    "A drawing style in Looks"
+   ],
+   "use": "Styles for the second one."
+  },
+  {
+   "word": "Studio",
+   "meanings": [
+    "Object Studio",
+    "Studio light while editing",
+    "The Studio sky preset"
+   ],
+   "use": "Keep it for the workspace. 'Even light' for the others."
+  },
+  {
+   "word": "Lift",
+   "meanings": [
+    "Take the roof off",
+    "Raise an object off the floor"
+   ],
+   "use": "Raise for objects. Hide roof for the other."
+  },
+  {
+   "word": "Opening",
+   "meanings": [
+    "A door or window in a wall",
+    "A hole through floors"
+   ],
+   "use": "Door, Window and Floor hole."
+  },
+  {
+   "word": "Going back",
+   "meanings": [
+    "Put back",
+    "Done",
+    "Exit",
+    "Back",
+    "3D",
+    "Reset",
+    "Close",
+    "Restore and Show all (coming)"
+   ],
+   "use": "Show everything for views. Cancel for changes. Back for places."
+  }
+ ]
+}

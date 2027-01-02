@@ -1,0 +1,15 @@
+/* picked: one line, one colour, nothing round it */
+:root{--pick:#d0921c;--pickp:#a06a14}
+.duo .ov>.kln2,.duo .ov>.kes,.duo .ov>.kfs{stroke:none}
+.duo .ov>.ln2,.duo .ov .es,.duo .ov .fs{stroke:var(--pick)}.duo .ov>.ln2{stroke-width:2.1}.duo .ov .fs{stroke-width:2.4}
+.duo .ov .bd.on,.ex .ov .bd.on{fill:var(--pick);stroke:#fff;stroke-opacity:.9}
+/* drawing is ink in Plan, and white in 3D: a solid line for what's placed, dashes for what isn't yet */
+.duo .drw .ov>.ln2{stroke:#fff;stroke-width:1.7}.duo .drw .ov>.kln2{stroke:#14231a}
+.plan .drw .ov>.ln2,.plan .drw .ov>.ds{stroke:#1b201c!important;stroke-width:1.5}.plan .drw .ov>.k{stroke:none!important}.plan .drw .ov .bd{fill:#fffdf6!important;stroke:#1b201c!important;stroke-width:1.5;stroke-opacity:1}
+.duo .msr .ov>.ln2{stroke:#fff;stroke-width:1.7}.duo .msr .ov>.kln2{stroke:#14231a}
+/* on Paper it goes a shade deeper, and handles get a coloured line since white has nothing to stand on */
+.lk-paper .ov>.ln2,.lk-paper .ov .es,.lk-paper .ov .fs{stroke:var(--pickp)!important}.lk-paper .msr .ov>.ln2{stroke:#1d3b2a!important}.lk-paper .msr .ov>.kln2{stroke:none}
+.lk-paper .ov .bd{fill:#fffdf6;stroke:var(--pickp);stroke-opacity:1;stroke-width:2}.lk-paper .ov .bd.on{fill:var(--pickp);stroke:var(--pickp)}
+.lk-paper .ov>.k{stroke:none}
+/* the same picked stop on the strip */
+.ex .sp1.on .pp{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--pick)}.ex .gw.on path{stroke:var(--pick)!important}.ex .cu.on:after{background:var(--pick)}

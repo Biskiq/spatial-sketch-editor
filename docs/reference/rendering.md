@@ -23,7 +23,7 @@ Render resources      per Canvas: MaterialStore · GeometryStore · LightStore �
 Representations       Layout Walls/objects/Rooms · Scene entities/lights
       │               imperative Object3D graphs, mounted once, patched by item key
       ▼
-Renderer              CanvasHost.svelte · one r187 WebGPURenderer (WebGPU/WebGL2)
+Renderer              CanvasHost.svelte · one r187 WebGPURenderer (WebGPU required)
                       on-demand frames · per-light shadow invalidation
 ```
 
@@ -36,41 +36,28 @@ edge. One exact visitor exception is permitted: `visitor/room-presentation.ts`.
 
 ## One renderer, one generation
 
-`renderer-backend.ts` is the only construction site: one Three r187 `WebGPURenderer` per generation,
-requesting native WebGPU with Three's own WebGL2 fallback, on the host's own DOM canvas. The Stage
-keeps stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline; the factory
-names that pipeline once (`CANVAS_TONE_MAPPING`) and counts frames per surface.
+**Owner decision · WebGPU only.** This is the sole supported rendering backend across creation,
+inspection, capture, Preview and future delivery. It supersedes transitional support and all
+two-backend instructions, including in earlier slice briefs. End WebGL2 development, forced captures,
+specific regression qualification, fallback work and parity requirements now. Preserve historical
+evidence as measured. Retain physical, CPU-reference, lifecycle, accessibility, live WebGPU and
+Stage/visitor agreement requirements. A lower quality profile still requires usable WebGPU.
 
-- **Backend policy — G4 WebGPU-only (owner decision, effective immediately):** WebGPU is the sole
-  backend for G4 development, optimization, capacity calibration, mounted testing and acceptance.
-  This supersedes all transitional dual-backend G4 obligations, including earlier Stage 6b briefs.
-  End G4 WebGL2 development, forced captures, specific regression qualification, fallback work and
-  parity requirements now. Preserve historical WebGL2 evidence as measured. Retain every physical,
-  numerical, architectural, performance, lifecycle, accessibility, live WebGPU and Stage/visitor
-  agreement gate. A lower quality profile still requires usable WebGPU. On any observed backend
-  other than WebGPU, G4 refuses to run or present: the caustic controller withholds with reason
-  `webgpu-required`, and no qualified G4 result is advertised. Non-G4 compatibility is unchanged:
-  ordinary rendering keeps the existing WebGL2 fallback during the separate retirement window.
+G4 already withholds on other observed backends with `webgpu-required`. Preserve every numerical, architectural and performance gate.
 
-**Implementation gap.** `renderer-backend.ts` is the sole construction site. On this base Three
-r187 can still fall back internally and `canvas-lifecycle.ts` can explicitly retry WebGL2; that
-generic fallback remains for non-G4 compatibility and is separate retirement work. A successful
-G4 initialization or mounted qualification on the wrong backend cannot qualify. For the WebGPU-only
-host, require a usable device, admitted limits and verified backend before mount. Cancel captured
-gestures before replacement, dispose the generation, bound recovery to fresh WebGPU attempts and
-offer accessible in-place unavailability, Retry and safe exit without discarding accepted work.
-No silent G4 downgrade or second renderer.
+**Implementation gap.** `renderer-backend.ts` is the sole construction site. On the planning base
+Three r187 can still fall back internally and `canvas-lifecycle.ts` can explicitly retry WebGL2.
+These are retirement work. A successful initialization on the wrong backend cannot qualify.
+For the WebGPU-only host, require a usable device, admitted limits and verified backend before
+mount. Cancel captured gestures before replacement, dispose the generation, bound recovery to
+fresh WebGPU attempts and offer accessible in-place unavailability, Retry and safe exit without
+discarding accepted work. No silent downgrade or second renderer.
 
-`CanvasHost.svelte` makes the renderer usable before anything draws:
-
-- `autoRender` stays false and children mount only after `renderer.init()` resolved;
-- Threlte receives a ready-gated facade over the real renderer; shadow control and snapshots use the
-  real object from `renderer-context.ts`;
-- a fresh generation is a **new DOM canvas**, never a restored context, and a captured Stage gesture
-  is cancelled through the pointer-cancel seam before its canvas leaves the page;
-- a failed init or lost device retries on a fresh canvas — first WebGPU, then the WebGL2-compatible
-  request for non-G4 compatibility; an exhausted episode shows an in-place unavailable state with
-  Retry. G4 never qualifies or publishes from that fallback and withholds as `webgpu-required`.
+Keep stencil, alpha, antialias, DPR 1–1.5 and the accepted `NoToneMapping` pipeline. The factory
+names `CANVAS_TONE_MAPPING` once and counts frames per surface. `CanvasHost.svelte` keeps
+`autoRender` false. Mount children only after ready, give Threlte the gated facade and use the real
+renderer from `renderer-context.ts` for shadow control and snapshots. Use a new DOM canvas per
+generation. Separate device loss from failure of an optional effect.
 
 Camera poses remain Camera's: `camera-realization.ts` copies an evaluated pose onto the Three camera
 at the renderer boundary, sets the coordinate system first (so r187 never recomputes the evaluated
@@ -113,7 +100,7 @@ Snapshots and **This World** use the same transform; Studio and Paper stay Calib
   `srgb8`; no CPU half-float readback exists (`StageSnapshotRenderer`).
 - **Snapshot path.** Three renders a non-XR target in the linear working space whatever
   `texture.colorSpace` says, so `authoring/stage/snapshot-image.ts` maps every channel through the
-  exact sRGB encode and flips WebGL's bottom-up rows before `putImageData`. Linear 55 (0.2157)
+  exact sRGB encode and normalizes row order (legacy WebGL flip) before `putImageData`. Linear 55 (0.2157)
   becomes 128; linear 128 (0.502) becomes 188. The target stays 8-bit, so the fix costs no GPU memory
   and no extra draw. Nothing else may `putImageData` a render-target readback.
 - **No per-material environment opt-out.** `envMapIntensity = 0` does not remove
@@ -211,7 +198,7 @@ through `createSceneLightRepresentation`; Layout through the Wall, object and Ro
 Exactly one path draws any entity. A render refactor shows structural parity (ids, world matrices,
 vertices, material properties) against the path it replaces before merging.
 
-**Per-Canvas resources.** WebGL objects cannot be shared across contexts, so materials, geometry,
+**Per-Canvas resources.** GPU resources are generation-bound, so materials, geometry,
 lights and the caster channel exist once per Canvas. Teardown invalidates pending async callbacks,
 releases family leases, then disposes the stores; disposal is idempotent in either order. Texture
 sources and variants are the one ratified exception: a single shared, module-level pool keyed by

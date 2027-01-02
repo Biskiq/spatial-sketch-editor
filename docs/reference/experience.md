@@ -81,7 +81,7 @@ Limits: no collision/navmesh; synthesized look; guarded deletes.
 
 - **DOM companion navigation is a mandatory platform contract, not polish:** a semantic `<nav>` and
   control surface reaching every Destination and the current position — never raycast- or
-  WebGL-only access. Keyboard and pointer/touch equivalence for every action.
+  canvas-only access. Keyboard and pointer/touch equivalence for every action.
 - **Focus, labels and steps:** visible focus and logical order; Info-Panel focus-in/Escape/return;
   `aria-current` on the current Destination/Stop; progress is platform-derived (`Step 2 of 5`); real
   link semantics with a new-context warning; touch floor **24×24 CSS px** with ~**44 px** controls.

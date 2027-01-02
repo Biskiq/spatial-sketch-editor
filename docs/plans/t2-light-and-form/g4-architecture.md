@@ -990,7 +990,7 @@ allocations sum per plan occurrence; transfer entries require their source live 
 phase and both overlapping generations count; retained-but-live generations count and are
 reported as a subset breakdown. Every listed live entry is charged regardless of `phase.active`,
 and ordered phase lists are compared structurally including length, so idle retained bytes cannot
-hide from the peak. Refusal reports the phase/domain/category/offending entry/plan. The admission
+hide from the peak. Refusal reports the phase/domain/category/offending entry/plan. For 6b and later apply [P2 and the measured budget](./g4-stage-6b.md#54-capacity-selection-protocol). The earlier admission
 contract enforces the 128 MiB CPU and 64 MiB GPU policy ceilings and is not a competing
 production allocation authority. Bounded 2c/3c feasibility manifests distribute explicit
 measurements for first useful illumination, accepted-edit recovery, settling and concurrent

@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Paint</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="../paint/paint.css"><style>
+/* the painting study, dressed exactly as the editor around it: same column, same colours for what's chosen */
+html,body{height:100%;margin:0;background:#1d3b2a}#wall{height:100%}
+.pl.bare{--ivory:#f5f2e9;--paper:#ebe7db;--gink:#1d2e24;--quiet:#526356;--line:#d5dacd;min-width:900px;background:#1d3b2a;font:13px/1.35 'Instrument Sans','Inter',system-ui,sans-serif;grid-template:minmax(0,1fr)/minmax(0,1fr) 280px;column-gap:10px}
+.pl.bare .stg{border-radius:9px}.pl.bare .ins{border:0;border-radius:9px;overflow:hidden}.pl.bare .hier{background:var(--paper)}.pl.bare .hier h3{font-weight:600;font-size:15px}
+.pl.bare :is(.tools,.seg,.nav,.tray) :is([aria-pressed=true],[aria-selected=true]){background:#cdd9b8!important;color:#162e22}
+.pl.bare .ptabs button{font-weight:600;font-size:14px}.pl.bare .ident strong{font:600 17px/1.15 Georgia,serif}.pl.bare :is(.done,.go){border-radius:7px;height:34px}
+</style></head><body><div id="wall"></div>
+<script type="module">
+import{mount}from'../paint/paint.js';
+const up=(t,o={})=>parent.postMessage({biskiq:'paint',t,...o},'*'),q=+(location.search.match(/q=([\d.]+)/)?.[1]||1),root=document.getElementById('wall');
+let on=false,hold=false,ready=false,wait=null;
+const a=window.paint=mount(root,{frame:false,quality:q,onReady(){ready=true;up('ready');if(wait)go(wait);tell()}});
+if(a.failed)up('fail');
+const txt=s=>{const e=root.querySelector(s);return e?[...(e.children.length?e.children:[e])].map(x=>x.textContent).filter(Boolean).join('   '):''};
+function tell(){if(!ready)return;const m=a.ui.mode==='paint';if(m){on=true;hold=false}else if(on&&!hold){on=false;up('done');return}up('state',{ws:a.ui.ws,hint:txt('.stat .l'),say:root.querySelector('.stat .say').textContent,on:root.querySelector('.stat .rt').textContent})}
+new MutationObserver(tell).observe(root.querySelector('.stat')||root,{childList:true,subtree:true,characterData:true});
+const START={brick:'brick',ink:'ink',tile:'tile'};
+/* how: a study moment, or the kind of thing that was picked in the editor */
+function go(o){hold=true;on=false;a.say('');const h=o.how;if(h==='wall'){a.stage('brush');if(START[o.fin]){a.start(START[o.fin]);a.ui.mode='paint';a.setSurf('wallL');a.refresh()}}else if(h==='floor'||h==='object'){a.stage('free');a.setSurf(h==='floor'?'floor':'jug1');a.enter(true);if(h==='object')a.say('Painting this jug. Its two copies stay as they are, unless you flip the switch.')}else a.stage(h||'free');a.forget();root.focus({preventScroll:true});tell()}
+addEventListener('message',e=>{const d=e.data;if(!d||d.biskiq!=='paint'||e.source!==parent)return;if(d.t==='open')ready?go(d):wait=d;else if(ready&&d.t==='act'&&a.act[d.a])a.act[d.a](d.v)});
+document.addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey&&!e.metaKey&&!e.ctrlKey&&(document.activeElement===root||document.activeElement===document.body)&&a.ui.ws==='world'&&!/^jug|^pot/.test(a.ui.surf||''))e.preventDefault()});
+up('hello');
+</script></body></html>

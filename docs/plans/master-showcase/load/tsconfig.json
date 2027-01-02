@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "moduleResolution": "bundler",
+    "module": "esnext",
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["node", "vite/client"],
+    "paths": { "$lib/*": ["../../../../apps/editor/src/lib/*"] },
+    "noEmit": true
+  },
+  "include": ["./*.ts"]
+}
