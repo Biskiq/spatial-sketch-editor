@@ -12,6 +12,7 @@ import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { drainSteps } from '$lib/render/optics/cooperative';
 import { mirrorScene } from '../stage-6a-fixtures';
 import { residentLightOf } from './resident-light-fixture';
+import { createStubResidentLight } from './stub-resident-light';
 
 type Asked = Parameters<typeof residentLightOf>[0];
 type Begun = Parameters<NonNullable<ReturnType<NonNullable<SolveHelp['beginSolve']>>['residentPhotons']>>[0];
@@ -21,6 +22,8 @@ export type Behaviour = {
 	readonly onAsk?: (asked: Asked) => void;
 	/** The light stays where it was traced until somebody asks for it. */
 	readonly stays?: boolean;
+	/** It is solved there too, by a stand-in. */
+	readonly solves?: boolean;
 	/** When its session is open; at once without one. Told what it was begun with. */
 	readonly ready?: (input: Begun) => Promise<boolean>;
 	/** Owners that get no room. */
@@ -30,7 +33,21 @@ export type Behaviour = {
 };
 
 /** Stands in for the GPU. What it adds up are eighths, so prefixes merge bit for bit. */
-function resident({ answer, onAsk, stays, ready }: Behaviour) {
+function resident({ answer, onAsk, stays, solves, ready }: Behaviour) {
+	const counters = { readCalls: 0, letGoCalls: 0, holders: 0 };
+	const solver = solves
+		? {
+				solve: async (input: Parameters<typeof createStubResidentLight>[0]) =>
+					createStubResidentLight(input, { mode: 'ok', counters }),
+				dropFailed() {},
+				status: () => ({
+					mappedBytes: 0,
+					mapCount: 0,
+					work: { field: 0, moments: 0, kept: 0, written: 0, dark: 0, noise: 0 },
+				}),
+				clear() {},
+			}
+		: null;
 	const asked: Asked[] = [];
 	const state = { ended: 0, tracing: 0, together: 0, kept: 0, counted: [] as string[] };
 	const help: SolveHelp = {
@@ -42,7 +59,7 @@ function resident({ answer, onAsk, stays, ready }: Behaviour) {
 			tracers: () => [],
 			smoothers: () => [],
 			end: () => {},
-			...(stays ? { lightSolver: async () => null } : {}),
+			...(stays ? { lightSolver: async () => solver } : {}),
 			residentPhotons: (begun) => {
 				const { mesh, replicates } = begun;
 				const traceSource: ResidentPhotonSession['traceSource'] = async ({ sourceId, rootsPerReplicate, firstOrdinal = 0, scored, stopped }) => {
@@ -91,7 +108,7 @@ function resident({ answer, onAsk, stays, ready }: Behaviour) {
 }
 
 /** As `open`, and tells an opening that failed instead of throwing. */
-export async function tryOpen(behaviour: Behaviour, stopped = () => false, early?: 'fits' | 'other-aims') {
+export async function tryOpen(behaviour: Behaviour, stopped = () => false, early?: 'fits' | 'other-aims' | 'base') {
 	const fixture = await mirrorScene({ twoSources: true });
 	expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
 	const epoch = fixture.epoch();
@@ -109,7 +126,16 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 		scene: fixture.world.scene,
 		d1: fixture.host,
 		epoch,
-		job: fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true }),
+		job: {
+			...fixture.causticJob({
+				rootsPerReplicate: 8192,
+				cellSizeM: 0.5,
+				maxLeaves: 4096,
+				pathBudgets: true,
+			}),
+			// The stand-in solves no coupling.
+			...(behaviour.solves ? { route: 'studio-no-d1' as const } : {}),
+		},
 	};
 	const planned = await allocateCausticProductionPlan({ ...common, id: 2, stopped: () => false });
 	if (!planned.ok) throw new Error(JSON.stringify(planned));
@@ -119,7 +145,10 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 		replicateCount,
 		twoLooks: true,
 		...(partitionRefinement ? { partitionRefinement } : {}),
-		...(terminalTargets ? { terminalTargets: drainSteps(openWs6TerminalTargetsSteps(terminalTargets))! } : {}),
+		// A plan with goals needs the records of its base's roots, which the stand-in does not write.
+		...(terminalTargets && early !== 'base'
+			? { terminalTargets: drainSteps(openWs6TerminalTargetsSteps(terminalTargets))! }
+			: {}),
 	});
 	if (!again.ok) throw new Error(again.message);
 	const gpu = resident(behaviour);
@@ -150,7 +179,11 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 	const begun = early && beginCausticLook({ ...opening, plan: look.plan });
 	// All of the first look is asked for before anybody has the plan.
 	if (begun) await vi.waitFor(() => expect(gpu.asked).toHaveLength(sources.length), 20_000);
-	const adopted = begun ? await begun.adopt(opening) : null;
+	// A base goes on from its look alone, and is given the whole plan later.
+	const asBase = early === 'base';
+	const adopted = begun
+		? await begun.adopt(asBase ? { ...opening, plan: look.plan, provisional: true } : opening)
+		: null;
 	if (begun && !adopted) await begun.end();
 	const opened = adopted ?? (await openCausticContinuation(opening));
 	const [first, final] = again.plan.milestones;
@@ -164,6 +197,15 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 		continuation,
 		first: () => continuation.runStep({ step: 0, ranges: first!.ranges, finalSeal: false }),
 		final: () => continuation.runStep({ step: 1, ranges: final!.ranges, finalSeal: true }),
+		base: () =>
+			continuation.runStep({
+				step: 0,
+				ranges: look.plan.milestones[0]!.ranges,
+				finalSeal: false,
+			}),
+		/** As the job that brings the whole plan does; `over` says that this job was stopped. */
+		extend: (over: () => boolean) =>
+			continuation.extend({ ...opening, plan: again.plan, stopped: over }),
 	};
 }
 

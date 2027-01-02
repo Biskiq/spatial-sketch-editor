@@ -4813,8 +4813,7 @@ async function runProductionSession(
 		const traceAhead = (ranges: readonly Ws6MilestoneRange[], replicates: number): void => {
 			const session = residentSession;
 			if (!session) return;
-			const over = () =>
-				released || continuationStopped || input.stopped() || !scene.current(epoch);
+			const over = () => released || continuationStopped || halted();
 			for (const [sourceId, own] of bySource(ranges)) {
 				if (!residentSources.has(sourceId) || !isUniformPrefix(own, replicates)) continue;
 				const { firstOrdinal, count } = own[0]!;
@@ -6557,6 +6556,8 @@ async function runProductionSession(
 					if (!committed || !deferred || released || terminal || stepInFlight || stepDone !== 1)
 						return refuse('withheld', 'ws6-extension-out-of-turn');
 					stepInFlight = true;
+					// This is the next job's work: the one that traced the base may end without it.
+					stopped = () => continuationStopped || input.stopped() || next.stopped();
 					try {
 						// Roots that came to the CPU would need the whole of the base traced again.
 						if (!staying) return refuse('withheld', 'ws6-extension-not-resident');
