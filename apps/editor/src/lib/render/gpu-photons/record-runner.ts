@@ -16,6 +16,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
+	wasLeft,
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
@@ -413,7 +414,7 @@ export function createRecordRunner(
 		}).catch(() => false);
 		if (ended()) return null;
 		if (!room) {
-			capacity?.noteShortage();
+			if (!wasLeft(device)) capacity?.noteShortage();
 			return refuse('out-of-memory');
 		}
 		if (sink && task.sink?.prepare) {

@@ -41,6 +41,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
+	wasLeft,
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
@@ -565,7 +566,7 @@ export function createResidentDisplay(options: {
 		}).catch(() => false);
 		if (ok) return made;
 		void release(device, { buffers: made, leases });
-		capacity?.noteShortage();
+		if (!wasLeft(device)) capacity?.noteShortage();
 		throw new Refused('out-of-memory');
 	}
 	const write = (

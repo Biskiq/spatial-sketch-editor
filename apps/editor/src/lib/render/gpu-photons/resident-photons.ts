@@ -68,6 +68,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
+	wasLeft,
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
@@ -973,7 +974,7 @@ export function createGpuResidentPhotons(options: {
 					readbackMeta = makeBuf(metaBytes, USAGE.read | USAGE.to, 'gpu-resident-photons:meta');
 				}).catch(() => false);
 				if (!ok || done) {
-					if (!ok) capacity?.noteShortage();
+					if (!ok && !wasLeft(device)) capacity?.noteShortage();
 					status = { ...status, refused: 'out-of-memory' };
 					return false;
 				}

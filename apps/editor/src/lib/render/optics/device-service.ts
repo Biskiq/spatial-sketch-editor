@@ -14,7 +14,7 @@ import type {
 	ResidentPassLoan,
 	ResidentPassTextures,
 } from '../gpu-view/device';
-import { MAP_READ, USAGE } from '../gpu-view/device';
+import { MAP_READ, USAGE, LEFT } from '../gpu-view/device';
 import { RELAY_FAILED } from './relay-recovery';
 import { holdDevice } from '../gpu-view/device-leave';
 import type {
@@ -53,7 +53,7 @@ const GROUP = 2;
 const GROUP_BYTES = 8 * 2 ** 20;
 
 /** Why a service ends when its World goes on in another view. */
-export const LEFT = 'left';
+export { LEFT };
 
 export function serveDevice(options: {
 	readonly port: RelayPort;

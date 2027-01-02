@@ -51,6 +51,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
+	wasLeft,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
 import { letGo } from './let-go';
@@ -440,7 +441,7 @@ export function createGpuView(options: {
 		});
 		if (held.gone) return null;
 		if (!room) {
-			capacity?.noteShortage();
+			if (!wasLeft(device)) capacity?.noteShortage();
 			drop();
 			return 'out-of-memory';
 		}

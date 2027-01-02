@@ -35,6 +35,7 @@ import {
 	type GpuDevice,
 	type GpuEncoder,
 	type GpuPipeline,
+	wasLeft,
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
@@ -434,7 +435,7 @@ export function createGpuPilotSums(options: {
 			const room = await Promise.race([answer, ending]);
 			if (done) return null;
 			if (room) return made;
-			capacity?.noteShortage();
+			if (!wasLeft(device!)) capacity?.noteShortage();
 			return refuse('out-of-memory');
 		}
 		/** Lets go of what only one step needed, once that step is over. */
@@ -1062,7 +1063,7 @@ export function createGpuPilotSums(options: {
 					buffers.push(held.device.createBuffer({ size, usage, label: `${OWNER}:kept` }));
 			})
 				.then((room) => {
-					if (!room) capacity?.noteShortage();
+					if (!room && !wasLeft(held.device)) capacity?.noteShortage();
 					if (!room || fault() || born.ended) return false;
 					const encoder = held.device.createCommandEncoder();
 					for (const [i, from] of [made.rows, made.roots].entries())

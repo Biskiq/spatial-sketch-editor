@@ -7,7 +7,7 @@
  * written. The old one stays for as long as somebody reads it, an undo or a repair for example.
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import { hasRoom, USAGE, type GpuBuffer, type GpuDevice } from './device';
+import { hasRoom, USAGE, type GpuBuffer, type GpuDevice, wasLeft } from './device';
 import { letGo } from './let-go';
 
 export type TableWords = Uint32Array | Float32Array;
@@ -139,7 +139,7 @@ async function bring(
 	}).catch(() => false);
 	if (entry.gone) return 'out-of-memory';
 	if (!room) {
-		capacity?.noteShortage();
+		if (!wasLeft(device)) capacity?.noteShortage();
 		return 'out-of-memory';
 	}
 	const before = tables.last.get(kind);
