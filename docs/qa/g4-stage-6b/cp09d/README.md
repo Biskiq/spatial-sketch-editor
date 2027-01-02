@@ -1,6 +1,6 @@
 # G4 CP09D · Integration, Consolidation, Acceptance and PR #651 Landing Assessment
 
-**Status: consolidated and verified, awaiting independent review.** PR #651 remains draft pending independent CP09D acceptance review. CP10 has not begun.
+**Status: accepted; owner authorized scoped active-path landing of CP06+CP08+CP09 in PR #651.** Establishes the implementation baseline for CP10. All unresolved ledger obligations, C3 adoption requirements, CP4 restrictions, and WS7 qualification gates remain in force; no general authorization for subsequent active-path changes is implied. CP10 has not begun.
 
 | Identity | Value |
 | --- | --- |
@@ -208,8 +208,9 @@ Tracing real runtime execution on both entry points establishes that **PR #651 i
   2. **(If owner requires CP09 base-first to stay dormant until C3):** Omit the optional `{ ids, deliver }` base requester in `caustic-controller.ts:1274` unless enabled by an internal test selector (1-line change; CP09 falls back to the sealed route while keeping all CP09 code tested). Note that CP06 (`frame-pacing.ts`) and CP08 (`scene-host.ts` / `gpu-photons/*`) remain active on the coupled default path unless separately reverted.
 - **Integration with current `main`:** `feat/g4-responsive-resident-progressive` is 8 commits behind `origin/main` (`f00c22957`: PRs #652, #653, #654). Read-only `git merge-tree HEAD origin/main` confirms a **clean, conflict-free merge**.
 - **Rollback:** Reverting PR #651 cleanly restores `dc228d383` with zero schema, persisted-format, or external contract migration. CP09 base-first alone can be rolled back to the sealed route by omitting the `base` argument in `caustic-controller.ts:1274`.
+- **Owner landing authorization (recorded):** The owner has authorized landing the reviewed CP06, CP08, and CP09 active-path changes in PR #651 as a scoped exception to the dormant-integration sequence (`g4-roadmap.md` line 110), establishing the implementation baseline for CP10. All unresolved ledger obligations, C3 adoption requirements, CP4 restrictions, and WS7 qualification gates remain in force; no general authorization for subsequent active-path changes is implied.
 - **Merge blockers vs inherited/transferred obligations:**
-  - **Landing gate / owner decision required:** Explicit owner authorization to land active default-path CP06+CP08+CP09 behaviour (or choice of alternative 2 for CP09 dormancy), completion of independent CP09D review, and passing `merge gate` on the ready PR.
+  - **Remaining landing step:** Mark PR #651 ready for review and pass all ready-PR CI checks and `merge gate`.
   - **Inherited / transferred obligations (not PR #651 merge blockers):** GPU trace/readback cancellation `>50 ms` (CP11 / WS7), C24 continuous interaction (deferred), CP17 returned-light deficit, Hall orbit/edit frame gaps, worker watchdog breaches, Gallery 367 ms material rebuild, Layout ~110 ms edit prep, long unread cancel messages, and Hall 1 GiB fixed-device fit.
 
 ---
