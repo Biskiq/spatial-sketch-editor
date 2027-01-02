@@ -17,7 +17,10 @@
 // the hand is on the page while light is first shown and while it is refined. `published` says which of
 // those the hand was moving at.
 //
-// `CANCEL=plan|admit|trace|final`: `cancel` stops each solve in that state of extending a base that is shown.
+// `CANCEL=plan|admitted|admit|trace|final`: `cancel` stops each solve in that state of extending a base that
+// is shown. `admitted` is the extension admitted and none of its trace asked of the GPU; `admit` is the count
+// of its scores, with that trace in flight. Each trial also follows what the stopped solve still held until
+// none is charged to it, and looks for light of the left World installed after the page had left it.
 //
 // `cancel` stops a solve at different times and tells how long after that its worker had let go of its
 // scratch, by the worker's own clock.
@@ -62,10 +65,11 @@ const held = 'for (let i = 0; i < 12000 && !halted(); i++) await new Promise((do
 const inState = (state, at, to) => changed(`state-${state}`, CANCEL === state, '/g4/ws6-caustic-continuation.ts', at, to);
 const plugins = [
 	inState('plan', 'observers.beginLook(look.plan);', `observers.beginLook(look.plan); console.log('cp09c-state:plan'); ${held}`),
+	inState('admitted', 'const whole = ws6ExtendedPlan(plan!);', `console.log('cp09c-state:admitted'); ${held} const whole = ws6ExtendedPlan(plan!);`),
 	inState('admit', 'const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);', `console.log('cp09c-state:admit'); ${held} const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);`),
 	inState('trace', 'const res: Traced | null = await traceOf(session)({', `if (firstOrdinal > 0) console.log('cp09c-state:trace');\n\t\t\t\t\tconst res: Traced | null = await traceOf(session)({`),
 	inState('final', 'const outcome = await executeStep(!stepInput.finalSeal);', `if (stepInput.finalSeal) console.log('cp09c-state:final'); const outcome = await executeStep(!stepInput.finalSeal); if (stepInput.finalSeal) console.log('cp09c-left:final:' + outcome.status);`),
-	changed('state-left', Boolean(CANCEL), '/g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", "labels.add('ws6-base-extended'); console.log('cp09c-left:plan'); console.log('cp09c-left:admit');", true),
+	changed('state-left', Boolean(CANCEL), '/g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", "labels.add('ws6-base-extended'); console.log('cp09c-left:plan'); console.log('cp09c-left:admitted'); console.log('cp09c-left:admit');", true),
 	changed('without-focused-light', G4 === 'off', '/skylight/world-skylight.svelte.ts', focused, `false && ${focused}`),
 	changed('without-live-caustics', LIVE === 'off', '/live-light/stage.ts', 'if (!view || !caustics.any()) {', 'if (!view || view) {'),
 	// Every second frame of a view that turns shows the caustic light of the frame before it.
@@ -629,6 +633,25 @@ try {
 						if (message?.family && !/request-product|^release$/.test(message.family)) told.push([performance.timeOrigin + performance.now(), message.family, message.tokenId]);
 						return post.call(this, message, ...rest);
 					};
+					// What is on screen as the edit is made, and what is installed once the page has left that World.
+					const epochOf = (id) => id?.split('/').slice(1, 3).join('/') ?? null;
+					const now = () => stage.snapshot();
+					const atCut = (() => {
+						const v = now();
+						const c = v.caustic ?? {};
+						const drawn = window.seen.light.findLast((row) => row.which === 'stage');
+						return { generation: c.generationId ?? null, provisional: c.provisional ?? null, base: c.lastReport?.labels?.filter((label) => label.startsWith('ws6-base')) ?? null, litDrawn: Boolean(drawn?.lit && drawn.drawnAt !== undefined && drawn.generation === c.generationId) };
+					})();
+					const before = now().epochKey;
+					const left = { at: null, stale: [] };
+					const seen = new Set([atCut.generation]);
+					const watch = setInterval(() => {
+						const v = now();
+						if (v.epochKey === before) return seen.add(v.caustic?.generationId ?? null);
+						left.at ??= performance.timeOrigin + performance.now();
+						const id = v.caustic?.generationId ?? null;
+						if (id && !seen.has(id) && epochOf(id) === epochOf(atCut.generation)) left.stale.push(id), seen.add(id);
+					}, 1);
 					const result = await measureWorkerCancellation({
 						now: () => performance.now(),
 						epochNow: () => performance.timeOrigin + performance.now(),
@@ -647,8 +670,24 @@ try {
 						if ((await stage.causticWorkerStatus())?.jobScratch.gpu === 0) retired = performance.timeOrigin + performance.now() - exit.producerExitedAtMs;
 						else await new Promise((done) => setTimeout(done, 1));
 					}
+					// What the stopped solve still holds, until none is charged to it: by its own token, not the worker.
+					const held = { cpuMs: exit?.tokenScratchAtExit?.cpu === 0 ? 0 : null, gpuMs: exit?.tokenScratchAtExit?.gpu === 0 ? 0 : null, atExit: exit?.tokenScratchAtExit ?? null, last: null };
+					while (exit && (held.cpuMs === null || held.gpuMs === null) && performance.timeOrigin + performance.now() - exit.producerExitedAtMs < 10000) {
+						const status = await stage.causticWorkerStatus();
+						if (status) {
+							const own = status.pendingRetirement[result.tokenId] ?? { gpu: 0, cpu: 0 };
+							const after = Math.max(0, status.sampledAtMs - exit.producerExitedAtMs);
+							if (own.cpu === 0) held.cpuMs ??= after;
+							if (own.gpu === 0) held.gpuMs ??= after;
+							held.last = own;
+						}
+						await new Promise((done) => setTimeout(done, 2));
+					}
+					await new Promise((done) => setTimeout(done, 500));
+					clearInterval(watch);
+					const boundary = { leftAfterEditMs: left.at === null ? null : left.at - edited, stale: left.stale };
 					const stages = exit && asked ? { prepared: asked[0] - edited, dispatched: exit.stopObservedAtMs - asked[0], left: exit.producerExitedAtMs - exit.stopObservedAtMs, hostFree: exit.jobScratchAtExit.cpu === 0, gpuRetired: retired } : null;
-					return { ...result, stages, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
+					return { ...result, atCut, held, boundary, stages, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
 				}, next));
 				if (CANCEL) {
 					await page.waitForTimeout(1000);

@@ -79,6 +79,14 @@ const MARKS = [
 	['g4/ws6-caustic-continuation.ts', "labels.add('ws6-base');", 'base-committed', false],
 	['g4/ws6-caustic-continuation.ts', 'if (!committed || !deferred || released', 'extend-asked', false],
 	['g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", 'extended', false],
+	// What the extension was made of, whole, as the base's continuation takes it.
+	[
+		'g4/ws6-caustic-continuation.ts',
+		"labels.add('ws6-base-extended');",
+		'design',
+		false,
+		`JSON.parse(JSON.stringify({ census: sourceIds, partition: { generation: activeMesh.partitionGeneration, leaves: activeLeafPatchKeys, refinement: plan?.partitionRefinement ?? null }, contexts: contexts.map((c) => ({ sourceId: c.source.sourceId, sampling: c.plan.getSpec(), planKey: c.plan.planKey, paths: c.pathBudget ?? null, guide: c.launchGuide?.key ?? null })), sources: walked.sources, milestones: walked.milestones, allocation: allocationReport }))`,
+	],
 	['optics/scene-host.ts', 'emit(context, counted({ reply: null, base:', 'base-sent', false],
 	[
 		'optics/scene-host.ts',
@@ -127,7 +135,15 @@ const FAULTS = {
 		'if (!own.ok)',
 		'if (own)',
 	],
-	// The base and what is added to it draw from another stream; the pilots and the plan do not.
+	// The roots are drawn anew and nothing is renamed: every plan, recipe, aim and weight is the same.
+	// Both the CPU's replay and the GPU's trace take an aim's numbers here. Pilots are left alone.
+	'base-redrawn': [
+		'g4/path-budgets.ts',
+		"JSON.stringify(['g4-path/v2', stream, sourceId,",
+		"JSON.stringify(['g4-path/v2', stream.endsWith(':production') ? (__mark('redrawn', [sourceId, replicateId, occurrence]), `${stream}:redrawn`) : stream, sourceId,",
+	],
+	// Defective, kept for its record: it renames the paths of the traces and not of their recipes,
+	// so that replay refuses `sampling-recipe-mismatch` and the extension falls back.
 	'base-perturbed': [
 		'g4/ws6-caustic-continuation.ts',
 		'designEpoch,\n\t\t\t\t\tlaunchGuide,\n\t\t\t\t);',
@@ -186,7 +202,24 @@ const marks = {
 		if (id.endsWith('/src/lib/render/transport/stage.ts')) return observeDraws(code);
 		const fault = FAULT && FAULTS[FAULT];
 		const faulted = fault && id.endsWith(`/src/lib/render/${fault[0]}`);
-		if (here.length === 0 && !faulted) return null;
+		// Material ids are random and handed out in the order that loads end in, and every key of a plan
+		// hashes them. With `PIN` a material is named by what it is, so that two records compare key
+		// for key. Materials alike in all of this share a name, in both records alike: the records'
+		// probes must equal those of a run without `PIN`.
+		const pinned = process.env.PIN && id.endsWith('/src/lib/render/optics/drawable-id.ts');
+		if (pinned) {
+			const own = 'names.get(material)?.id ?? material.uuid;';
+			const twin = '{ id: twin.uuid }';
+			if (out.split(own).length !== 2 || out.split(twin).length !== 2)
+				throw new Error('material ids were not pinned');
+			const called = (of) =>
+				`((m: any) => 'material:' + JSON.stringify([m.type, m.name, m.color?.getHexString(), m.roughness, m.metalness, m.transmission, m.ior, m.opacity, m.side, m.transparent, m.emissive?.getHexString(), m.emissiveIntensity, m.map?.name, m.userData?.key]))(${of})`;
+			out = out
+				.replace(own, () => `names.get(material)?.id ?? ${called('material')};`)
+				.replace(twin, () => `{ id: ${called('twin')} }`);
+			placed.add('pin');
+		}
+		if (here.length === 0 && !faulted && !pinned) return null;
 		if (faulted) {
 			for (let i = 1; i < fault.length; i += 2) {
 				if (out.split(fault[i]).length !== 2) throw new Error(`fault "${FAULT}" found no place`);
@@ -239,6 +272,7 @@ const results = {
 		dirty: git('status', '--porcelain', '--', 'apps/editor', 'packages') !== '',
 		harness: createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex'),
 		fault: process.env.FAULT ?? null,
+		pinnedMaterialIds: Boolean(process.env.PIN),
 		steps: STEPS,
 		limitS: LIMIT_S,
 		node: process.version,
