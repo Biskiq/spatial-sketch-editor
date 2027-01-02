@@ -13,6 +13,12 @@
 // `orbit` only turns the view, right after the last edit. Light is `lit` and `settled` by what was
 // drawn: a pass of this World with its caustic light, and its final pass with terminal evidence.
 //
+// `publish` edits and turns the view from then on until the settled light of that edit is drawn, so that
+// the hand is on the page while light is first shown and while it is refined. `published` says which of
+// those the hand was moving at.
+//
+// `CANCEL=plan|admit|trace|final`: `cancel` stops each solve in that state of extending a base that is shown.
+//
 // `cancel` stops a solve at different times and tells how long after that its worker had let go of its
 // scratch, by the worker's own clock.
 //
@@ -30,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { watchHeaps } from './heaps.mjs';
 
 const own = fileURLToPath(new URL('../../../..', import.meta.url)).replace(/\/$/, '');
-const { OUT, ED = own, G4 = 'on', LIVE = 'on', WORLD = 'gallery', STEPS = 'cold,edit,orbit,reverse,preview,stage', SETTLE = STEPS.replace('edit,', ''), SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW, HEAPS, GPU, PROFILE, TRIALS = '10' } = process.env;
+const { OUT, ED = own, G4 = 'on', LIVE = 'on', WORLD = 'gallery', STEPS = 'cold,edit,orbit,reverse,preview,stage', SETTLE = STEPS.replace('edit,', ''), SECONDS = '8', LIMIT = '150', BURST = '3500,500', RAW, HEAPS, GPU, PROFILE, TRIALS = '10', CANCEL } = process.env;
 const [tag] = process.argv.slice(2);
 const [MOVE, REST] = BURST.split(',').map(Number);
 if (!OUT || !tag) throw new Error('OUT and a tag are needed.');
@@ -52,7 +58,14 @@ const changed = (name, wanted, file, at, to, since = false) => ({
 	},
 });
 const focused = 'optical && !caustic && optical.caustic && optical.dependencyKey';
+const held = 'for (let i = 0; i < 2000 && !halted(); i++) await new Promise((done) => setTimeout(done, 10));';
+const inState = (state, at, to) => changed(`state-${state}`, CANCEL === state, '/g4/ws6-caustic-continuation.ts', at, to);
 const plugins = [
+	inState('plan', 'observers.beginLook(look.plan);', `observers.beginLook(look.plan); console.log('cp09c-state:plan'); ${held}`),
+	inState('admit', 'const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);', `console.log('cp09c-state:admit'); ${held} const { counts, scratch } = scoredRootsBytes(scoring.table, plan!.replicateCount);`),
+	inState('trace', 'const res: Traced | null = await traceOf(session)({', `if (firstOrdinal > 0) console.log('cp09c-state:trace');\n\t\t\t\t\tconst res: Traced | null = await traceOf(session)({`),
+	inState('final', 'const outcome = await executeStep(!stepInput.finalSeal);', `if (stepInput.finalSeal) console.log('cp09c-state:final'); const outcome = await executeStep(!stepInput.finalSeal); if (stepInput.finalSeal) console.log('cp09c-left:final:' + outcome.status);`),
+	changed('state-left', Boolean(CANCEL), '/g4/ws6-caustic-continuation.ts', "labels.add('ws6-base-extended');", "labels.add('ws6-base-extended'); console.log('cp09c-left:plan'); console.log('cp09c-left:admit');"),
 	changed('without-focused-light', G4 === 'off', '/skylight/world-skylight.svelte.ts', focused, `false && ${focused}`),
 	changed('without-live-caustics', LIVE === 'off', '/live-light/stage.ts', 'if (!view || !caustics.any()) {', 'if (!view || view) {'),
 	// Every second frame of a view that turns shows the caustic light of the frame before it.
@@ -447,6 +460,8 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
 	page.on('console', (m) => (m.type() === 'error' || /destroy|validation|invalid/i.test(m.text())) && out.errors.push(m.text().slice(0, 500)));
 	page.on('pageerror', (error) => out.errors.push(String(error).slice(0, 500)));
+	const told9 = [];
+	page.on('console', (m) => m.text().startsWith('cp09c-') && told9.push(m.text()));
 	await page.addInitScript(watch, { timed: !!GPU, off: G4 === 'off' });
 	const profiler = PROFILE ? await page.context().newCDPSession(page) : null;
 	if (profiler) {
@@ -538,6 +553,17 @@ try {
 			await load({});
 			await look('stage');
 			spans = await hand(left, +SECONDS);
+		} else if (name === 'publish') {
+			await load({ edit: true, moved: { id: thing, by: [0.5, 0, 0] } });
+			const deadline = Date.now() + 1000 * LIMIT;
+			const done = () =>
+				page.evaluate(([which, from]) => {
+					const own = window.seen.light.filter((row) => row.which === which && row.at >= from);
+					const epoch = own.at(-1)?.epoch;
+					return own.some((row) => row.epoch === epoch && row.final && row.terminal);
+				}, [which, from]);
+			do spans.push(...(await hand(left, 4)));
+			while (!(await done()) && Date.now() < deadline);
 		} else if (name === 'edit') {
 			await page.evaluate(([world, thing]) => {
 				let serial = 0;
@@ -565,8 +591,29 @@ try {
 		} else if (name === 'cancel') {
 			cancelled = [];
 			for (let trial = 0; trial < +TRIALS; trial++) {
+				if (CANCEL) {
+					await page.waitForFunction(() => !window.__biskiqWorldQualification.stage.snapshot().caustic?.running, null, { timeout: 1000 * LIMIT });
+					await page.waitForTimeout(1500);
+					told9.length = 0;
+				}
+				const held = await page.evaluate(() => window.__biskiqWorldQualification.stage.snapshot().caustic?.generationId ?? null);
 				await load({ edit: true, moved: { id: thing, by: [0.1 * (trial + 1), 0, 0] } });
-				await page.waitForTimeout(300 + (trial * 9000) / +TRIALS);
+				if (CANCEL) {
+					const until = Date.now() + 1000 * LIMIT;
+					while (!told9.includes(`cp09c-state:${CANCEL}`)) {
+						if (Date.now() > until) throw new Error(`the solve never entered ${CANCEL}`);
+						await new Promise((done) => setTimeout(done, 5));
+					}
+					// Of the plan's wait, the base is on screen by then.
+					if (CANCEL === 'plan')
+						await page.waitForFunction((held) => {
+							const snapshot = window.__biskiqWorldQualification.stage.snapshot();
+							const id = snapshot.caustic?.generationId;
+							return id && id !== held && snapshot.g3?.presented?.generation === id;
+						}, held, { timeout: 1000 * LIMIT, polling: 20 });
+				} else await page.waitForTimeout(300 + (trial * 9000) / +TRIALS);
+				const leftBefore = CANCEL ? told9.some((text) => text.startsWith(`cp09c-left:${CANCEL}`)) : null;
+				const cut = CANCEL ? await page.evaluate(() => ({ at: performance.now(), epoch: window.seen.light.at(-1)?.epoch ?? null })) : null;
 				const next = { ...world, revisionId: `g4-stage-6b-${serial++}`, preview: false, edit: true, moved: { id: thing, by: [0.1 * (trial + 1), 0, 0.2] } };
 				cancelled.push(await page.evaluate(async (next) => {
 					const { measureWorkerCancellation } = await import('/tests/e2e/g4-stage-6b-ws5/cancellation-latency.ts');
@@ -601,6 +648,12 @@ try {
 					const stages = exit && asked ? { prepared: asked[0] - edited, dispatched: exit.stopObservedAtMs - asked[0], left: exit.producerExitedAtMs - exit.stopObservedAtMs, hostFree: exit.jobScratchAtExit.cpu === 0, gpuRetired: retired } : null;
 					return { ...result, stages, asked: asked && asked[1], fromRequest: exit && asked ? exit.producerExitedAtMs - asked[0] : null, families: asked ? undefined : [...new Set(told.map((own) => own[1]))], during: during && { step: during.step, state: during.state }, sinceStop: exit ? exit.producerExitedAtMs - exit.stopObservedAtMs : null, left: exit?.jobScratchAtExit ?? null, holders: exit?.scratchOwnersAtExit ?? null };
 				}, next));
+				if (CANCEL) {
+					await page.waitForTimeout(1000);
+					// Light of the World that was left, shown after it was left, would be a late completion.
+					const late = await page.evaluate(([cut, held]) => window.seen.light.filter((row) => row.at > cut.at + 100 && row.epoch === cut.epoch && row.generation && row.generation !== held).length, [cut, held]);
+					Object.assign(cancelled.at(-1), { state: CANCEL, leftBefore, leftEver: told9.filter((text) => text.startsWith(`cp09c-left:${CANCEL}`)), late });
+				}
 			}
 		} else throw new Error(`Unknown step ${name}.`);
 		const taken = profiler && (await profiler.send('Profiler.stop')).profile;
@@ -614,7 +667,8 @@ try {
 		if (GPU) await page.evaluate(async () => (await window.readClocks(), await new Promise((done) => setTimeout(done, 200))));
 		const to = await now();
 		const seen = await page.evaluate(() => structuredClone(window.seen));
-		const row = { name, ...clocks, ...told(seen, spans, which, from, to), ...(profile ? { profile } : {}), ...(cancelled ? { cancelled: { released: spread(cancelled.filter((c) => c.confirmed).map((c) => c.workerReportedMs)), observed: spread(cancelled.filter((c) => c.confirmed && c.stopObservedMs !== null).map((c) => c.stopObservedMs)), trials: cancelled } } : {}), light: seen.light, state: await state(which) };
+		const published = name !== 'publish' ? null : seen.light.filter((row, i, all) => row.which === which && row.at >= from && row.generation && row.generation !== all[i - 1]?.generation).map((row) => ({ at: Math.round(row.at - from), drawnAt: row.drawnAt === undefined ? null : Math.round(row.drawnAt - from), final: row.final, moving: among(spans)(row.drawnAt ?? row.at) }));
+		const row = { name, ...(published ? { published } : {}), ...clocks, ...told(seen, spans, which, from, to), ...(profile ? { profile } : {}), ...(cancelled ? { cancelled: { released: spread(cancelled.filter((c) => c.confirmed).map((c) => c.workerReportedMs)), observed: spread(cancelled.filter((c) => c.confirmed && c.stopObservedMs !== null).map((c) => c.stopObservedMs)), trials: cancelled } } : {}), light: seen.light, state: await state(which) };
 		if (heaps) row.heaps = await heaps.kept();
 		if (RAW) writeFileSync(`${OUT}/${tag}-${name}.raw.json`, JSON.stringify({ spans, ...seen }));
 		out.steps.push(row);

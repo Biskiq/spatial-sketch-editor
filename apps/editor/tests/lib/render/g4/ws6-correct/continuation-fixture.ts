@@ -195,6 +195,8 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 		ok: true as const,
 		...told,
 		continuation,
+		/** The plan that the base is extended to. */
+		whole: again.plan,
 		first: () => continuation.runStep({ step: 0, ranges: first!.ranges, finalSeal: false }),
 		final: () => continuation.runStep({ step: 1, ranges: final!.ranges, finalSeal: true }),
 		base: () =>

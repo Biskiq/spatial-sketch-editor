@@ -86,13 +86,16 @@ const MARKS = [
 		'step-arrived',
 		true,
 	],
+	// The fine plan is here, whatever its base has come to by now.
 	[
 		'optics/scene-host.ts',
-		'const refused = await tracing;',
-		'plan-ready',
+		'if (\n\t\t\t\t\t\tresult &&\n',
+		'plan-solved',
 		false,
-		`reply?.ok ? { partition: reply.plan.partitionRefinement ?? null, sources: reply.plan.sources.map((s) => [s.sourceId, s.exponent, s.targetPerReplicate, s.capRoots]), milestones: reply.plan.milestones.map((m) => m.ranges.map((r) => [r.sourceId, r.replicate, r.firstOrdinal, r.count])) } : null`,
+		`result?.ok ? { partition: result.plan.partitionRefinement ?? null, sources: result.plan.sources.map((s) => [s.sourceId, s.exponent, s.targetPerReplicate, s.capRoots]), milestones: result.plan.milestones.map((m) => m.ranges.map((r) => [r.sourceId, r.replicateIndex, r.firstOrdinal, r.count])) } : null`,
+		'before',
 	],
+	['optics/scene-host.ts', 'const refused = await tracing;', 'base-waited', false],
 	[
 		'optics/scene-host.ts',
 		'emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);',
@@ -110,11 +113,13 @@ const FAULTS = {
 		'observers.beginLook(look.plan);',
 		'observers.beginLook(look.plan); await new Promise((done) => setTimeout(done, 20_000));',
 	],
-	// The opposite: the base's own work waits as long, and nothing can be shown before it.
+	// The opposite: one source that the base requires is late. All others are traced; nothing may show.
 	'late-base': [
-		'optics/scene-host.ts',
-		'const walked = await walkStep(context, entry, token, epoch, request, look);',
-		'await new Promise((done) => setTimeout(done, 20_000)); const walked = await walkStep(context, entry, token, epoch, request, look);',
+		'g4/ws6-caustic-continuation.ts',
+		'const res: Traced | null = await traceOf(session)({',
+		"if (sourceId === 'sun' && firstOrdinal === 0) await new Promise((done) => setTimeout(done, 20_000));\n\t\t\t\t\tconst res: Traced | null = await traceOf(session)({",
+		"timings['resident-ahead'] = (timings['resident-ahead'] ?? 0)",
+		"if (firstOrdinal === 0) __mark('source-traced', sourceId);\n\t\t\t\t\ttimings['resident-ahead'] = (timings['resident-ahead'] ?? 0)",
 	],
 	// No base can be committed to.
 	'refuse-base': [
@@ -189,7 +194,7 @@ const marks = {
 			}
 			placed.add(`fault:${FAULT}`);
 		}
-		for (const [, needle, name, inControl, meta] of here) {
+		for (const [, needle, name, inControl, meta, side] of here) {
 			// The needle may begin a longer condition, so the mark goes before its line.
 			const at = out.indexOf(needle);
 			if (at < 0) {
@@ -201,7 +206,7 @@ const marks = {
 			if (name === 'step-arrived') line = out.indexOf('\n', at) + 1;
 			if (name === 'base-sent') line = out.lastIndexOf('const sent =', at);
 			// What the mark says is read where it stands, after what is looked for.
-			if (meta) line = out.indexOf('\n', at) + 1;
+			if (meta && side !== 'before') line = out.indexOf('\n', at) + 1;
 			out = `${out.slice(0, line)}__mark('${name}'${meta ? `, ${meta}` : ''});\n${out.slice(line)}`;
 			placed.add(name);
 		}
