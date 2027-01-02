@@ -6485,6 +6485,8 @@ async function runProductionSession(
 			const look = plan!;
 			// Only light that stays on the GPU is worth starting here: the CPU has the plan to make.
 			if (!staying) return failOpen(refuse('withheld', 'ws6-look-not-resident'));
+			// What a base commits to is said before its first root is drawn.
+			const atLaunch = commitWs6BaseOfLook(look, baseTerms());
 			traceAhead(look.milestones[0]!.ranges, look.replicateCount);
 			sliceClock.endUnit();
 			const whole = await untilHalted(settled);
@@ -6506,7 +6508,7 @@ async function runProductionSession(
 			)
 				return failOpen(refuse('withheld', 'ws6-look-of-another-plan'));
 			if (identity.provisional) {
-				const own = commitWs6BaseOfLook(plan!, baseTerms());
+				const own = atLaunch;
 				if (!own.ok)
 					return failOpen(refuse('withheld', 'ws6-base-uncommitted', own.issues.sort().join(',')));
 				committed = own;

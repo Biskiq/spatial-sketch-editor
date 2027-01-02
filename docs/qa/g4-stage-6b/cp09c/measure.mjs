@@ -7,12 +7,21 @@
  *   node tools/qualification/coord.mjs run --class=gpu-timing --owner=<who> --label=cp09c -- \
  *     node docs/qa/g4-stage-6b/cp09c/measure.mjs
  *
- *   WORLD=gallery|hall   STEPS=cold,move   LIMIT=<seconds a step>   ROOT=<checkout>
- *   ARM=<name in the record>   OUT=<folder>
+ *   WORLD=gallery|hall   STEPS=cold,move,supersede   LIMIT=<seconds a step>   ROOT=<checkout>
+ *
+ * `supersede` moves the thing, and moves it the other way once the light of that edit is drawn. It is
+ * timed from the second edit. `page` and `worker` are the gaps in which that thread answered nothing.
+ *   ARM=<name in the record>   ROUND=<repetition>   OUT=<folder>
+ *
+ * A record is never written over: a repetition that has one is refused. It is saved after every step.
+ * It says which sources, harness, host and GPU it is of. Evidence is the same evidence only where all
+ * of them are the same, the fault is none and `dirty` is false.
  */
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -37,6 +46,10 @@ const STEPS = (process.env.STEPS ?? 'cold').split(',').filter(Boolean);
 const LIMIT_S = Number(process.env.LIMIT ?? 180);
 const OUT = process.env.OUT ?? join(tmpdir(), 'g4-cp09c');
 mkdirSync(OUT, { recursive: true });
+const ROUND = process.env.ROUND ?? '1';
+const RECORD = join(OUT, `${WORLD}-${ARM}-r${ROUND}.json`);
+if (existsSync(RECORD)) throw new Error(`${RECORD} is there already`);
+const git = (...args) => execFileSync('git', ['-C', ROOT, ...args]).toString().trim();
 
 const PROBE_POINTS = {
 	gallery: [
@@ -73,7 +86,13 @@ const MARKS = [
 		'step-arrived',
 		true,
 	],
-	['optics/scene-host.ts', 'const refused = await tracing;', 'plan-ready', false],
+	[
+		'optics/scene-host.ts',
+		'const refused = await tracing;',
+		'plan-ready',
+		false,
+		`reply?.ok ? { partition: reply.plan.partitionRefinement ?? null, sources: reply.plan.sources.map((s) => [s.sourceId, s.exponent, s.targetPerReplicate, s.capRoots]), milestones: reply.plan.milestones.map((m) => m.ranges.map((r) => [r.sourceId, r.replicate, r.firstOrdinal, r.count])) } : null`,
+	],
 	[
 		'optics/scene-host.ts',
 		'emit(context, counted({ reply }) satisfies CausticAllocateOutput, true);',
@@ -85,17 +104,29 @@ const placed = new Set();
 
 /** Faults made on purpose, by name: [file, what is replaced, by what]. Each must find its place. */
 const FAULTS = {
-	// The plan is answered long after the base could be shown.
+	// The planner itself stops for long, after its pilots, with all that it holds still held.
 	'late-plan': [
+		'g4/ws6-caustic-continuation.ts',
+		'observers.beginLook(look.plan);',
+		'observers.beginLook(look.plan); await new Promise((done) => setTimeout(done, 20_000));',
+	],
+	// The opposite: the base's own work waits as long, and nothing can be shown before it.
+	'late-base': [
 		'optics/scene-host.ts',
-		'const refused = await tracing;',
-		'const refused = await tracing; await new Promise((done) => setTimeout(done, 20_000));',
+		'const walked = await walkStep(context, entry, token, epoch, request, look);',
+		'await new Promise((done) => setTimeout(done, 20_000)); const walked = await walkStep(context, entry, token, epoch, request, look);',
 	],
 	// No base can be committed to.
 	'refuse-base': [
 		'g4/ws6-caustic-continuation.ts',
 		'if (!own.ok)',
 		'if (own)',
+	],
+	// The base and what is added to it draw from another stream; the pilots and the plan do not.
+	'base-perturbed': [
+		'g4/ws6-caustic-continuation.ts',
+		'designEpoch,\n\t\t\t\t\tlaunchGuide,\n\t\t\t\t);',
+		"settled ? `${designEpoch}:perturbed` : designEpoch,\n\t\t\t\t\tlaunchGuide,\n\t\t\t\t);",
 	],
 	// The base is shown, and nothing may be appended to it.
 	'refuse-extension': [
@@ -146,7 +177,7 @@ const marks = {
 			out = out.replace(fault[1], fault[2]);
 			placed.add(`fault:${FAULT}`);
 		}
-		for (const [, needle, name, inControl] of here) {
+		for (const [, needle, name, inControl, meta] of here) {
 			// The needle may begin a longer condition, so the mark goes before its line.
 			const at = out.indexOf(needle);
 			if (at < 0) {
@@ -157,7 +188,9 @@ const marks = {
 			// Of a function, the mark is its first statement.
 			if (name === 'step-arrived') line = out.indexOf('\n', at) + 1;
 			if (name === 'base-sent') line = out.lastIndexOf('const sent =', at);
-			out = `${out.slice(0, line)}__mark('${name}');\n${out.slice(line)}`;
+			// What the mark says is read where it stands, after what is looked for.
+			if (meta) line = out.indexOf('\n', at) + 1;
+			out = `${out.slice(0, line)}__mark('${name}'${meta ? `, ${meta}` : ''});\n${out.slice(line)}`;
 			placed.add(name);
 		}
 		return { code: MARK + out, map: null };
@@ -176,21 +209,61 @@ const url = `${server.resolvedUrls.local[0]}tests/e2e/g4-stage-6b/mounted.html?b
 const browser = await chromium.launch({
 	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 });
-const results = { world: WORLD, arm: ARM, steps: [], errors: [] };
+const results = {
+	world: WORLD,
+	arm: ARM,
+	round: Number(ROUND),
+	steps: [],
+	errors: [],
+	identity: {
+		// What is measured, and what measures it. A checkout's documents are not part of either.
+		sources: git('rev-parse', 'HEAD:apps/editor/src'),
+		head: git('rev-parse', 'HEAD'),
+		dirty: git('status', '--porcelain', '--', 'apps/editor', 'packages') !== '',
+		harness: createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex'),
+		fault: process.env.FAULT ?? null,
+		steps: STEPS,
+		limitS: LIMIT_S,
+		node: process.version,
+		browser: browser.version(),
+		host: `${cpus()[0].model} ${Math.round(totalmem() / 2 ** 30)} GB`,
+		load: [loadavg()[0]],
+		began: new Date().toISOString(),
+	},
+};
+const save = () => writeFileSync(RECORD, JSON.stringify({ ...results, placed: [...placed] }));
 
+/** A timer of the worker: a gap is a time in which no message could have reached it either. */
+const BEAT = `globalThis.__gaps ??= (() => {
+	const gaps = [];
+	let last = performance.now();
+	setInterval(() => {
+		const now = performance.now();
+		if (now - last > 80) gaps.push({ t: performance.timeOrigin + last, ms: Math.round(now - last) });
+		last = now;
+	}, 5);
+	return gaps;
+})()`;
 try {
 	const context = await browser.newContext({ viewport: { width: 1920, height: 600 } });
 	const page = await context.newPage();
+	// Once in each worker, as it starts. A timer that does not fire is a thread that answers nothing.
+	page.on('worker', (worker) => {
+		if (/scene\.worker/.test(worker.url())) worker.evaluate(BEAT).catch(() => {});
+	});
 	page.on('console', (m) => {
 		if (m.type() === 'error') results.errors.push(m.text().slice(0, 400));
 	});
 	page.on('pageerror', (e) => results.errors.push(String(e).slice(0, 400)));
 	await page.goto(url, { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => Boolean(window.g4Exhibition?.load), null, { timeout: 60000 });
-	// The probes are read from the traced picture's own passes, which are kept only when asked.
-	const keepPasses = () =>
-		page.evaluate(() => window.__biskiqWorldQualification?.stage?.setPassCapture?.(true));
-
+	const gpu = await page.evaluate(async () => {
+		const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+		const { vendor, architecture, device, description } = adapter?.info ?? {};
+		return adapter ? { vendor, architecture, device, description } : null;
+	});
+	if (!gpu) throw new Error('no WebGPU adapter');
+	results.identity.gpu = gpu;
 	const inWorker = async (expression) => {
 		for (const worker of page.workers()) {
 			if (!/scene\.worker/.test(worker.url())) continue;
@@ -227,8 +300,20 @@ try {
 				labels: c.lastReport?.labels ?? null,
 			};
 		};
+		const gaps = (window.__gaps = []);
+		let beat = performance.now();
 		const tick = () => {
+			const at = performance.now();
+			if (at - beat > 80) gaps.push({ t: performance.timeOrigin + beat, ms: Math.round(at - beat) });
+			beat = at;
 			const now = window.__read();
+			// The probes are read from the traced picture's own passes, kept only when asked.
+			const stage = window.__biskiqWorldQualification?.stage;
+			if (stage && (stage !== window.__kept || now?.canvasId !== window.__keptOn)) {
+				stage.setPassCapture?.(true);
+				window.__kept = stage;
+				window.__keptOn = now?.canvasId;
+			}
 			if (now) {
 				const key = JSON.stringify(now);
 				if (key !== last) {
@@ -268,11 +353,34 @@ try {
 	const variant = WORLD === 'hall' ? { variant: 'hall' } : {};
 	const moved = WORLD === 'hall' ? 'hall-column-0' : 'gallery-bench-centre';
 
+	const now = () => page.evaluate(() => performance.timeOrigin + performance.now());
+	const edit = (revisionId, by) =>
+		page.evaluate(
+			([opts, id, revisionId, by]) =>
+				void window.g4Exhibition.load({ revisionId, preview: false, edit: true, moved: { id, by }, ...opts }),
+			[variant, moved, revisionId, by],
+		);
+
 	for (const step of STEPS) {
-		await page.evaluate(() => (window.__draws.length = 0));
-		await inWorker('globalThis.__marks = []');
+		if (step === 'supersede') {
+			const first = await read();
+			await edit('cp09c-first', [0.75, 0, 0]);
+			const deadline = Date.now() + LIMIT_S * 1000;
+			for (;;) {
+				const s = await read();
+				if (s?.shown && s.generation !== first.generation && s.presented?.generation === s.generation)
+					break;
+				if (Date.now() > deadline) throw new Error('no light of the edit to supersede');
+				await page.waitForTimeout(30);
+			}
+		}
+		await page.evaluate(() => {
+			window.__draws.length = 0;
+			window.__gaps.length = 0;
+		});
+		await inWorker('(globalThis.__marks = [], globalThis.__gaps && (globalThis.__gaps.length = 0))');
 		const before = await read();
-		const t0 = await page.evaluate(() => performance.timeOrigin + performance.now());
+		const t0 = await now();
 		if (step === 'cold') {
 			await page.evaluate(
 				async ([opts, pose]) => {
@@ -283,28 +391,25 @@ try {
 				[variant, WORLD],
 			);
 		} else if (step === 'move') {
-			await page.evaluate(
-				([opts, id]) =>
-					window.g4Exhibition.load({
-						revisionId: 'cp09c-move',
-						preview: false,
-						edit: true,
-						moved: { id, by: [0.5, 0, 0] },
-						...opts,
-					}),
-				[variant, moved],
-			);
+			await edit('cp09c-move', [0.5, 0, 0]);
+		} else if (step === 'supersede') {
+			await edit('cp09c-second', [-0.5, 0, 0]);
 		} else throw new Error(`no step ${step}`);
 
 		const clocks = {};
 		const probes = {};
-		await keepPasses();
 		let fresh = !before;
+		// Since when a solve that was refused or withheld has been at rest.
+		let stopped = null;
 		const deadline = Date.now() + LIMIT_S * 1000;
 		while (Date.now() < deadline) {
 			const s = await read();
 			if (s) {
-				await keepPasses();
+				// What the edit before still brings in is not light of this one.
+				if (step === 'supersede' && s.epoch === before.epoch) {
+					await page.waitForTimeout(30);
+					continue;
+				}
 				fresh ||=
 					!s.shown ||
 					s.epoch !== before.epoch ||
@@ -326,8 +431,16 @@ try {
 						break;
 					}
 					// A solve that ended short of settling is not waited for.
-					if (clocks.ended === undefined && !s.running && /^ws6-base-only/.test(s.reason ?? ''))
-						clocks.ended = at;
+					const short =
+						m.failure ||
+						(!s.running &&
+							(/^ws6-base-only/.test(s.reason ?? '') ||
+								['withheld', 'refused', 'failed'].includes(s.status)));
+					stopped = short ? (stopped ?? at) : null;
+					if (stopped !== null && at - stopped > 5000) {
+						clocks.ended = stopped;
+						break;
+					}
 				}
 			}
 			await page.waitForTimeout(30);
@@ -343,6 +456,13 @@ try {
 			};
 		});
 		const inside = (await inWorker('globalThis.__marks ?? []')) ?? [];
+		// `null` where the thread was never watched, which is not the same as no gap.
+		const within = (list) =>
+			list?.filter((g) => g.t >= t0).map((g) => ({ at: Math.round(g.t - t0), ms: g.ms })) ?? null;
+		const gaps = {
+			page: within(await page.evaluate(() => window.__gaps)),
+			worker: within(await inWorker('globalThis.__gaps')),
+		};
 
 		// Every generation that was installed, and when it was first seen drawn.
 		const installs = [];
@@ -353,6 +473,8 @@ try {
 				installs.push({
 					generation: d.generation,
 					installed: Math.round(d.t - t0),
+					// Of the World as it is since this step, not of the one before.
+					current: d.epoch !== before?.epoch,
 					provisional: d.provisional,
 					labels: d.labels,
 				});
@@ -367,13 +489,20 @@ try {
 			step,
 			clocks,
 			installs,
-			marks: inside.map((m) => ({ name: m.name, at: Math.round(m.t - t0) })),
+			gaps,
+			// A mark that the step should have passed and did not: the run is not what it says.
+			missing: MARKS.filter(
+				([, , name, inControl]) => (ROOT === HERE || inControl) && !inside.some((m) => m.name === name),
+			).map(([, , name]) => name),
+			marks: inside.map((m) => ({ name: m.name, at: Math.round(m.t - t0), meta: m.meta })),
 			stats: end.stats,
 			worker: end.worker,
 			report: end.report,
 			probes,
 		};
 		results.steps.push(record);
+		results.identity.load.push(loadavg()[0]);
+		save();
 		console.log(
 			JSON.stringify(
 				{
@@ -382,7 +511,14 @@ try {
 					step,
 					clocks,
 					installs: installs.map((i) => ({ ...i, labels: i.labels?.filter((l) => /ws6/.test(l)) })),
-					marks: record.marks,
+					marks: record.marks.map(({ name, at }) => ({ name, at })),
+					gaps: Object.fromEntries(
+						Object.entries(gaps).map(([thread, list]) => [
+							thread,
+							list && { n: list.length, longest: [...list].sort((a, b) => b.ms - a.ms).slice(0, 4) },
+						]),
+					),
+					missing: record.missing,
 					status: end.stats?.lastStatus,
 					reason: end.stats?.lastReason,
 				},
@@ -392,8 +528,7 @@ try {
 		);
 	}
 } finally {
-	results.placed = [...placed];
-	writeFileSync(join(OUT, `${WORLD}-${ARM}.json`), JSON.stringify(results));
+	save();
 	if (results.errors.length) console.log('errors:', results.errors.slice(0, 8));
 	await browser.close();
 	await server.close();
