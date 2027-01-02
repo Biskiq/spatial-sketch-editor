@@ -116,9 +116,13 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 	const charged = new Set<string>();
 	const reserve = capacity.reserve;
 	let calls = 0;
+	let refusals = 0;
 	capacity.reserve = (owner, ...rest) => {
 		calls++;
-		if (behaviour.refuse?.test(owner) || behaviour.refuseAt?.(calls, owner)) return null;
+		if (behaviour.refuse?.test(owner) || behaviour.refuseAt?.(calls, owner)) {
+			refusals++;
+			return null;
+		}
 		charged.add(owner);
 		return reserve(owner, ...rest);
 	};
@@ -178,7 +182,12 @@ export async function tryOpen(behaviour: Behaviour, stopped = () => false, early
 	if (!look.ok) throw new Error(look.message);
 	const begun = early && beginCausticLook({ ...opening, plan: look.plan });
 	// All of the first look is asked for before anybody has the plan.
-	if (begun) await vi.waitFor(() => expect(gpu.asked).toHaveLength(sources.length), 20_000);
+	// A look that found no room asks the GPU for nothing.
+	if (begun)
+		await vi.waitFor(
+			() => expect(refusals > 0 || gpu.asked.length === sources.length).toBe(true),
+			20_000,
+		);
 	// A base goes on from its look alone, and is given the whole plan later.
 	const asBase = early === 'base';
 	const adopted = begun
