@@ -138,8 +138,8 @@ export type ResidentPhotonLight = PhotonSummary & {
 	readonly kept: KeptLight;
 	/** `[slot, low, high, 0]` of the roots that the CPU had to finish, to add to the rows of cells. */
 	readonly settled: Uint32Array | null;
-	/** What its roots are counted by, for the goals that they lit. */
-	readonly scored: ScoredOfLight;
+	/** What its roots are counted by, for the goals that they lit; gone once they are counted. */
+	readonly scored?: ScoredOfLight | undefined;
 	/** Brings it to the CPU, for whoever cannot read it where it is. */
 	mirror(stopped?: () => boolean): Promise<ResidentPhotonSourceResult | null>;
 };
@@ -328,7 +328,8 @@ export type PilotSession = {
 		regions: Ws6ValidationRegions,
 		mesh: ReceiverMesh,
 	): Promise<{ readonly channelCount: number; readonly spread: readonly Ws6PilotSpread[] } | null>;
-	end(): void;
+	/** Resolves once this side holds nothing more for it, and never rejects. The GPU may still be at it. */
+	end(): Promise<void>;
 };
 
 export type PilotSummer = {

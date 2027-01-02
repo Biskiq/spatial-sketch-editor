@@ -12,7 +12,7 @@
 // FRAMES=1 draws something every frame and says how far apart the frames of each step were.
 // LOAD='{"variant":"hall"}' POSE=hall CAMERA=hallLower shows the Grand Hall instead of the gallery.
 // TRACER=cpu has the CPU trace every view.
-// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json; TASKS=gpu also the GPU process's own spans of 100 ms and more, to gpu-tasks.json.
+// TASKS=1 writes every worker task over 16 ms, and the garbage collection in it, to tasks.json, by the script of its worker. PROFILE=1 adds long tasks to the tile workers, whose profiler it restarts every 2 s; TASKS=gpu also the GPU process's own spans of 100 ms and more, to gpu-tasks.json.
 // HEAP=1 reads the JavaScript memory of the page and every worker each second. They share one space of 4 GB.
 // ALLOC=1 samples what each worker keeps past young collections, also when it is dropped later: <worker>-<n>.heapprofile.
 // LIVE=<megabytes> samples what each worker still holds, and writes it each time that its memory grows by so much: <worker>-<seconds>.live.json.
@@ -23,10 +23,14 @@
 // SURFACE=preview makes every edit on the detached Preview, which `previewcold` has opened.
 // DEVICE=private lets the worker solve on a device of its own instead of that of the Canvas.
 // GPULOG=1 writes to gpu.json when the worker submitted to its device, with which kernels, had it done, and read back. Needs DRAWS=1.
+// PARENTS=1 writes to parents.json what the GPU buffers of every finished light hold when it is installed and when it is let go of,
+// and which kernels' callers bound them in between. PARENTS=break writes one word into the first light, as the check must notice. Needs DRAWS=1.
 // MODE=incumbent, resident-stochastic or resident-integrated picks the arm that the worker solves with; the shipped one is resident-integrated.
 // SALT=<text> gives every estimation stream (photons, gather, planar) other random numbers; pilots and the plan they make keep theirs.
 // CAPTURE=1 writes capture.json: the replicates of every goal that the finished light missed or that had no support,
 // by stable ID, or of the goals that WANT=<another capture.json> lists. It makes the tables, so its times are not to be compared.
+// DIGEST=1 writes digest.json: for each finished solve a SHA-256 of every goal, target and per-replicate value, by source and
+// technique, sent in pieces so that no World is too big. It makes the tables too. Two arms agree where the digests do.
 // REUSE=off has no solve answered from a whole finished World, so an edit shows what each stage repairs by itself.
 // REPAIR=off disables the routes in FORGET. Add REUSE=off for the relightable solve.
 // Check arm.json's forgotten and per-consumer counters before claiming fresh work.
@@ -43,14 +47,16 @@
 // A GPU view refusal stops the run. ALLOW_FALLBACK=1 records it and continues for diagnosis only.
 import { measureStep, observeDraws } from './timeline-clocks.mjs';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, release, totalmem } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 const quick = process.env.QUICK === '1';
 const allowFallback = process.env.ALLOW_FALLBACK === '1';
-const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT } = process.env;
+const { ED: ed, OUT, STEPS = 'cold', PROFILE, REFERENCE, FRAMES, SETTLE = quick ? '0' : '1', LIMIT = '900', POSE = 'gallery', CAMERA = 'west', TRACER, TASKS, HEAP, ALLOC, LIVE, DRAWS, FAULT, SURFACE = 'stage', DEVICE, GPULOG, MODE, SALT, REUSE, REPAIR, FRESH, PLAN, ROUND, PEAKS, CAPTURE, WANT, DIGEST, PARENTS } = process.env;
+if (PARENTS && !DRAWS) throw new Error('PARENTS needs DRAWS=1.');
+if (CAPTURE && DIGEST) throw new Error('Use CAPTURE or DIGEST, not both.');
 if (!['0', '1'].includes(SETTLE)) throw new Error('Use SETTLE=0 or SETTLE=1.');
 if (MODE && !['incumbent', 'resident-stochastic', 'resident-integrated'].includes(MODE)) throw new Error(`No arm is called ${MODE}.`);
 if (FAULT && !['before', 'after'].includes(FAULT)) throw new Error('FAULT is before or after.');
@@ -72,7 +78,7 @@ const settings = {
 	mode: MODE ?? null, salt: SALT ?? null, reuse: REUSE ?? 'on', repair: REPAIR ?? 'on', fresh: FRESH ?? null, budget: JSON.parse(process.env.BUDGET ?? 'null'),
 	pose: POSE, camera: CAMERA, steps: STEPS, settle: SETTLE, limit: LIMIT, device: DEVICE ?? 'canvas', cpu: cpus()[0].model,
 	// Whatever else changes what is drawn, or costs time while it is measured.
-	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PEAKS', 'SPANS'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
+	other: Object.fromEntries(['LOAD', 'TRACER', 'SURFACE', 'LAMP', 'HOUR', 'AFTER', 'FAULT', 'PROFILE', 'REFERENCE', 'FRAMES', 'TASKS', 'HEAP', 'ALLOC', 'LIVE', 'DRAWS', 'GPULOG', 'PARENTS', 'PEAKS', 'SPANS', 'CAPTURE', 'DIGEST'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
 };
 if (PLAN && PLAN !== 'here' && PLAN !== 'check') {
 	console.log(JSON.stringify(settings));
@@ -85,13 +91,17 @@ const { createServer, transformWithEsbuild } = await import(req.resolve('vite').
 const { chromium } = req('playwright');
 const PORT = 9300 + (process.pid % 600);
 /** How the worker opens its device, here and in checkouts from before the Canvas lent it one. */
-const openerIn = (code) => ['(hostOptions.openDevice ?? openDevice)()', 'openDevice()'].find((way) => code.includes(`opened ??= ${way}.then(`)) ?? '(hostOptions.openDevice ?? openDevice)()';
+const openerIn = (code) =>
+	['keepDevice(() => (hostOptions.openDevice ?? openDevice)()', 'opened ??= (hostOptions.openDevice ?? openDevice)()', 'opened ??= openDevice()'].find((way) => code.includes(way)) ?? 'opened ??= openDevice()';
+/** The device is kept by a function that opens it; written out, so that more can follow. */
+const written = (code) => code.replace('keepDevice(hostOptions.openDevice ?? openDevice)', 'keepDevice(() => (hostOptions.openDevice ?? openDevice)())');
 /** Lets this harness look into the worker, and break it. The sources stay as they are. */
 const opened = {
 	name: 'open-scene-host',
 	enforce: 'pre',
 	transform(code, id) {
 		if (!/optics\/scene-host\.ts/.test(id)) return;
+		code = written(code);
 		const put = (at, text) => {
 			if (code.split(at).length !== 2) throw new Error(`scene-host.ts no longer has one "${at}".`);
 			code = code.replace(at, () => text);
@@ -100,7 +110,7 @@ const opened = {
 		put('const capacity: OpticalCapacity =', 'const capacity: OpticalCapacity = (globalThis as any).__capacity =');
 		put('const generations =', 'const generations = (globalThis as any).__generations =');
 		if (GPULOG)
-			put(`opened ??= ${openerIn(code)}.then(`, `opened ??= ${openerIn(code)}.then((device: any) => {
+			put(openerIn(code), `${openerIn(code)}.then((device: any) => {
 				const log: unknown[] = ((globalThis as any).__gpuLog = []);
 				const now = () => Math.round(10 * (performance.timeOrigin + performance.now())) / 10;
 				if (!device) return device;
@@ -134,7 +144,7 @@ const opened = {
 					return buffer;
 				};
 				return device;
-			}).then(`);
+			})`);
 		const broken = `if (request.finalSeal && !(globalThis as any).__broken) { (globalThis as any).__broken = true; throw new Error('injected'); }`;
 		if (FAULT === 'before') put('const sealedRanges = entry.continuation.sealedRanges;', `${broken}\nconst sealedRanges = entry.continuation.sealedRanges;`);
 		if (FAULT === 'after') put(`if (request.finalSeal) releaseEntry(entry, 'sealed');`, `${broken}\nif (request.finalSeal) releaseEntry(entry, 'sealed');`);
@@ -186,6 +196,13 @@ const arm = {
 			if (code.split(at).length !== 2) throw new Error(`${id} no longer has one "${at}".`);
 			code = code.replace(at, () => text);
 		};
+		if (PARENTS && /g4\/resident-generation\.ts/.test(id)) {
+			put('lateField(payload.field)?.hold();', `lateField(payload.field)?.hold();
+			(globalThis as any).__parents?.('installed', entry.generationId, lateField(payload.field), payload);`);
+			put('lateField(entry.payload?.field)?.letGo();', `(globalThis as any).__parents?.('released', entry.generationId, lateField(entry.payload?.field), entry.payload);
+			lateField(entry.payload?.field)?.letGo();`);
+			return code;
+		}
 		if (/\/render\/transport\/host\.ts(\?|$)/.test(id)) {
 			// A missing GPU never reaches gpu.begin(), so the production refusal label is absent.
 			put('if (gpu && !gpuTile)', "if (!gpu && job.tracer !== 'cpu') labels.add('gpu-view-refused:unavailable'); if (gpu && !gpuTile)");
@@ -193,8 +210,28 @@ const arm = {
 		}
 		if (/g4\/ws6-caustic-continuation\.ts/.test(id)) {
 			if (SALT) put("const pathStream = (stage: string) => `${job.designEpochTag ?? ''}:${stage}`;", `const pathStream = (stage: string) => \`\${job.designEpochTag ?? ''}:\${stage}\${stage.startsWith('pilot-') ? '' : ${JSON.stringify(':' + SALT)}}\`;`);
+			if (CAPTURE || DIGEST) put('const wantsTables = Boolean(', 'const wantsTables = Boolean(true ||');
+			if (DIGEST)
+				put(`if (observers.onTerminalReplicates)
+				observers.onTerminalReplicates({`, `if (wantsTables)
+				((own: any) => {
+					(globalThis as any).__replicates = own;
+					const solve = ((globalThis as any).__digests = ((globalThis as any).__digests ?? 0) + 1);
+					const { targets, techniques, leafIds, ...rest } = own;
+					const { objectives, ...other } = targets;
+					const lists: [string, any[]][] = [
+						...Object.entries({ ...rest, ...Object.fromEntries(Object.entries(other).map(([k, v]) => ['targets.' + k, v])) }).map(([k, v]): [string, any[]] => [k, Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v as any) : [v instanceof Map ? [...v] : v]]),
+						['leafIds', leafIds ?? []], ['objectives', objectives],
+						...techniques.flatMap((t: any): [string, any[]][] => [[t.sourceId + '/' + t.technique + '/roots', [t.roots]], [t.sourceId + '/' + t.technique + '/slots', t.slots]]),
+					];
+					void (async () => {
+						for (const [name, list] of lists)
+							for (let i = 0; i === 0 || i < list.length; i += 2000)
+								await fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), name, count: String(list.length) }), { method: 'POST', body: JSON.stringify(list.slice(i, i + 2000), (_, v) => (ArrayBuffer.isView(v) ? Array.from(v as any) : v)) });
+						await fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), done: '1' }), { method: 'POST', body: '' });
+					})().catch((error) => void fetch(self.location.origin + '/__digest?' + new URLSearchParams({ solve: String(solve), failed: String(error) }), { method: 'POST', body: '' }));
+				})({`);
 			if (CAPTURE) {
-				put('const wantsTables = Boolean(', 'const wantsTables = Boolean(true ||');
 				put(`if (observers.onTerminalReplicates)
 				observers.onTerminalReplicates({`, `if (wantsTables)
 				((own: any) => ((globalThis as any).__replicates = own))({`);
@@ -204,7 +241,8 @@ const arm = {
 					const rows = terminalInventory.rows.filter((row: any) => listed ? false : row.status === 'missed' || row.status === 'unsupported');
 					const ids = new Set(listed ?? rows.map((row: any) => row.objectiveId));
 					const kept = own.targets.objectives.flatMap((objective: any, i: number) => ids.has(objective.objectiveId) ? [i] : []);
-					void fetch(self.location.origin + '/__capture', { method: 'POST', body: JSON.stringify({
+					// What is asked for here may be longer than a string can be. That must not break the solve.
+					const body = () => { try { return JSON.stringify({
 						salt: ${JSON.stringify(SALT ?? null)},
 						families: terminalInventory.families,
 						reverse: (globalThis as any).__reverse ?? null,
@@ -216,7 +254,8 @@ const arm = {
 							gatheredBySource: own.gatheredBySource?.map((scales: number[]) => scales.length ? kept.map((i: number) => scales[i]) : []),
 							techniques: own.techniques.map((stream: any) => ({ ...stream, slots: stream.slots.filter((slot: any) => ids.has(slot.objectiveId)) })),
 						},
-					}) });
+					}); } catch (error) { return JSON.stringify({ failed: 'the capture is too big, name its goals with WANT: ' + error }); } };
+					void fetch(self.location.origin + '/__capture', { method: 'POST', body: body() });
 				}`);
 			}
 			if (REUSE === 'off') put('CausticRelightableStore | null = observers.relightable ?? null;', 'CausticRelightableStore | null = null;');
@@ -273,14 +312,61 @@ ${head}${name}Timed(`);
 			const solveLiveFailure =`);
 		}
 		if (!/optics\/scene-host\.ts/.test(id)) return code === given ? undefined : code;
+		code = written(code);
 		if (MODE) code = `(globalThis as any).__biskiqG4Mode = ${JSON.stringify(MODE)};\n${code}`;
 		put('const gpuPhotons =', 'const gpuPhotons = (globalThis as any).__gpuPhotons =');
 		put('const gpuRays =', 'const gpuRays = (globalThis as any).__gpuRays =');
 		// What is copied from the device to here, by the function that asked for it.
-		put(`opened ??= ${openerIn(code)}`, `opened ??= ${openerIn(code)}.then((device: any) => {
+		put(openerIn(code), `${openerIn(code)}.then((device: any) => {
 			const maps: Record<string, { count: number; bytes: number }> = ((globalThis as any).__maps ??= {});
 			if (!device) return device;
 			const fresh = ${Number(FRESH ?? 0)};
+			if (${Boolean(PARENTS)}) {
+				const all = ((globalThis as any).__parentsLog ??= []);
+				const held: Map<object, { id: string; name: string }> = new Map();
+				const readers: Record<string, Record<string, number>> = ((globalThis as any).__parentReaders ??= {});
+				const make = device.createBuffer, bind = device.createBindGroup, write = device.queue.writeBuffer;
+				// Everything that may be read back or written over by this check.
+				device.createBuffer = function (d: any) { return make.call(this, d.usage & 1 ? d : { ...d, usage: d.usage | 12 }); };
+				const callerOf = () => String(new Error().stack).split('\\n').slice(2).map((l) => /at (?:async )?(\\S+)?.*\\/([\\w.-]+)\\.ts/.exec(l)).filter((m) => m && !/^(device|scene-host|record-runner|batches)/.test(m[2])).slice(0, 2).map((m) => m![2] + ':' + m![1]).join(' < ');
+				const told = (what: string, buffer: object) => {
+					const own = held.get(buffer);
+					if (!own) return;
+					const of = (readers[own.id] ??= {}), key = what + ' ' + own.name + ' by ' + callerOf();
+					of[key] = (of[key] ?? 0) + 1;
+				};
+				device.createBindGroup = function (d: any) { for (const { resource } of d.entries) told('bound', resource?.buffer); return bind.call(this, d); };
+				device.queue.writeBuffer = function (...a: any[]) { told('written', a[0]); return write.apply(this, a); };
+				const sumOf = (bytes: ArrayBuffer) => { let h = 0x811c9dc5; for (const word of new Uint32Array(bytes, 0, bytes.byteLength >> 2)) h = Math.imul(h ^ word, 0x01000193); return h >>> 0; };
+				const arrays = (value: any, out: string[] = [], seen = new Set<object>(), depth = 0): string[] => {
+					if (!value || typeof value !== 'object' || seen.has(value) || depth > 8) return out;
+					seen.add(value);
+					if (ArrayBuffer.isView(value)) { const copy = new Uint8Array(value.byteLength + 3 & ~3); copy.set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)); out.push(value.byteLength + ':' + sumOf(copy.buffer)); }
+					else for (const key of Object.keys(value)) arrays(value[key], out, seen, depth + 1);
+					return out;
+				};
+				let first = true;
+				(globalThis as any).__parents = (event: string, id: string, late: any, payload: any) => {
+					const light = late?.light;
+					const row: any = { at: performance.timeOrigin + performance.now(), event, id, late: !!light, host: arrays(payload?.readback).join() , gpu: {} };
+					all.push(row);
+					if (!light) return;
+					const buffers: [string, any][] = [['irradiance', light.irradiance], ['shown', light.shown]];
+					for (const [source, { runs, placed }] of light.pages) buffers.push([source + '/first', runs[0]?.buffer], [source + '/second', runs[1]?.buffer], [source + '/placed', placed]);
+					const there = buffers.filter(([, buffer]) => buffer);
+					if (event === 'installed') for (const [name, buffer] of there) if (!held.has(buffer)) held.set(buffer, { id, name });
+					if (event === 'released' && ${PARENTS === 'break'} && first) { first = false; write.call(device.queue, light.irradiance, 0, Uint32Array.of(0x3f9d70a4)); }
+					// Asked before anything of it can be let go of: the device goes through its commands in order.
+					const encoder = device.createCommandEncoder();
+					const copies = there.map(([name, buffer]) => {
+						const to = make.call(device, { size: buffer.size, usage: 9 });
+						encoder.copyBufferToBuffer(buffer, 0, to, 0, buffer.size);
+						return [name, to] as const;
+					});
+					device.queue.submit([encoder.finish()]);
+					for (const [name, to] of copies) void to.mapAsync(1, 0, to.size).then(() => { const bytes = to.getMappedRange(0, to.size); row.gpu[name] = to.size + ':' + sumOf(bytes); to.unmap(); to.destroy(); }, (error: unknown) => { row.gpu[name] = 'failed ' + error; });
+				};
+			}
 			if (fresh) {
 				const make = device.createShaderModule;
 				device.createShaderModule = function (d: any) {
@@ -336,6 +422,7 @@ if (PLAN === 'check') {
 	const files = new Set(['transport/stage', 'transport/host', 'optics/scene-host', 'gpu-view/device',
 		'g4/ws6-caustic-continuation', 'diffuse/engine']);
 	if (PEAKS) files.add('optics/capacity');
+	if (PARENTS) files.add('g4/resident-generation');
 	if (process.env.SPANS) files.add('gpu-photons/resident-display').add('diffuse/resident-exchange');
 	if (REPAIR === 'off') for (const [, file] of FORGET) files.add(file);
 	for (const file of files) {
@@ -360,7 +447,39 @@ if (CAPTURE)
 				writeFileSync(`${dir}/capture.json`, Buffer.concat(parts));
 				captures++;
 				response.end();
-				captured.resolve();
+				const head = parts.length === 1 && parts[0].length < 500 ? JSON.parse(parts[0]) : {};
+				if (head.failed) captured.reject(new Error(head.failed));
+				else captured.resolve();
+			}),
+	});
+captured.promise.catch(() => {});
+/** What DIGEST told of each finished solve. */
+const digests = [];
+if (DIGEST)
+	plugins.push({
+		name: 'take-digest',
+		configureServer: ({ middlewares }) =>
+			void middlewares.use('/__digest', async (request, response) => {
+				const query = new URL(request.url, 'http://x').searchParams;
+				const own = (digests[query.get('solve') - 1] ??= { lists: {} });
+				if (query.has('name')) {
+					const list = (own.lists[query.get('name')] ??= { count: +query.get('count'), hash: createHash('sha256') });
+					const parts = await Array.fromAsync(request);
+					for (const part of parts) list.hash.update(part);
+					// DIGEST=slots keeps those lists whole, a line to a request, so that two runs can be compared value by value.
+					if (DIGEST === 'slots' && query.get('name').endsWith('/slots')) appendFileSync(`${dir}/digest-${query.get('solve')}-${query.get('name').replace(/\W/g, '-')}.jsonl`, Buffer.concat([...parts, Buffer.from('\n')]));
+					// A single value is kept, so that a difference can be read: a long one in a file of its own.
+					if (list.count === 1) {
+						const text = Buffer.concat(parts).toString();
+						if (text.length < 20000) list.value = JSON.parse(text)[0];
+						else if (text.length < 2 ** 24) writeFileSync(`${dir}/digest-${query.get('solve')}-${query.get('name').replace(/\W/g, '-')}.json`, text);
+					}
+				} else {
+					for (const list of Object.values(own.lists)) list.sha256 = list.hash.digest('hex'), delete list.hash;
+					if (query.has('done')) own.done = true;
+					else own.failed = query.get('failed');
+				}
+				response.end();
 			}),
 	});
 const server = await createServer({
@@ -420,6 +539,8 @@ try {
 		});
 	const threads = new Map();
 	const tasks = [], gpuTasks = [];
+	/** The worker script that each thread ran. */
+	const scripts = new Map();
 	let traced;
 	const AUTO = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
 	ws.onmessage = ({ data }) => {
@@ -441,11 +562,14 @@ try {
 				void send('Profiler.start', {}, sessionId);
 			}
 		} else if (m.method === 'Tracing.dataCollected') {
-			for (const e of m.params.value)
+			for (const e of m.params.value) {
+				const script = /([\w-]+\.worker)\.ts/.exec(e.args?.data?.url ?? e.args?.data?.scriptName ?? e.args?.fileName ?? '')?.[1];
+				if (script && !scripts.has(`${e.pid}:${e.tid}`)) scripts.set(`${e.pid}:${e.tid}`, script);
 				if (e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args.name);
 				else if (TASKS === 'gpu' && e.dur >= 100000 && /gpu/.test(e.cat)) gpuTasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000, args: e.args });
 				else if (e.dur >= 1000 && /^(RunTask|MajorGC|MinorGC)$/.test(e.name))
 					tasks.push({ name: e.name, thread: `${e.pid}:${e.tid}`, ts: e.ts, ms: e.dur / 1000 });
+			}
 		} else if (m.method === 'Tracing.tracingComplete') traced();
 		else if (m.method === 'Target.detachedFromTarget') workers.delete(m.params.sessionId);
 	};
@@ -525,6 +649,8 @@ try {
 				spp: g.last?.spp ?? 0,
 				published: g.published ?? 0,
 				finals: g.finals ?? 0,
+				/** Whether the light says how accurate it is. */
+				terminal: !!v.caustic?.lastReport?.terminal,
 				taken: v.optical?.worldsTaken ?? 0,
 				tracer: (g.last?.labels ?? []).filter((label) => label.startsWith('gpu-view')).join(),
 			};
@@ -775,7 +901,7 @@ try {
 				const elapsed = +(time - from).toFixed(2);
 				const measured = measureStep(name, before, s);
 				record.events.push({ at: time, step: name, ...s });
-				if (measured.failure) {
+				if (measured.failure && !(FAULT && /^worker-/.test(measured.failure))) {
 					clocks.fallback = measured.failure;
 					if (!allowFallback || measured.failure === 'wrong-epoch') break;
 				}
@@ -826,6 +952,12 @@ try {
 			draws.push({ step: name, holds: await holds(), log: await page.evaluate(() => window.drawLog.splice(0)) });
 			writeFileSync(`${dir}/draws.json`, JSON.stringify(draws, null, 1));
 			if (GPULOG) writeFileSync(`${dir}/gpu.json`, JSON.stringify(await gpuLog()));
+			if (PARENTS)
+				for (const [id, w] of workers) {
+					if (!/scene\.worker/.test(w.name)) continue;
+					const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: 'globalThis.__parentsLog && ({ log: __parentsLog, readers: __parentReaders })' }, id);
+					if (result?.value) writeFileSync(`${dir}/parents.json`, JSON.stringify(result.value, null, 1));
+				}
 		}
 		record.steps.push(clocks);
 		console.log(JSON.stringify({ ...clocks, accuracy: undefined }));
@@ -838,6 +970,12 @@ try {
 		await Promise.race([captured.promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Nothing was captured.')), 30000))]);
 		record.captures = captures;
 	}
+	if (DIGEST) {
+		const until = Date.now() + 60000;
+		while (Date.now() < until && !(digests.length && digests.every((own) => own?.done || own?.failed))) await new Promise((resolve) => setTimeout(resolve, 200));
+		writeFileSync(`${dir}/digest.json`, JSON.stringify(digests, null, 1));
+		if (digests.length < record.steps.length || !digests.every((own) => own?.done)) throw new Error('Not every finished solve has its digest.');
+	}
 	record.privateDevices = await page.evaluate(() => window.privateDevices);
 	await heap('end');
 	if (TASKS) {
@@ -848,7 +986,7 @@ try {
 			.filter((t) => t.name === 'RunTask' && t.ms >= 16)
 			.map((t) => {
 				const inside = tasks.filter((g) => g.name !== 'RunTask' && g.thread === t.thread && g.ts >= t.ts && g.ts < t.ts + 1000 * t.ms);
-				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
+				return { ...t, thread: threads.get(t.thread) ?? t.thread, id: t.thread, script: scripts.get(t.thread) ?? null, gc: inside.reduce((sum, g) => sum + g.ms, 0) };
 			});
 		writeFileSync(`${dir}/tasks.json`, JSON.stringify(long));
 		if (TASKS === 'gpu') writeFileSync(`${dir}/gpu-tasks.json`, JSON.stringify(gpuTasks.map((t) => ({ ...t, thread: threads.get(t.thread) ?? t.thread }))));

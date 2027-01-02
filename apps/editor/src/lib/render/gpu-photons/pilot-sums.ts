@@ -35,6 +35,7 @@ import {
 	type GpuDevice,
 	type GpuEncoder,
 	type GpuPipeline,
+	wasLeft,
 } from '../gpu-view/device';
 import { createFaults, keepOpening } from '../gpu-view/faults';
 import { letGo } from '../gpu-view/let-go';
@@ -172,6 +173,7 @@ function* regionTablesSteps(
 	mesh: ReceiverMesh,
 ): Generator<void, RegionTables, void> {
 	const cellById = new Map(mesh.cells.map((cell) => [cell.cellId, cell]));
+	yield;
 	const chosenAt = new Map(chosen.map(({ cellId }, i) => [cellId, i]));
 	const tree: number[] = new Array(traced.length).fill(LOST_CELL);
 	yield;
@@ -194,7 +196,9 @@ function* regionTablesSteps(
 		if (i % STEP === 0) yield;
 		tree[i] = place(cellById.get(cellId));
 	}
+	yield;
 	const regionAt = new Map(regions.map(({ regionId }, i) => [regionId, i]));
+	yield;
 	const starts = new Uint32Array(chosen.length + 1);
 	const own: number[] = [];
 	const alias = new Map<number, string[]>();
@@ -211,6 +215,7 @@ function* regionTablesSteps(
 			own.push((BOXED_REGION | regionAt.get(regionId)!) >>> 0);
 	}
 	starts[chosen.length] = chosen.length + 1 + own.length;
+	yield;
 	const lists = new Uint32Array(starts.length + own.length);
 	lists.set(starts);
 	lists.set(own, starts.length);
@@ -377,11 +382,13 @@ export function createGpuPilotSums(options: {
 		let device: GpuDevice | null = null;
 		const free = () => {
 			if (busy || !device) return;
-			void letGo(device, { buffers: own.buffers.splice(0), leases: own.leases.splice(0) });
+			void letGo(device, {
+				buffers: own.buffers.splice(0),
+				leases: own.leases.splice(0),
+				hostGone: true,
+			});
 			for (const table of own.shared.splice(0)) table.release();
 			for (const source of sources.splice(0)) kept.done(source);
-			host?.release();
-			host = null;
 		};
 		/** Earlier pilots that this session reads. */
 		const sources: PilotSource[] = [];
@@ -398,7 +405,10 @@ export function createGpuPilotSums(options: {
 			else refuse('optical-budget');
 			return fits;
 		};
-		/** Buffers that last as long as the session; `null` without room for them. */
+		let endWaits!: (came: false) => void;
+		/** What the GPU owes an answer is not waited for once the session ends. */
+		const ending = new Promise<false>((resolve) => (endWaits = resolve));
+		/** Buffers that last as long as the session; `null` without room for them, or when it ends meanwhile. */
 		async function make<Name extends string>(
 			sizes: Readonly<Record<Name, number>>,
 			usage: number = USAGE.storage | USAGE.from | USAGE.to,
@@ -412,7 +422,7 @@ export function createGpuPilotSums(options: {
 			if (capacity && !lease) return refuse('optical-budget');
 			if (lease) own.leases.push(lease);
 			const made = {} as Record<Name, GpuBuffer>;
-			const room = await hasRoom(device!, () => {
+			const answer = hasRoom(device!, () => {
 				for (const [name, size] of all) {
 					made[name] = device!.createBuffer({
 						size: Math.max(16, size),
@@ -422,17 +432,19 @@ export function createGpuPilotSums(options: {
 					own.buffers.push(made[name]);
 				}
 			}).catch(() => false);
+			const room = await Promise.race([answer, ending]);
+			if (done) return null;
 			if (room) return made;
-			capacity?.noteShortage();
+			if (!wasLeft(device!)) capacity?.noteShortage();
 			return refuse('out-of-memory');
 		}
 		/** Lets go of what only one step needed, once that step is over. */
 		const drop = (buffers: Readonly<Record<string, GpuBuffer>>, leases: number) => {
 			const gone = new Set(Object.values(buffers));
 			own.buffers = own.buffers.filter((buffer) => !gone.has(buffer));
-			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases) });
+			void letGo(device!, { buffers: gone, leases: own.leases.splice(leases), hostGone: true });
 		};
-		/** Copies parts of buffers to the CPU in one go. */
+		/** Copies parts of buffers to the CPU in one go; `null` also when the session ends meanwhile. */
 		async function read(
 			parts: readonly { readonly from: GpuBuffer; readonly at?: number; readonly bytes: number }[],
 		): Promise<Uint32Array[] | null> {
@@ -454,7 +466,12 @@ export function createGpuPilotSums(options: {
 					at += bytes;
 				}
 				device!.queue.submit([encoder.finish()]);
-				await back.mapAsync(MAP_READ, 0, Math.max(16, total));
+				// Once the session ends nobody wants it, and a busy GPU may take long to get there.
+				const came = back.mapAsync(MAP_READ, 0, Math.max(16, total)).then(() => true);
+				if (!(await Promise.race([came, ending]))) {
+					came.catch(() => {});
+					return null;
+				}
 				const words = new Uint32Array(back.getMappedRange(0, Math.max(16, total))).slice();
 				back.unmap();
 				status = { ...status, mappedBytes: status.mappedBytes + total };
@@ -493,65 +510,83 @@ export function createGpuPilotSums(options: {
 			readonly leaves: readonly ReceiverCell[];
 			readonly leafAt: ReadonlyMap<string, number>;
 		};
-		const opened = (async (): Promise<State | null> => {
+		/**
+		 * The packed World, and all that the steps of the session read. Both are dropped when it ends, also
+		 * while the GPU is still asked for room: nothing that waits may hold them.
+		 */
+		let packedWorld: World | null = null;
+		let standing: State | null = null;
+		/** Settles once the World is packed or that was stopped. */
+		let packing: Promise<unknown> = Promise.resolve();
+		const opening = (async (): Promise<boolean> => {
 			const held = await kernels();
-			if (!held || done) return refuse(fault() ?? 'no-gpu');
+			if (!held || done) return !!refuse(fault() ?? 'no-gpu');
 			device = held.device;
 			// The World is packed here, then again beside its receivers; measured once it is.
-			if (!hold(HOST_BYTES + HOST_LEAF_BYTES * input.mesh.leafCount)) return null;
-			const packed = await runCooperativeSteps(
+			if (!hold(HOST_BYTES + HOST_LEAF_BYTES * input.mesh.leafCount)) return false;
+			const packed = runCooperativeSteps(
 				packResidentWorldSteps(input),
 				createSliceClock(),
 				() => done,
 			);
-			if (!packed || done) return null;
-			const world = packed.value;
-			if (typeof world === 'string') return refuse(world);
-			if (world.accepted.length !== input.contexts.length) return refuse('source');
-			const { places } = world;
-			hosted = world.launch.byteLength + (32 + 64) * places.leafCount;
-			const measured = host as CapacityLease | null;
-			if (measured && !measured.commit({ gpu: 0, cpu: hosted })) return refuse('optical-budget');
-			const lights = world.accepted.map(({ source }) => source.sourceId);
-			const aims = 1 + Math.max(...world.accepted.map((ctx) => ctx.launchGuide!.boxes.length));
+			const room = packed.then((made) => {
+				if (!made || done) return null;
+				const world = made.value;
+				if (typeof world === 'string') return refuse(world);
+				if (world.accepted.length !== input.contexts.length) return refuse('source');
+				hosted = world.launch.byteLength + (32 + 64) * world.places.leafCount;
+				const measured = host as CapacityLease | null;
+				if (measured && !measured.commit({ gpu: 0, cpu: hosted })) return refuse('optical-budget');
+				packedWorld = world;
+				return null;
+			});
+			packing = room.catch(() => {});
+			await room;
+			return packedWorld !== null && (await openOnGpu(held));
+		})().catch((error) => !!refuse(`gpu-pilots: ${String(error).slice(0, 200)}`));
+		const opened = opening.then(() => {});
+		/** Puts the packed World on the GPU. */
+		async function openOnGpu(held: Kernels): Promise<boolean> {
+			const lights = packedWorld!.accepted.map(({ source }) => source.sourceId);
+			const aims =
+				1 + Math.max(...packedWorld!.accepted.map((ctx) => ctx.launchGuide!.boxes.length));
 			const headWords = PILOT_HEAD_WORDS + PILOT_AIM_WORDS * aims;
 			const room = LIGHT_ROOTS * ROWS_PER_ROOT * lights.length;
-			const byId = new Map(input.mesh.cells.map((cell) => [cell.cellId, cell]));
-			const leaves = places.leafIds.map((id) => byId.get(id)!);
 			const common: GpuBuffer[] = [];
-			for (const [kind, words] of [
-				['geometry', world.packed.geometry],
-				['materials', world.materials],
-			] as const) {
+			for (const kind of ['geometry', 'materials'] as const) {
+				const words = kind === 'geometry' ? packedWorld!.packed.geometry : packedWorld!.materials;
 				const table = await holdTable(held.device, kind, words, capacity);
-				if (typeof table === 'string') return refuse(table);
+				if (typeof table === 'string') return !!refuse(table);
 				if (done) {
 					table.release();
-					return null;
+					return false;
 				}
 				own.shared.push(table);
 				common.push(table.buffer);
 			}
 			const buffers = await make({
-				launch: world.launch.byteLength,
+				launch: packedWorld!.launch.byteLength,
 				heads: 4 * (PILOT_HEAD_BASE + headWords * lights.length),
 				roots: 4 * PILOT_ROOT_WORDS * room,
 				left: 4 * (1 + MAX_UNDECIDED) * lights.length,
 				rows: 4 * PILOT_ROW_WORDS * room,
-				cells: 32 * leaves.length,
+				cells: 32 * packedWorld!.places.leafCount,
 				placeOf: 4 * room,
 			});
-			if (!buffers || done) return null;
+			if (!buffers || done) return false;
+			const world = packedWorld!;
+			const byId = new Map(input.mesh.cells.map((cell) => [cell.cellId, cell]));
+			const leaves = world.places.leafIds.map((id) => byId.get(id)!);
 			const made: Lasting = { ...buffers, geometry: common[0]!, materials: common[1]! };
-			device.queue.writeBuffer(made.launch, 0, world.launch);
+			held.device.queue.writeBuffer(made.launch, 0, world.launch);
 			const cells = new Float32Array(8 * leaves.length);
 			for (const [i, { bounds, depth }] of leaves.entries())
 				cells.set(
 					[bounds.uMin, bounds.vMin, bounds.uMax, bounds.vMax, WS6_MAX_SUPPORT_DEPTH - depth],
 					8 * i,
 				);
-			device.queue.writeBuffer(made.cells, 0, cells);
-			return {
+			held.device.queue.writeBuffer(made.cells, 0, cells);
+			standing = {
 				held,
 				world,
 				made,
@@ -560,9 +595,10 @@ export function createGpuPilotSums(options: {
 				headWords,
 				room,
 				leaves,
-				leafAt: new Map(places.leafIds.map((id, i) => [id, i])),
+				leafAt: new Map(world.places.leafIds.map((id, i) => [id, i])),
 			};
-		})().catch((error) => refuse(`gpu-pilots: ${String(error).slice(0, 200)}`));
+			return true;
+		}
 
 		let landed = 0;
 		/** The rows themselves, once a sum was too near a threshold to tell. */
@@ -654,18 +690,35 @@ export function createGpuPilotSums(options: {
 		/** Nothing is asked of the GPU any more: what may serve the next plan stays, and the rest goes. */
 		let retiring = false;
 		let retired = false;
+		/** Settles once this side holds nothing for the session any more. The GPU may still be at it. */
+		let emptied!: () => void;
+		const empty = new Promise<void>((resolve) => (emptied = resolve));
 		const retire = () => {
 			if (busy || retired) return;
 			retired = true;
+			const state = standing;
+			standing = null;
+			packedWorld = null;
+			// Keeping the pilots waits for the GPU, and is charged for the little that it needs meanwhile.
+			const keeping = state && whole && !fault() ? keepThem(whatStays(state)) : null;
+			// Nobody reads what came back any more.
+			for (const lease of own.leases) lease.commit({ gpu: lease.bytes().gpu, cpu: 0 });
+			void packing.then(() => {
+				packedWorld = null;
+				host?.release();
+				host = null;
+				emptied();
+			});
 			void opened
-				.then((state) => (state && whole && !fault() ? keepThem(state) : undefined))
+				.then(() => keeping)
 				.catch(() => {})
 				.then(free);
 		};
 
 		/** Runs one step of the session; `null` when it ended, failed or found no room. */
 		async function during<T>(work: (state: State) => Promise<T | null>): Promise<T | null> {
-			const state = await opened;
+			await Promise.race([opened, ending]);
+			const state = standing;
 			if (!state || done || retiring || fault()) return fault() ? refuse(fault()!) : null;
 			busy++;
 			try {
@@ -975,11 +1028,23 @@ export function createGpuPilotSums(options: {
 		}
 
 		/** Keeps the pilots for the plan after the next edit, in no more room than they fill. */
-		async function keepThem({ held, made, lights, world }: State): Promise<void> {
+		const whatStays = ({ held, made, lights, world }: State) => ({
+			held,
+			made,
+			lights,
+			leafIds: world.places.leafIds,
+			paths: world.packed.paths,
+		});
+		async function keepThem({
+			held,
+			made,
+			lights,
+			leafIds,
+			paths,
+		}: ReturnType<typeof whatStays>): Promise<void> {
 			const ofLights = new Map(
 				lights.map((id, place) => [id, { place, waves: launches.get(id) ?? [] }] as const),
 			);
-			const { leafIds } = world.places;
 			if (born.ended || kept.holds(held.device, objects, ofLights, leafIds)) return;
 			const waves = Math.max(...[...ofLights.values()].map((own) => own.waves.length));
 			const perWave = slotsPerWave * lights.length;
@@ -987,7 +1052,7 @@ export function createGpuPilotSums(options: {
 				(size) => Math.max(16, size),
 			) as [number, number];
 			const bytes = sizes[0] + sizes[1];
-			const names = { objects, lights: ofLights, leafIds, paths: world.packed.paths };
+			const names = { objects, lights: ofLights, leafIds, paths };
 			const hostBytes = pilotHostBytes(names);
 			const lease = kept.reserve({ gpu: bytes, cpu: hostBytes });
 			if (lease === null) return;
@@ -998,7 +1063,7 @@ export function createGpuPilotSums(options: {
 					buffers.push(held.device.createBuffer({ size, usage, label: `${OWNER}:kept` }));
 			})
 				.then((room) => {
-					if (!room) capacity?.noteShortage();
+					if (!room && !wasLeft(held.device)) capacity?.noteShortage();
 					if (!room || fault() || born.ended) return false;
 					const encoder = held.device.createCommandEncoder();
 					for (const [i, from] of [made.rows, made.roots].entries())
@@ -1183,7 +1248,8 @@ export function createGpuPilotSums(options: {
 								i++;
 							} while (i < parts.length && units + parts[i]!.count <= pace.units);
 							pass.end();
-							await pacer.submit(encoder.finish(), Math.max(1, units));
+							await Promise.race([pacer.submit(encoder.finish(), Math.max(1, units)), ending]);
+							if (done) return null;
 						}
 						const headBytes = 4 * (PILOT_HEAD_BASE + headWords * lights.length);
 						const found = await read([
@@ -1426,9 +1492,12 @@ export function createGpuPilotSums(options: {
 				}),
 
 			end() {
-				if (done) return;
-				done = true;
-				retire();
+				if (!done) {
+					done = true;
+					endWaits(false);
+					retire();
+				}
+				return empty;
 			},
 		};
 	}

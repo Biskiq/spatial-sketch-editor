@@ -68,10 +68,11 @@ export type Pace = { units: number };
 const lost = () => {};
 
 /**
- * When a device last had something done. Work of several kinds takes turns on it, and none of them
- * may count the time of the others as its own: it would shrink its pieces to nothing.
+ * When a device last had something done, and how long it had held work back by then. Work of several
+ * kinds takes turns on it, and none of them may count the time of the others as its own: it would
+ * shrink its pieces to nothing.
  */
-const lastDone = new WeakMap<GpuDevice, number>();
+const lastDone = new WeakMap<GpuDevice, { readonly at: number; readonly held: number }>();
 
 /** Submits work in pieces that take about as long as they should. */
 export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) => void) {
@@ -87,14 +88,17 @@ export function createPacer(device: GpuDevice, pace: Pace, onDone: (ms: number) 
 			// scheduling wait (~16.7 ms), not just GPU execution time. Ignore normal idle latency
 			// and only clamp on unmistakable GPU overruns (> 60 ms).
 			const idle = flying === 0;
-			const sent = performance.now();
+			const sent = { at: performance.now(), held: device.heldMs?.() ?? 0 };
 			device.queue.submit([commands]);
 			flying++;
 			waiting.push(
 				device.queue.onSubmittedWorkDone().then(() => {
 					flying--;
-					const now = performance.now();
-					const ms = now - Math.max(lastDone.get(device) ?? 0, sent);
+					const now = { at: performance.now(), held: device.heldMs?.() ?? 0 };
+					const before = lastDone.get(device);
+					const since = before && before.at > sent.at ? before : sent;
+					// Work that waits for a hand to rest does not take the GPU any longer for that.
+					const ms = Math.max(0, now.at - since.at - (now.held - since.held));
 					lastDone.set(device, now);
 					onDone(ms);
 					if (idle) return;

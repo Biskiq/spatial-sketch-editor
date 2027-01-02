@@ -15,6 +15,22 @@ The one formal v2 run passed every gate. It qualifies [62 totals of 553](../../.
 
 On fixed v1 surfaces, production is 7.50% and 8.20% below forward in Gallery and Hall. Pane termination is a large contributor in interacting ablations. Aggregate cancellation leaves local discrepancies. CP08 and CP17 own production exchange work. CP05 retains independent qualification.
 
+<a id="returned-light-transfer"></a>
+**Returned light: CP08 leaves the deficit as it is and hands its repair to CP17.** CP08 moves the exchange to the device at fixed physics, and a repair changes the operator, so an equal result is the proof that CP08 owes and a smaller deficit would be a fault in it. CP08 claims no accuracy of returned light. The [measured causes](../../../broad-research/constructive-optics/g4-transport-experiments/physical-reference/README.md) interact and do not add up: light that ends at panes (−13.18% Gallery, −10.19% Hall, each alone), light that leaves from anywhere on a patch that a pane divides (+6.90%, +0.91%), glass bodies passed straight, gloss, and the flat first bounce.
+
+**Approved in the CP08 review (Assignment 3B):** CP17 owns the repair, and these are its closure criteria. It closes this when all of the following hold:
+
+| Criterion | Today |
+| --- | --- |
+| Exchange passes through panes and patches are split at them, in one change. | Neither |
+| Returned lumens over the frozen v1 surfaces (60 Gallery, 99 Hall) within 1% of the full reference, with the whole 95% interval inside, both Worlds | −7.50% ±0.03, −8.20% ±0.04 |
+| No surface off by over 3% beyond 3 errors, or each that is has a named and bounded cause. No total stands in for this | 48 of 60, 80 of 99 |
+| The reveal that a pane divides within 3% | +31% |
+| Sampling told apart from bias by the same surfaces at more rays, both Worlds | Gallery only |
+| Glass bodies, gloss and the roughness maps that `surfaceShading` ignores measured again after that change, each with its share | Before it only |
+| What publication and display add, measured on what is drawn | Not measured |
+| The D1 certificate, energy balance and CPU/GPU parity hold on the new operator, and the withheld `caustic-readback` stays withheld until its own gate passes | Hold on the present operator |
+
 ## Historical evidence
 
 All instructions, next steps and status claims in the checkpoint records below describe their pinned work. They do not dispatch another pass. See the [earlier C2 dispatch and commands](https://github.com/Biskiq/spatial-sketch-editor/blob/5c0e8d8cab4968484c8bc8e152ff3d015799782a/docs/plans/t2-light-and-form/g4-ledger.md#c2-dispatch).
@@ -792,6 +808,8 @@ The [timeline](../../../broad-research/constructive-optics/g4-transport-experime
 | CP3C.1 preliminary | `e87313e69`, after `f74878003` was held open | [Submission and gaps](#handoff-for-preliminary-review) superseded by the focused review below. |
 | CP3C.1 focused review | Working tree over `93222d300`. SHA-256 of `git diff --binary 93222d300 -- apps/editor/src` is `a320bc66713f12577637b89e34d2c64fe0495f048f11af98ed31bdb598801178`. | **Accept with explicit carry-forward obligations** in the owner session. Independent Codex review of the implementation and Luna 6 high capacity correction. C2 owns the [physical coverage and error tests](#coverage-and-accuracy). C3 owns measured dispatch, transfers, retained memory, recovery and full integrated adoption on a frozen tree. CP4 retains live illumination. CP3C remains open. |
 | Recovery CP3 | [Decision and evidence](#cp3-handoff) at `5c0e8d8ca` | Closed, failed performance gate. No acceptance. |
+| G4 checkpoints 06 + 08 | `ed3a5f09e` (evidence `4aeddc5c2`, Assignment 3/3B/3C). [Evidence and limits](../../qa/g4-stage-6b/responsive/README.md) | **Accepted with carry-forward** in independent review. Returned-light deficit transferred to CP17 with [approved closure criteria](#returned-light-transfer). C24 continuous interaction remains deferred. Hall orbit/edit frame gaps, worker watchdog breaches, Gallery 367 ms material rebuild, and Layout ~110 ms edit prep remain open. |
+| G4 checkpoint 09 (A/B/C/D) | CP09B `e281cbb67` (`ba41a2142`), CP09C `f0cb86360` (`455e46211`, accepted at 8.9/10), CP09D frozen `319c51e01` (`apps/editor/src` tree `e4eda447d`, closure `39d81f86a`) on [#651](https://github.com/Biskiq/spatial-sketch-editor/pull/651). [CP09B](../../qa/g4-stage-6b/base-commitment/README.md) · [CP09C](../../qa/g4-stage-6b/cp09c/README.md) · [CP09D](../../qa/g4-stage-6b/cp09d/README.md) | **Accepted; owner authorized scoped active-path landing of CP06+CP08+CP09 in PR #651** as a scoped exception to the dormant-integration sequence, establishing the implementation baseline for CP10. All unresolved ledger obligations, C3 adoption requirements, CP4 restrictions, and WS7 qualification gates remain in force; no general authorization for subsequent active-path changes is implied. Base-first commitment, publication, legal extension, deferred scoring, independence (`base-redrawn`), and CP09D lifecycle fixes (`heldBefore`, extension-refusal `drain()` with negative-control regression) verified; sealed fallback preserved. **Binding cancellation ownership:** active GPU trace (`1.0–1.4 s`) and final readback (`~0.2 s`) exceed 50 ms in both control and CP09C — CP09D preserves failure/attribution, CP10 must not worsen cancellation through retained repair, **CP11** owns bounded GPU submission/interruption/retirement improvements, and **WS7** verifies against the unchanged 50 ms requirement (not closing on random-time allocate trials alone). C24 continuous interaction, long unread cancel messages (134/343 ms), Hall cold final-gen (`+1.98 s` paired) / settle (`+1.82 s` paired) tail, and Hall 1 GiB fixed-device fit remain open. |
 | CP4 / WS7 | Pending authorization | Unreviewed / unqualified |
 
 At review record the non-author reviewer, pinned head, decision source, verdict and each approved transfer. References to submissions identify the work only. Earlier evidence and detailed corrections remain in Git at `git show 83f289893:docs/plans/t2-light-and-form/g4-ledger.md` and on the PR. The original recovery baseline was `ec636bbca`. Use the controls in the plan for new comparisons.

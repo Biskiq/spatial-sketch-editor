@@ -10,6 +10,8 @@
  * builds a single view, so a truncated or foreign page is refused whole.
  */
 
+import { drainSteps } from './cooperative';
+
 const VIEW_TYPES = {
 	Float32Array,
 	Float64Array,
@@ -249,26 +251,39 @@ function rebuild(value: unknown, views: readonly Typed[], depth = 0): unknown {
 }
 
 /** Validate before any view is built; throws `payload-*` on any mismatch. */
-export function decodePayload<T>(schema: PayloadSchema, buffers: readonly ArrayBuffer[]): T {
+export const decodePayload = <T>(schema: PayloadSchema, buffers: readonly ArrayBuffer[]): T =>
+	drainSteps(decodePayloadSteps<T>(schema, buffers));
+
+/** `decodePayload`, which may pause after every part that it copies. */
+export function* decodePayloadSteps<T>(
+	schema: PayloadSchema,
+	buffers: readonly ArrayBuffer[],
+): Generator<void, T, void> {
 	const invalid = validSchema(schema, buffers);
 	if (invalid !== null) throw new Error(invalid);
-	const views = schema.views.map((view): Typed => {
+	const views: Typed[] = [];
+	for (const view of schema.views) {
 		const Type = VIEW_TYPES[view.type];
 		if (view.parts.length === 1) {
 			const part = view.parts[0]!;
 			const buffer = buffers[part.buffer]!;
 			if (part.byteOffset % Type.BYTES_PER_ELEMENT === 0)
-				return new Type(buffer, part.byteOffset, view.length);
-			return new Type(buffer.slice(part.byteOffset, part.byteOffset + part.byteLength));
+				views.push(new Type(buffer, part.byteOffset, view.length));
+			else {
+				views.push(new Type(buffer.slice(part.byteOffset, part.byteOffset + part.byteLength)));
+				yield;
+			}
+			continue;
 		}
 		const joined = new Uint8Array(view.length * Type.BYTES_PER_ELEMENT);
 		let offset = 0;
 		for (const part of view.parts) {
 			joined.set(new Uint8Array(buffers[part.buffer]!, part.byteOffset, part.byteLength), offset);
 			offset += part.byteLength;
+			yield;
 		}
-		return new Type(joined.buffer);
-	});
+		views.push(new Type(joined.buffer));
+	}
 	return rebuild(schema.root, views) as T;
 }
 

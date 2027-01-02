@@ -132,6 +132,37 @@ describe('light that is kept by pages', () => {
 		expect(capacity.held()).toEqual({ gpu: 0, cpu: 0 });
 	});
 
+	it('is a parent that no finer light writes to, and that outlives the World it was made for', async () => {
+		const { keeper, fields, editOf, told, alive, log, device } = setup();
+		const worlds = [world(), world(), world()] as const;
+		const parent = (await keepWhole(keeper, fields))!;
+		const { leafRows, momentRows } = parent.base;
+		const names = [leafRows, momentRows]
+			.flatMap(({ index, data }) => [index, data])
+			.map((buffer) => (buffer as unknown as { name: string }).name);
+		log.length = 0;
+		const second = (await editOf(parent, worlds[0], worlds[1], [1, 0])).kept!;
+		parent.letGo();
+		const third = (await editOf(second, worlds[1], worlds[2], [1, 0])).kept!;
+		second.letGo();
+		// One that fails late takes nothing of it along.
+		const failed = await editOf(third, worlds[2], world(), [1, 0], () => (told.sure = false));
+		expect(failed.kept).toBeNull();
+		await settled();
+		expect(third.base).toBe(parent.base);
+		expect(names.every((name) => alive.has(name))).toBe(true);
+		const written = log.flatMap((line) =>
+			[...line.matchAll(/(?:write |clear |copy \S+ )(buffer\d+)/g)].map(([, name]) => name),
+		);
+		expect(written.length).toBeGreaterThan(0);
+		expect(written.filter((name) => names.includes(name!))).toEqual([]);
+		third.letGo();
+		await settled();
+		closeTables(device);
+		await settled();
+		expect(alive.size).toBe(0);
+	});
+
 	it('is packed whole when hardly any of the first run would be read', async () => {
 		const { keeper, fields, editOf, told } = setup();
 		const first = (await keepWhole(keeper, fields))!;

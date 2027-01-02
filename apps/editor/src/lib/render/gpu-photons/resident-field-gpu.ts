@@ -1545,7 +1545,12 @@ export async function createResidentFieldGpuOps(
 					dataRead.unmap();
 					return { litIndices, uWords, mappedBytes: 4 + idxBytes + uBytes };
 				} finally {
-					void letGo(device, { objects: [group], buffers, leases: [readLease, lease] });
+					void letGo(device, {
+						objects: [group],
+						buffers,
+						leases: [readLease, lease],
+						hostGone: true,
+					});
 				}
 			},
 
@@ -1646,7 +1651,12 @@ export async function createResidentFieldGpuOps(
 					dataRead.unmap();
 					return { keys, leafWords, mappedBytes: 4 + keyBytes + leafBytes };
 				} finally {
-					void letGo(device, { objects: [group], buffers, leases: [readLease, lease] });
+					void letGo(device, {
+						objects: [group],
+						buffers,
+						leases: [readLease, lease],
+						hostGone: true,
+					});
 				}
 			},
 		};

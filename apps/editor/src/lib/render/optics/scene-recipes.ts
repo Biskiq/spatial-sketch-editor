@@ -8,6 +8,8 @@ import type { CausticJob } from '../g4/caustic-producer';
 import type { CausticResidentOutcome, CausticResidentPublished } from '../g4/resident-generation';
 import type {
 	Ws6AllocationReply,
+	Ws6BaseDelivery,
+	Ws6BaseIds,
 	Ws6MilestoneReply,
 	Ws6MilestoneRequest,
 } from '../g4/ws6-delivery';
@@ -92,9 +94,16 @@ export type CausticAllocateInput = {
 	readonly key: string;
 	/** Synchronized per-Canvas capacity, as for `CausticInput`. */
 	readonly capacitySync?: CausticCapacitySync;
+	/**
+	 * Traces the base while the plan is made, under these names. Its light comes as a reply that is
+	 * not the last one, and the continuation stays for the plan to extend.
+	 */
+	readonly base?: Ws6BaseIds;
 };
 export type CausticAllocateOutput = WorkerHeld & {
 	readonly reply: Ws6AllocationReply | null;
+	/** Only on the reply before the last. */
+	readonly base?: Ws6BaseDelivery<CausticMilestoneCandidate>;
 };
 
 /** One WS6 single-continuation milestone request on the accepted World. */
@@ -137,6 +146,8 @@ export type CausticNavigationOutput = { readonly outcome: CausticNavigationOutco
 /** Worker-clock instant as epoch milliseconds (`timeOrigin + now`), comparable across threads. */
 export type WorkerEpochMs = number;
 
+export type CausticWorkerJobKind = 'caustic' | 'allocate' | 'milestone';
+
 /**
  * Worker-side `produceCaustic` lifecycle telemetry (WS5 cancellation
  * qualification). `jobScratch` is the worker's own `OpticalCapacity`
@@ -147,27 +158,55 @@ export type CausticWorkerExit = {
 	readonly serial: number;
 	readonly tokenId: number;
 	readonly epoch: Epoch;
+	readonly kind?: CausticWorkerJobKind;
 	/** The job stopped because of an abort, supersession or snapshot install. */
 	readonly aborted: boolean;
 	/** When the worker first observed the stop request; null if it ran to completion. */
 	readonly stopObservedAtMs: WorkerEpochMs | null;
 	/** When `produceCaustic` returned or threw (its `finally` already released its lease). */
 	readonly producerExitedAtMs: WorkerEpochMs;
-	/** Worker `job-scratch` bytes sampled at that instant, before any replacement job starts. */
+	/** Worker-wide `job-scratch` bytes sampled at that instant, before any replacement job starts. */
 	readonly jobScratchAtExit: { readonly gpu: number; readonly cpu: number };
+	/** Whose they are. Another product's work, such as live light, may hold some of its own. */
+	readonly scratchOwnersAtExit?: Readonly<
+		Record<string, { readonly gpu: number; readonly cpu: number }>
+	>;
+	/** `job-scratch` bytes explicitly owned by `tokenId` at exit. */
+	readonly tokenScratchAtExit?: { readonly gpu: number; readonly cpu: number };
+	/** Per-owner breakdown of `tokenScratchAtExit`. */
+	readonly tokenScratchOwnersAtExit?: Readonly<
+		Record<string, { readonly gpu: number; readonly cpu: number }>
+	>;
 };
 
 export type CausticWorkerStatus = {
-	/** The `produceCaustic` call executing right now, or null. */
+	/** The caustic recipe executing right now, or null. */
 	readonly active: {
 		readonly tokenId: number;
 		readonly epoch: Epoch;
+		readonly kind?: CausticWorkerJobKind;
 		readonly startedAtMs: WorkerEpochMs;
 		/** Set once a stop was requested for this job and it has not yet exited. */
 		readonly stopObservedAtMs: WorkerEpochMs | null;
+		/** Live `job-scratch` bytes explicitly owned by this active token. */
+		readonly scratch?: { readonly gpu: number; readonly cpu: number };
+		/** Per-owner breakdown of `scratch`. */
+		readonly scratchOwners?: Readonly<
+			Record<string, { readonly gpu: number; readonly cpu: number }>
+		>;
 	} | null;
-	/** Live worker `job-scratch` residency at `sampledAtMs`. */
+	/** Live worker-wide `job-scratch` residency at `sampledAtMs`. */
 	readonly jobScratch: { readonly gpu: number; readonly cpu: number };
+	/** Per-owner breakdown of worker-wide `jobScratch` at `sampledAtMs`. */
+	readonly scratchOwners?: Readonly<Record<string, { readonly gpu: number; readonly cpu: number }>>;
+	/**
+	 * Live `job-scratch` bytes still held by exited caustic tokens awaiting GPU
+	 * retirement (keyed by tokenId). Independently observable after replacement
+	 * jobs start.
+	 */
+	readonly pendingRetirement?: Readonly<
+		Record<number, { readonly gpu: number; readonly cpu: number }>
+	>;
 	readonly lastExit: CausticWorkerExit | null;
 	/** The most recent exits, oldest first (bounded; includes `lastExit`). */
 	readonly recentExits: readonly CausticWorkerExit[];

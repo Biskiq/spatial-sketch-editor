@@ -59,6 +59,8 @@ async function setup() {
 		momentOperator: operator,
 	};
 	return {
+		...fake,
+		capacity,
 		solver,
 		during,
 		solve: (failed?: () => boolean) =>
@@ -147,6 +149,39 @@ describe('light that the solver keeps', () => {
 		expect(await held()).toBe(0);
 	});
 
+	it('is not written to a World that goes while there is room to be made', async () => {
+		for (const goes of [false, true]) {
+			const { device, log, solver, solve, held, buffers } = await setup();
+			const light = lightOf(await solve());
+			const before = buffers();
+			const target = device.createBuffer({ size: 64, usage: 0 });
+			const name = (target as unknown as { name: string }).name;
+			let gone = false;
+			log.length = 0;
+			const shown = light.show({
+				target,
+				cellsAt: 0,
+				bandsAt: 0,
+				cells: new Uint32Array(8),
+				matte: new Float32Array(2),
+				bandWorth: new Float32Array(2),
+				gains: {},
+				gone: () => gone,
+			});
+			if (goes) {
+				gone = true;
+				target.destroy();
+			}
+			expect(await shown).toBe(!goes);
+			expect(log.some((line) => line.startsWith('group') && line.includes(name))).toBe(!goes);
+			if (!goes) target.destroy();
+			expect(buffers()).toBe(before);
+			light.letGo();
+			solver.clear();
+			expect(await held()).toBe(0);
+		}
+	});
+
 	it('is not taken from those who still hold it', async () => {
 		const { solver, solve, held } = await setup();
 		let failed = false;
@@ -156,5 +191,46 @@ describe('light that the solver keeps', () => {
 		expect(light.gone).toBe(false);
 		light.letGo();
 		expect(await held()).toBe(0);
+	});
+
+	it('releases workshop CPU readback charge immediately while retaining GPU charge until confirmed retirement', async () => {
+		const { device, capacity, solver, solve } = await setup();
+		const pendingRetirements: (() => void)[] = [];
+		device.queue.onSubmittedWorkDone = () =>
+			new Promise<void>((resolve) => {
+				pendingRetirements.push(resolve);
+			});
+
+		const light = lightOf(await solve());
+		light.letGo();
+		solver.clear();
+
+		// Queue retirement is blocked: workshop staging buffers were already unmapped and destroyed,
+		// so CPU job-scratch must be 0 while GPU job-scratch stays charged until retirement.
+		expect(pendingRetirements.length).toBeGreaterThan(0);
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().byClass['job-scratch'].gpu).toBeGreaterThan(0);
+
+		for (const finish of pendingRetirements.splice(0)) finish();
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+		expect(capacity.held()).toEqual({ gpu: 0, cpu: 0 });
+	});
+
+	it('keeps GPU charge on unconfirmed retirement until device loss, with CPU charge already zero', async () => {
+		const { device, lose, capacity, solver, solve } = await setup();
+		device.queue.onSubmittedWorkDone = () => Promise.reject(new Error('queue-stalled'));
+
+		const light = lightOf(await solve());
+		light.letGo();
+		solver.clear();
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+
+		// Unconfirmed retirement retains GPU bytes until the device ends, while host CPU is already 0.
+		expect(capacity.stats().byClass['job-scratch'].cpu).toBe(0);
+		expect(capacity.stats().byClass['job-scratch'].gpu).toBeGreaterThan(0);
+
+		lose({ reason: 'destroyed' });
+		for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+		expect(capacity.held()).toEqual({ gpu: 0, cpu: 0 });
 	});
 });

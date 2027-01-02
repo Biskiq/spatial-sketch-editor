@@ -14,7 +14,8 @@ import type {
 	ResidentPassLoan,
 	ResidentPassTextures,
 } from '../gpu-view/device';
-import { MAP_READ, USAGE } from '../gpu-view/device';
+import { MAP_READ, USAGE, LEFT } from '../gpu-view/device';
+import { RELAY_FAILED } from './relay-recovery';
 import { holdDevice } from '../gpu-view/device-leave';
 import type {
 	EncoderCommand,
@@ -42,6 +43,8 @@ export type DeviceServiceStats = {
 	readonly longestTurnMs: number;
 	/** Of the time from asking for the GPU slot to having it. */
 	readonly slotWaitMs: number;
+	/** The part of it in which the GPU had nothing left of what was here before. */
+	readonly heldMs: number;
 };
 
 /** Submissions of one group: together they stay below 25 ms. */
@@ -50,7 +53,7 @@ const GROUP = 2;
 const GROUP_BYTES = 8 * 2 ** 20;
 
 /** Why a service ends when its World goes on in another view. */
-export const LEFT = 'left';
+export { LEFT };
 
 export function serveDevice(options: {
 	readonly port: RelayPort;
@@ -60,6 +63,8 @@ export function serveDevice(options: {
 	 * `null` when this device takes no more work.
 	 */
 	readonly group: (submit: () => void) => Promise<SlotRun | null>;
+	/** Told once, when it ends for whatever reason. */
+	readonly ended?: (reason: string) => void;
 }) {
 	const { port, device, group } = options;
 	const objects = new Map<number, unknown>();
@@ -105,7 +110,10 @@ export function serveDevice(options: {
 		maps: 0,
 		longestTurnMs: 0,
 		slotWaitMs: 0,
+		heldMs: 0,
 	};
+	/** Since when the GPU is done with the last group. */
+	let freeSince = 0;
 	const reply = (message: RelayReply, transfer: Transferable[] = []) => {
 		if (!closed) port.postMessage(message, transfer);
 	};
@@ -146,6 +154,7 @@ export function serveDevice(options: {
 		if (freed) return freed;
 		reply({ kind: 'lost', reason });
 		closed = true;
+		if (options.ended) queueMicrotask(() => options.ended!(reason));
 		const going = reason === LEFT ? takeAlong() : null;
 		port.onmessage = null;
 		queue.length = 0;
@@ -383,7 +392,11 @@ export function serveDevice(options: {
 		else if ('write' in command) {
 			device!.queue.writeBuffer(objectOf(command.write), command.at, command.data);
 			stats = { ...stats, writtenBytes: stats.writtenBytes + command.data.byteLength };
-		} else if ('settled' in command) answer(command.settled, confirmed());
+		} else if ('settled' in command)
+			answer(
+				command.settled,
+				confirmed().then(() => stats.heldMs),
+			);
 		else if ('map' in command) {
 			const buffer = objectOf<GpuBuffer>(command.map);
 			const { offset, size, reply: id } = command;
@@ -551,10 +564,12 @@ export function serveDevice(options: {
 					if (closed) return;
 					retired = mine;
 					busy = true;
+					const now = performance.now();
 					stats = {
 						...stats,
 						groups: stats.groups + 1,
-						slotWaitMs: stats.slotWaitMs + performance.now() - asked,
+						slotWaitMs: stats.slotWaitMs + now - asked,
+						heldMs: stats.heldMs + now - Math.max(asked, freeSince),
 					};
 					runReady(true);
 				});
@@ -565,14 +580,16 @@ export function serveDevice(options: {
 				void ran.retired.then((reason) => {
 					retire(reason);
 					if (retired !== mine) return;
-					if (reason === null) busy = false;
-					else void close(reason);
+					if (reason === null) {
+						busy = false;
+						freeSince = performance.now();
+					} else void close(reason);
 				});
 				if (ran.error) throw ran.error;
 			}
 		} catch (error) {
 			reply({ kind: 'error', message: String(error).slice(0, 300) });
-			void close('relay-failed');
+			void close(RELAY_FAILED);
 		} finally {
 			running = false;
 		}

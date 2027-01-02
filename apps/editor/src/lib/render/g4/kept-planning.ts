@@ -1,10 +1,11 @@
 /**
- * G4 C1d · Incremental planning, display footprint, objective incidence, and sealed plan cache.
+ * G4 C1d · Incremental planning, display footprint and objective incidence.
  *
  * Uses the single immutable `ResidentPageDirectory` (`g4/resident-pages.ts`) and its memoized
  * `diffPageDirectories` to carry dirty sets from covered fragments through display footprints,
- * objective incidence, and sealed production plans without scanning untouched charts.
+ * and objective incidence without scanning untouched charts.
  */
+import { drainSteps } from '../optics/cooperative';
 import { encodeCanonicalTuple } from './contract';
 import { diffPageDirectories, type ResidentPageDirectory } from './resident-pages';
 import type {
@@ -12,16 +13,10 @@ import type {
 	Ws6ValidationRegionSummary,
 	Ws6ValidationRegions,
 } from './ws6-adaptive-mesh';
-import type { Ws6ProductionPlan } from './ws6-allocation';
 import { keptTopologyBytes, type Ws6KeptTopologies } from './ws6-reconstruction';
 
-export type KeptPlanningStats = {
-	readonly reusedCharts: number;
-	readonly rebuiltCharts: number;
-	readonly visitedLeaves: number;
-	readonly totalLeaves: number;
-	readonly sealedReused: boolean;
-};
+/** Cells of regions told between two pauses. */
+const INCIDENCE_STEP = 4_096;
 
 export type KeptPlanningState = {
 	readonly directory: ResidentPageDirectory;
@@ -41,9 +36,6 @@ export type KeptPlanningState = {
 	readonly regionSummarySignature?: string | null;
 	/** Retained operator topologies when mesh directory is unchanged across edits/Undo. */
 	readonly topologies?: Ws6KeptTopologies | null;
-	/** Last sealed production plan and its canonical input key. */
-	readonly sealedKey: string | null;
-	readonly sealedPlan: Ws6ProductionPlan | null;
 	readonly bytes: number;
 };
 
@@ -68,18 +60,27 @@ function chartRevisionsOf(directory: ResidentPageDirectory): Map<string, number>
  * Unchanged charts reuse their immutable footprint arrays in O(1) without visiting their leaves.
  * Output set and per-footprint fields are identical to `fixedWs6DisplayFootprintSteps`.
  */
-export function incrementalDisplayFootprints(
-	directory: ResidentPageDirectory,
-	edgeM: number,
-	previous: KeptPlanningState | null,
-): {
+type KeptFootprints = {
 	readonly footprints: readonly Ws6DisplayFootprint[];
 	readonly footprintsByChart: Map<string, readonly Ws6DisplayFootprint[]>;
 	readonly chartRevision: Map<string, number>;
 	readonly reusedCharts: number;
 	readonly rebuiltCharts: number;
 	readonly visitedLeaves: number;
-} {
+};
+
+/** Leaves that are put into their footprints between two pauses. */
+const FOOTPRINT_STEP = 1024;
+
+export const incrementalDisplayFootprints = (
+	...given: Parameters<typeof incrementalDisplayFootprintsSteps>
+): KeptFootprints => drainSteps(incrementalDisplayFootprintsSteps(...given));
+
+export function* incrementalDisplayFootprintsSteps(
+	directory: ResidentPageDirectory,
+	edgeM: number,
+	previous: KeptPlanningState | null,
+): Generator<void, KeptFootprints, void> {
 	const chartRevision = chartRevisionsOf(directory);
 	const footprintsByChart = new Map<string, readonly Ws6DisplayFootprint[]>();
 	if (!(Number.isFinite(edgeM) && edgeM > 0)) {
@@ -133,7 +134,7 @@ export function incrementalDisplayFootprints(
 			const page = directory.pages[pageIds[pk]!]!;
 			for (let lk = page.leafStart; lk < page.leafEnd; lk++) {
 				const li = directory.pageLeaves[lk]!;
-				visitedLeaves++;
+				if (++visitedLeaves % FOOTPRINT_STEP === 0) yield;
 				const u = directory.leafCentroids[2 * li]!;
 				const v = directory.leafCentroids[2 * li + 1]!;
 				const i = Math.floor(u / edgeM);
@@ -170,16 +171,28 @@ export function incrementalDisplayFootprints(
  * Build bidirectional objective <-> support incidence maps from validation region definitions.
  * Enables O(dirty leaves) invalidation of affected objectives on subsequent edits.
  */
-export function buildObjectiveIncidence(
+export const buildObjectiveIncidence = (regions: Parameters<typeof incidenceSteps>[0]) =>
+	drainSteps(incidenceSteps(regions));
+
+function* incidenceSteps(
 	regions: readonly { readonly regionId: string; readonly leafIds: readonly string[] }[],
-): {
-	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
-	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
-} {
+): Generator<
+	void,
+	{
+		readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
+		readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+	},
+	void
+> {
 	const leafMap = new Map<string, string[]>();
 	const regionToLeaves = new Map<string, readonly string[]>();
+	let told = 0;
 	for (const r of regions) {
 		regionToLeaves.set(r.regionId, r.leafIds);
+		if ((told += r.leafIds.length) > INCIDENCE_STEP) {
+			told = 0;
+			yield;
+		}
 		for (const leafId of r.leafIds) {
 			let list = leafMap.get(leafId);
 			if (!list) leafMap.set(leafId, (list = []));
@@ -194,17 +207,26 @@ export function buildObjectiveIncidence(
  * Reuses the previous incidence maps in O(1) when validation regions are unchanged, and otherwise
  * updates only the regions touched by dirty leaves or changed region memberships.
  */
-export function incrementalObjectiveIncidence(
+export const incrementalObjectiveIncidence = (
+	...given: Parameters<typeof incrementalObjectiveIncidenceSteps>
+) => drainSteps(incrementalObjectiveIncidenceSteps(...given));
+
+/** The same in small steps. */
+export function* incrementalObjectiveIncidenceSteps(
 	regions: Ws6ValidationRegions,
 	directory: ResidentPageDirectory,
 	previous: KeptPlanningState | null,
-): {
-	readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
-	readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
-	readonly dirtyObjectives: ReadonlySet<string>;
-	readonly reusedRegions: number;
-	readonly rebuiltRegions: number;
-} {
+): Generator<
+	void,
+	{
+		readonly leafToRegions: ReadonlyMap<string, readonly string[]>;
+		readonly regionToLeaves: ReadonlyMap<string, readonly string[]>;
+		readonly dirtyObjectives: ReadonlySet<string>;
+		readonly reusedRegions: number;
+		readonly rebuiltRegions: number;
+	},
+	void
+> {
 	if (previous && previous.validationRegions === regions) {
 		return {
 			leafToRegions: previous.leafToRegions,
@@ -215,7 +237,7 @@ export function incrementalObjectiveIncidence(
 		};
 	}
 	if (!previous || previous.regionToLeaves.size === 0) {
-		const built = buildObjectiveIncidence(regions.regions);
+		const built = yield* incidenceSteps(regions.regions);
 		return {
 			...built,
 			dirtyObjectives: new Set(regions.regions.map((r) => r.regionId)),
@@ -337,7 +359,6 @@ export function keptPlanningBytes(state: KeptPlanningState | null): number {
 		: 0;
 	const summaryBytes = state.regionSummariesById ? 160 * state.regionSummariesById.size : 0;
 	const patchBytes = state.leafPatchKeys ? 48 * Object.keys(state.leafPatchKeys).length : 0;
-	const sealedBytes = state.sealedKey ? 2 * state.sealedKey.length + 4096 : 0;
 	return (
 		128 * fpCount +
 		64 * state.chartRevision.size +
@@ -347,7 +368,6 @@ export function keptPlanningBytes(state: KeptPlanningState | null): number {
 		validationBytes +
 		summaryBytes +
 		patchBytes +
-		sealedBytes +
 		4096
 	);
 }

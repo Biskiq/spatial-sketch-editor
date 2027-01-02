@@ -23,6 +23,8 @@ export const LIST_ROWS = { both: AIM_CUT, straight: AIM_CUT / 2 } as const;
 export const MOST_PANES = 1023;
 
 const BINS = 12;
+/** Patches looked at between two pauses. */
+const STEP = 1024;
 
 type Bounds = {
 	readonly low: Vec3;
@@ -131,7 +133,10 @@ export function* buildAimTreeSteps({
 		each((k) => Math.round(2 * normals[3 * i + k]!)).reduce((sum, v) => sum * 5 + v + 2, 0);
 
 	/** The two parts to split patches into. */
-	function split(list: readonly number[], whole: Bounds): [number[], number[]] {
+	function* split(
+		list: readonly number[],
+		whole: Bounds,
+	): Generator<undefined, [number[], number[]], undefined> {
 		// Surfaces that face different ways send their light to different places.
 		const ways = [...new Set(list.map(facing))].sort((a, b) => a - b);
 		if (ways.length > 1) {
@@ -142,6 +147,7 @@ export function* buildAimTreeSteps({
 		let best = Number.POSITIVE_INFINITY;
 		let side: ((i: number) => boolean) | null = null;
 		for (const k of [0, 1, 2] as const) {
+			if (list.length >= STEP) yield;
 			let [low, high] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
 			for (const i of list) {
 				low = Math.min(low, centre(i, k));
@@ -171,9 +177,13 @@ export function* buildAimTreeSteps({
 	}
 
 	let used = 0;
+	let seen = 0;
 	function* make(list: readonly number[]): Generator<undefined, void, undefined> {
 		const at = used++;
-		if (at % 64 === 0) yield;
+		if ((seen += list.length) >= STEP) {
+			seen = 0;
+			yield;
+		}
 		let whole: Bounds | null = null;
 		const light: [number, number, number] = [0, 0, 0];
 		const normal: [number, number, number] = [0, 0, 0];
@@ -189,7 +199,7 @@ export function* buildAimTreeSteps({
 		let second = -2 - list[0]!;
 		if (list.length === 1) leafOf[list[0]!] = at;
 		else {
-			const [a, b] = split(list, whole!);
+			const [a, b] = yield* split(list, whole!);
 			yield* make(a);
 			second = used;
 			yield* make(b);

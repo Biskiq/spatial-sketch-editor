@@ -178,6 +178,8 @@ export type OpticalCapacityStats = {
 	cacheCount: number;
 	lastRefusal: CapacityRefusal | null;
 	owners: Record<string, CapacityBytes>;
+	/** Of that, the scratch of jobs, which is all given back when the last one leaves. */
+	scratchOwners: Record<string, CapacityBytes>;
 };
 
 const valid = (bytes: CapacityBytes) =>
@@ -253,6 +255,7 @@ type LiveEntry = {
 	residencyClass: CapacityResidencyClass;
 	gpu: number;
 	cpu: number;
+	tag: string | null;
 };
 
 type CacheEntry = {
@@ -670,9 +673,10 @@ export function createOpticalCapacity(
 		owner: string,
 		request: CapacityBytes,
 		residencyClass: CapacityResidencyClass,
+		tag: string | null = null,
 	): CapacityLease {
 		reservations += 1;
-		const entry: LiveEntry = { owner, residencyClass, gpu: 0, cpu: 0 };
+		const entry: LiveEntry = { owner, residencyClass, gpu: 0, cpu: 0, tag };
 		live.add(entry);
 		charge(entry, request, residencyClass);
 		let released = false;
@@ -772,10 +776,11 @@ export function createOpticalCapacity(
 		return { ok: false, refusal };
 	}
 
-	function admitTimeline(
+	function admitTimelineWithTag(
 		owner: string,
 		timeline: readonly CapacityTimelinePhase[],
 		admitOptions: { readonly allowEviction?: boolean } = {},
+		tag: string | null = null,
 	): CapacityTimelineAdmission {
 		if (timeline.length === 0) {
 			throw new RangeError('capacity timeline must contain at least one phase');
@@ -814,7 +819,7 @@ export function createOpticalCapacity(
 		const evicted = room?.evicted ?? [];
 		const first = timeline[0]!;
 		const initialClass = first.residencyClass ?? 'job-scratch';
-		const entry: LiveEntry = { owner, residencyClass: initialClass, gpu: 0, cpu: 0 };
+		const entry: LiveEntry = { owner, residencyClass: initialClass, gpu: 0, cpu: 0, tag };
 		reservations += 1;
 		live.add(entry);
 		charge(entry, first.bytes, initialClass);
@@ -962,7 +967,55 @@ export function createOpticalCapacity(
 		};
 	}
 
-	return {
+	function reserveWithTag(
+		owner: string,
+		asked: CapacityRequest,
+		residencyClass: CapacityResidencyClass = 'committed-optical',
+		savesMs = 0,
+		patient = false,
+		tag: string | null = null,
+	): CapacityLease | null {
+		const bytesNow = () => {
+			const bytes = typeof asked === 'function' ? asked(NONE_GONE) : asked;
+			if (!valid(bytes)) throw new RangeError('capacity request must be finite and non-negative');
+			return bytes;
+		};
+		const first = bytesNow();
+		stretch(first.gpu, first.cpu, residencyClass);
+		const room = admits(asked, residencyClass, savesMs, patient);
+		const request = bytesNow();
+		if (!room) {
+			refusals += 1;
+			const refusal = makeRefusal('reserve', owner, request.gpu, request.cpu, 0, 0, residencyClass);
+			lastRefusal = refusal;
+			emit({ kind: 'reserve', owner, ok: false, residencyClass, request, refusal });
+			return null;
+		}
+		const lease = open(owner, request, residencyClass, tag);
+		emit({ kind: 'reserve', owner, ok: true, residencyClass, request });
+		return lease;
+	}
+
+	function requireWithTag(
+		owner: string,
+		request: CapacityBytes,
+		residencyClass: CapacityResidencyClass = 'pinned-structural',
+		tag: string | null = null,
+	): CapacityLease {
+		if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
+		const ok = roomFor(request.gpu, request.cpu, residencyClass);
+		if (!ok) {
+			overruns += 1;
+			lastRefusal = makeRefusal('require', owner, request.gpu, request.cpu, 0, 0);
+		}
+		const lease = open(owner, request, residencyClass, tag);
+		emit({ kind: 'require', owner, ok, residencyClass, request });
+		return lease;
+	}
+
+	const base = {
+		/** All scoped views of this pool share one object-charge registry. */
+		ledgerIdentity: Object.freeze({}),
 		/**
 		 * Reserve before dispatch; `null` is pressure (nothing is charged). A cache that says how much
 		 * time it saves may take the place of caches that save less for their bytes. Nothing is evicted
@@ -976,33 +1029,7 @@ export function createOpticalCapacity(
 			/** Whether this is asked again once `settled`: then no more is evicted than makes the room by then. */
 			patient = false,
 		): CapacityLease | null {
-			const bytesNow = () => {
-				const bytes = typeof asked === 'function' ? asked(NONE_GONE) : asked;
-				if (!valid(bytes)) throw new RangeError('capacity request must be finite and non-negative');
-				return bytes;
-			};
-			const first = bytesNow();
-			stretch(first.gpu, first.cpu, residencyClass);
-			const room = admits(asked, residencyClass, savesMs, patient);
-			const request = bytesNow();
-			if (!room) {
-				refusals += 1;
-				const refusal = makeRefusal(
-					'reserve',
-					owner,
-					request.gpu,
-					request.cpu,
-					0,
-					0,
-					residencyClass,
-				);
-				lastRefusal = refusal;
-				emit({ kind: 'reserve', owner, ok: false, residencyClass, request, refusal });
-				return null;
-			}
-			const lease = open(owner, request, residencyClass);
-			emit({ kind: 'reserve', owner, ok: true, residencyClass, request });
-			return lease;
+			return reserveWithTag(owner, asked, residencyClass, savesMs, patient, null);
 		},
 		/** When all that was evicted so far is no longer charged; `null` where none is. */
 		settled: (): Promise<unknown> | null => (leaving.size ? Promise.all(leaving.keys()) : null),
@@ -1016,21 +1043,19 @@ export function createOpticalCapacity(
 			request: CapacityBytes,
 			residencyClass: CapacityResidencyClass = 'pinned-structural',
 		): CapacityLease {
-			if (!valid(request)) throw new RangeError('capacity request must be finite and non-negative');
-			const ok = roomFor(request.gpu, request.cpu, residencyClass);
-			if (!ok) {
-				overruns += 1;
-				lastRefusal = makeRefusal('require', owner, request.gpu, request.cpu, 0, 0);
-			}
-			const lease = open(owner, request, residencyClass);
-			emit({ kind: 'require', owner, ok, residencyClass, request });
-			return lease;
+			return requireWithTag(owner, request, residencyClass, null);
 		},
 		/**
 		 * Admit an ordered phase timeline with dry-run GreedyDual-Size eviction of
 		 * unpinned reproducible caches before mutating state (C12/C17).
 		 */
-		admitTimeline,
+		admitTimeline(
+			owner: string,
+			timeline: readonly CapacityTimelinePhase[],
+			admitOptions: { readonly allowEviction?: boolean } = {},
+		): CapacityTimelineAdmission {
+			return admitTimelineWithTag(owner, timeline, admitOptions, null);
+		},
 		/**
 		 * Register an evictable reproducible cache entry (receiver geometry,
 		 * relightable source channels, etc.) for dry-run GreedyDual-Size eviction.
@@ -1120,10 +1145,16 @@ export function createOpticalCapacity(
 		others: (): CapacityBytes => others(),
 		stats(): OpticalCapacityStats {
 			const owners: Record<string, { gpu: number; cpu: number }> = {};
-			for (const { owner, gpu, cpu } of live) {
+			const scratchOwners: Record<string, { gpu: number; cpu: number }> = {};
+			for (const { owner, gpu, cpu, residencyClass } of live) {
 				const total = (owners[owner] ??= { gpu: 0, cpu: 0 });
 				total.gpu += gpu;
 				total.cpu += cpu;
+				if (residencyClass === 'job-scratch' && (gpu || cpu)) {
+					const scratch = (scratchOwners[owner] ??= { gpu: 0, cpu: 0 });
+					scratch.gpu += gpu;
+					scratch.cpu += cpu;
+				}
 			}
 			return {
 				limits: { ...current },
@@ -1149,9 +1180,94 @@ export function createOpticalCapacity(
 				cacheCount: caches.size,
 				lastRefusal,
 				owners,
+				scratchOwners,
 			};
 		},
+		/** Live `job-scratch` bytes owned by a specific scope tag. */
+		scratchFor(tag: string): {
+			readonly gpu: number;
+			readonly cpu: number;
+			readonly owners: Record<string, CapacityBytes>;
+		} {
+			let gpu = 0;
+			let cpu = 0;
+			const owners: Record<string, { gpu: number; cpu: number }> = {};
+			for (const entry of live) {
+				if (entry.residencyClass !== 'job-scratch' || entry.tag !== tag) continue;
+				if (!entry.gpu && !entry.cpu) continue;
+				gpu += entry.gpu;
+				cpu += entry.cpu;
+				const own = (owners[entry.owner] ??= { gpu: 0, cpu: 0 });
+				own.gpu += entry.gpu;
+				own.cpu += entry.cpu;
+			}
+			return { gpu, cpu, owners };
+		},
+		/** Live `job-scratch` grouped by non-null scope tag. */
+		scratchByTag(): Record<
+			string,
+			{ readonly gpu: number; readonly cpu: number; readonly owners: Record<string, CapacityBytes> }
+		> {
+			const byTag: Record<
+				string,
+				{ gpu: number; cpu: number; owners: Record<string, { gpu: number; cpu: number }> }
+			> = {};
+			for (const entry of live) {
+				if (entry.residencyClass !== 'job-scratch' || entry.tag === null) continue;
+				if (!entry.gpu && !entry.cpu) continue;
+				const bucket = (byTag[entry.tag] ??= { gpu: 0, cpu: 0, owners: {} });
+				bucket.gpu += entry.gpu;
+				bucket.cpu += entry.cpu;
+				const own = (bucket.owners[entry.owner] ??= { gpu: 0, cpu: 0 });
+				own.gpu += entry.gpu;
+				own.cpu += entry.cpu;
+			}
+			return byTag;
+		},
+		/** Reassign ownership tag on live leases (e.g. when a continuation adopts an early look). */
+		retag(
+			fromTag: string,
+			toTag: string | null,
+			options?: { readonly onlyJobScratch?: boolean; readonly onlyWithCpu?: boolean },
+		): number {
+			let moved = 0;
+			for (const entry of live) {
+				if (entry.tag !== fromTag) continue;
+				if (options?.onlyJobScratch && entry.residencyClass !== 'job-scratch') continue;
+				if (options?.onlyWithCpu && entry.cpu <= 0) continue;
+				entry.tag = toTag;
+				moved += 1;
+			}
+			return moved;
+		},
 	};
+
+	type ScopedLedger = typeof base & {
+		/**
+		 * Return a view backed by this exact ledger that tags newly created leases
+		 * with `tag` (static string or dynamic getter evaluated at reservation time).
+		 */
+		scoped(tag: string | (() => string | null)): ScopedLedger;
+	};
+
+	const scoped = (tag: string | (() => string | null)): ScopedLedger => {
+		const resolveTag = () => (typeof tag === 'function' ? tag() : tag);
+		return {
+			...base,
+			reserve(owner, asked, residencyClass = 'committed-optical', savesMs = 0, patient = false) {
+				return reserveWithTag(owner, asked, residencyClass, savesMs, patient, resolveTag());
+			},
+			require(owner, request, residencyClass = 'pinned-structural') {
+				return requireWithTag(owner, request, residencyClass, resolveTag());
+			},
+			admitTimeline(owner, timeline, admitOptions = {}) {
+				return admitTimelineWithTag(owner, timeline, admitOptions, resolveTag());
+			},
+			scoped,
+		};
+	};
+
+	return { ...base, scoped };
 }
 
 export type OpticalCapacity = ReturnType<typeof createOpticalCapacity>;

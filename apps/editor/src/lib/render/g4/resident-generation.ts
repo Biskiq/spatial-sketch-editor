@@ -496,7 +496,16 @@ export function createCausticGenerationStore(observer?: (event: CausticGeneratio
 				},
 			};
 		}
-		const { descriptor } = buildEntry(outcome, epoch, bytes, reflectance, lease);
+		let descriptor: CausticGenerationDescriptor;
+		try {
+			descriptor = buildEntry(outcome, epoch, bytes, reflectance, lease).descriptor;
+		} catch (error) {
+			// What came to be of it goes, with its memory: the one before it stays the only one.
+			const failed = [...entries.values()].filter((entry) => !sameEpochExisting.includes(entry));
+			if (failed.length === 0) lease?.release();
+			for (const entry of failed) releaseEntry(entry, 'install-failed');
+			throw error;
+		}
 		for (const old of sameEpochExisting) {
 			releaseEntry(old, 'superseded');
 		}

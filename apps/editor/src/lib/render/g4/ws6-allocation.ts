@@ -1480,6 +1480,8 @@ export type Ws6ProgressInput = {
 	readonly droppedCandidates?: number;
 	readonly unresolvedStrata?: number;
 	readonly coverageKey?: string;
+	/** More is to be appended to this plan: whatever is committed of it ends nothing. */
+	readonly provisional?: boolean;
 	readonly unresolvedDiscovery?: boolean;
 	readonly unsupportedUncertainty?: boolean;
 	readonly unqualifiedCoverage?: boolean;
@@ -1623,7 +1625,7 @@ export function evaluateWs6Progress(input: Ws6ProgressInput): Ws6ProgressResult 
 	const reasons: string[] = [];
 	if (!anyCommitted) {
 		state = 'first';
-	} else if (!allTargetsMet) {
+	} else if (!allTargetsMet || input.provisional === true) {
 		state = 'refining';
 	} else {
 		// Final barrier: evaluate terminal limited reasons from frozen targets.

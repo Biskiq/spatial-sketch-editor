@@ -45,6 +45,8 @@ import {
 	type Ws6MilestoneReply,
 	type Ws6MilestoneRequest,
 	ws6PublishedReplyFlags,
+	ws6BaseRequest,
+	type Ws6BaseIds,
 } from '../g4/ws6-delivery';
 import { compactIdentity, transferableCausticReport } from '../g4/ws6-transfer-report';
 import type { CausticNavigationOutcome } from '../g4/navigation-display';
@@ -62,15 +64,10 @@ import {
 	type CausticResidentPublished,
 } from '../g4/resident-generation';
 import { createGpuPatchRays } from '../gpu-photons/patch-rays';
-import {
-	createGpuD1Solver,
-	exactFp64ResidualCheck,
-	packD1OperatorForGpu,
-	type GpuD1Solver,
-	type PackedGpuD1Operator,
-} from '../gpu-photons/resident-d1-gpu';
+import { createD1Projection } from '../gpu-photons/resident-d1-gpu';
 import { createGpuTransport } from '../gpu-photons/transport-help';
 import { openDevice } from '../gpu-view/device';
+import { keepDevice } from './device-port';
 import { closeTables } from '../gpu-view/shared-tables';
 import { createGpuView } from '../gpu-view/tile-gpu';
 import { createTraceHost } from '../transport/host';
@@ -87,7 +84,7 @@ import {
 	type BoundedWorkerHostPort,
 	type PayloadPageMeta,
 } from './bounded-worker-host';
-import { runCooperativeBatches } from './cooperative';
+import { createSliceClock, runCooperativeBatches, runCooperativeSteps } from './cooperative';
 import { yieldCooperative, yieldToAll } from './yield';
 import {
 	createOpticalCapacity,
@@ -101,7 +98,7 @@ import {
 	workingTarget,
 	readHostDeviceMemory,
 } from './resource-policy';
-import { decodePayload } from './payload';
+import { decodePayload, decodePayloadSteps } from './payload';
 import { queryOpticalScene } from './query';
 import { OpticalScene } from './scene';
 import {
@@ -117,6 +114,7 @@ import {
 	type CausticNavigationInput,
 	type CausticStatusInput,
 	type CausticWorkerExit,
+	type CausticWorkerJobKind,
 	type CausticWorkerStatus,
 	type DiffuseInput,
 	type LiveKitInput,
@@ -182,6 +180,17 @@ function input<T>(context: BoundedProductContext): T {
 	return decodePayload<T>(context.input, context.inputBuffers);
 }
 
+/** `input`, in tasks of a bounded length; `null` once nobody waits for the product any more. */
+async function inputInTurns<T>(context: BoundedProductContext): Promise<T | null> {
+	if (context.input === undefined) throw new Error('missing-product-input');
+	const decoded = await runCooperativeSteps(
+		decodePayloadSteps<T>(context.input, context.inputBuffers),
+		createSliceClock(),
+		() => context.signal.aborted,
+	);
+	return decoded && !context.signal.aborted ? decoded.value : null;
+}
+
 export type SceneHostOptions = {
 	/** Optional initial capacity limits (defaults to tier-detected floor/sub-floor limits). */
 	readonly capacityLimits?: CapacityLimits;
@@ -189,6 +198,8 @@ export type SceneHostOptions = {
 	readonly spawnTileWorker?: () => TileWorkerLike;
 	/** The device that everything here runs on; a device of its own otherwise. */
 	readonly openDevice?: typeof openDevice;
+	/** Whether the device that this worker was given is lost, and no other is there yet. */
+	readonly deviceLost?: () => boolean;
 };
 
 const CAPACITY_REFUSED = 'capacity-admission-refused';
@@ -258,17 +269,28 @@ export function createSceneHost(
 		observers.onCausticGeneration?.(event);
 	});
 	/** One device for all that runs on the GPU here; opened anew after it was lost. */
-	let opened: ReturnType<typeof openDevice> | null = null;
-	const device = () => {
-		opened ??= (hostOptions.openDevice ?? openDevice)().then((made) => {
-			void made?.lost.then(() => {
-				opened = null;
-			});
-			return made;
-		});
-		return opened;
+	const device = keepDevice(hostOptions.openDevice ?? openDevice);
+	/**
+	 * A solve that was meant for the GPU is not done without it while its device is being replaced: the
+	 * host has no room for all of it. Where the Canvas never had one, the host's own solve is meant.
+	 */
+	const deviceLost = () =>
+		resolveG4ExecutionMode() !== 'incumbent' && (hostOptions.deviceLost?.() ?? false);
+	const CAUSTIC_TAG_PREFIX = 'caustic:';
+	const causticTag = (tokenId: number): string => `${CAUSTIC_TAG_PREFIX}${tokenId}`;
+	/** Active caustic solve token scope for explicit `job-scratch` ownership attribution. */
+	let activeCausticTag: string | null = null;
+	/** Fallback tag for background `traceAhead` work running between `allocate`/`milestone` steps. */
+	let lookOwnerTag: string | null = null;
+	const fallbackCausticTag = (): string | null => {
+		if (lookOwnerTag) return lookOwnerTag;
+		for (const cont of activeContinuations.values()) return cont.ownerTag;
+		return null;
 	};
-	const gpuPhotons = hostOptions.spawnTileWorker ? createGpuTransport({ capacity, device }) : null;
+	const causticCapacity = capacity.scoped(() => activeCausticTag ?? fallbackCausticTag());
+	const gpuPhotons = hostOptions.spawnTileWorker
+		? createGpuTransport({ capacity: causticCapacity, device })
+		: null;
 	const tileHelpers = hostOptions.spawnTileWorker
 		? createTileHelpers({
 				spawn: hostOptions.spawnTileWorker,
@@ -277,109 +299,24 @@ export function createSceneHost(
 			})
 		: null;
 	const gpuRays = hostOptions.spawnTileWorker ? createGpuPatchRays({ capacity, device }) : null;
-	let gpuD1Opening: Promise<GpuD1Solver | null> | null = null;
-	let gpuD1Ref: GpuD1Solver | null = null;
-	const packedD1Cache = new WeakMap<
-		object,
-		{ readonly send: Float64Array; readonly packed: PackedGpuD1Operator }
-	>();
-	const openGpuD1 = (): Promise<GpuD1Solver | null> => {
-		gpuD1Opening ??= device()
-			.then((dev) => (dev ? createGpuD1Solver(dev, capacity) : null))
-			.then((solver) => {
-				gpuD1Ref = solver;
-				if (solver) {
-					void solver.device.lost.then(() => {
-						solver.release();
-						if (gpuD1Ref === solver) gpuD1Ref = null;
-						gpuD1Opening = null;
-					});
-				}
-				return solver;
-			})
-			.catch(() => null);
-		return gpuD1Opening;
-	};
-	const gpuCoupledD1Solve: Parameters<typeof createDiffuseHost>[3] = hostOptions.spawnTileWorker
-		? async ({ operator, send, rho, h0, seed, causticRhs, tolerance, maxSweeps }) => {
-				if (resolveG4ExecutionMode() === 'incumbent') return null;
-				// Lossless components fall back to exact CPU withholding logic.
-				for (let k = 0; k < send.length; k++) if (send[k]! >= 1 - 1e-12) return null;
-				const solver = await openGpuD1();
-				if (!solver) return null;
-				let cached = packedD1Cache.get(operator);
-				if (
-					!cached ||
-					cached.send.length !== send.length ||
-					cached.send.some((v, i) => v !== send[i])
-				) {
-					const packed = packD1OperatorForGpu(operator, send);
-					if (!(packed.q < 1)) return null;
-					cached = { send: Float64Array.from(send), packed };
-					packedD1Cache.set(operator, cached);
-				}
-				const b = new Float64Array(3 * operator.n);
-				for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]! + causticRhs[k]!;
-				const gpuSol = await solver.solve({
-					packed: cached.packed,
-					b,
-					seed,
-					tolerance,
-					maxIterations: Math.max(64, maxSweeps),
-				});
-				if (!gpuSol || !gpuSol.certified) return null;
-				// Verify exact FP64 residual & local settling so GPU coupled D1 meets identical guarantees.
-				const fp64Check = exactFp64ResidualCheck(
-					operator,
-					send,
-					b,
-					gpuSol.x,
-					cached.packed.w,
-					cached.packed.q,
-					cached.packed.peakWeight,
-				);
-				let peak = 0;
-				for (let k = 0; k < gpuSol.x.length; k++) peak = Math.max(peak, Math.abs(gpuSol.x[k]!));
-				const target = tolerance * Math.max(peak, 1e-30);
-				if (!(fp64Check.exactBound <= target)) return null;
-				return {
-					x: gpuSol.x,
-					residual: fp64Check.residualInf,
-					bound: Math.max(gpuSol.certifiedBound, fp64Check.exactBound),
-					q: cached.packed.q,
-					sweeps: gpuSol.iterations,
-					status: 'converged',
-					settledLocally: fp64Check.residualInf <= tolerance * Math.max(peak, 1e-30),
-					withheld: new Uint8Array(operator.n),
-					multigrid: null,
-					milliseconds: gpuSol.milliseconds,
-				};
-			}
-		: undefined;
+	const gpuD1 = hostOptions.spawnTileWorker ? createD1Projection(device, causticCapacity) : null;
 	const diffuse = createDiffuseHost(
 		scene,
 		tileHelpers && gpuRays
 			? () => gpuRays.begin(scene, () => tileHelpers.beginPoints(scene))
 			: undefined,
 		capacity,
-		gpuCoupledD1Solve,
 	);
 	const designs = createDesignStore(capacity);
 	const pilotRepair = createPilotRepairCache(capacity);
 	const planarAhead = createPlanarAhead();
 	const lanes = createKeptLanes(capacity);
 	const overlaps = createKeptOverlaps(capacity);
-	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined =
-		hostOptions.spawnTileWorker
-			? async (projInput) => {
-					if (resolveG4ExecutionMode() === 'incumbent') return null;
-					const solver = await openGpuD1();
-					if (!solver) return null;
-					return solver.projectQToPatchesFull(projInput);
-				}
-			: undefined;
+	const gpuProjectQToPatches: import('../g4/caustic-rhs').GpuProjectQToPatches | undefined = gpuD1
+		? async (asked) => (resolveG4ExecutionMode() === 'incumbent' ? null : gpuD1.project(asked))
+		: undefined;
 	const producing = {
-		capacity,
+		capacity: causticCapacity,
 		relightable: relightStore,
 		designs,
 		pilotRepair,
@@ -407,14 +344,27 @@ export function createSceneHost(
 	/** The first look of the plan that is being made, or that was made last and is not opened yet. */
 	let look: CausticLook | null = null;
 	let unclaimed: ReturnType<typeof setTimeout> | null = null;
-	const takeLook = (): CausticLook | null => {
+	const takeLook = (): { readonly look: CausticLook; readonly ownerTag: string | null } | null => {
 		if (unclaimed !== null) clearTimeout(unclaimed);
 		unclaimed = null;
 		const taken = look;
+		const ownerTag = lookOwnerTag;
 		look = null;
-		return taken;
+		lookOwnerTag = null;
+		return taken ? { look: taken, ownerTag } : null;
 	};
-	const endLook = () => takeLook()?.end();
+	/** Settles once every look that was ended has let go, whoever ended it. */
+	let looksGone: Promise<unknown> = Promise.resolve();
+	const endLook = () => {
+		const taken = takeLook();
+		if (taken) looksGone = Promise.all([looksGone, taken.look.end()]);
+		return looksGone;
+	};
+	/** Planar light that nobody wants any more, until the helpers have let go of it too. */
+	const endPlanarAhead = () => {
+		planarAhead.drop();
+		return planarAhead.gone();
+	};
 	const dropDesign = () => {
 		designing?.end();
 		designing = null;
@@ -471,13 +421,18 @@ export function createSceneHost(
 	type ActiveContinuation = {
 		readonly continuationId: string;
 		readonly epoch: Epoch;
-		readonly plan: Ws6ProductionPlan;
-		readonly planKey: string;
+		/** A base's plan, until the whole plan has extended it. */
+		plan: Ws6ProductionPlan;
+		planKey: string;
+		/** Its first step was traced as a base: nothing of it is final before it is extended. */
+		provisional?: boolean;
 		readonly physicalKey: string;
 		readonly realizationKey: string;
 		readonly epochKey: string;
 		readonly captureKey: string;
 		readonly continuation: CausticContinuation;
+		/** Explicit capacity ownership tag for continuation-lived `job-scratch` leases. */
+		ownerTag: string;
 		step: number;
 		stopped: boolean;
 		stopReason: string | null;
@@ -490,6 +445,7 @@ export function createSceneHost(
 	let causticActive: {
 		tokenId: number;
 		epoch: Epoch;
+		kind: CausticWorkerJobKind;
 		startedAtMs: number;
 		token: CausticToken;
 	} | null = null;
@@ -501,27 +457,49 @@ export function createSceneHost(
 		if (!token.stopped) token.stopObservedAtMs ??= workerEpochMs();
 		token.stopped = true;
 	};
-	const jobScratchNow = (): { gpu: number; cpu: number } => {
-		const bytes = capacity.stats().byClass['job-scratch'];
-		return { gpu: bytes.gpu, cpu: bytes.cpu };
-	};
-	const recordCausticExit = (token: CausticToken, epoch: Epoch, aborted: boolean): void => {
+	const recordCausticExit = (
+		token: CausticToken,
+		epoch: Epoch,
+		aborted: boolean,
+		kind: CausticWorkerJobKind,
+	): void => {
 		const exitedAtMs = workerEpochMs();
+		const stats = capacity.stats();
+		const own = capacity.scratchFor(causticTag(token.id));
 		causticExits += 1;
 		causticLastExit = {
 			serial: causticExits,
 			tokenId: token.id,
 			epoch,
+			kind,
 			aborted,
 			stopObservedAtMs: token.stopObservedAtMs ?? (aborted ? exitedAtMs : null),
 			producerExitedAtMs: exitedAtMs,
-			jobScratchAtExit: jobScratchNow(),
+			jobScratchAtExit: {
+				gpu: stats.byClass['job-scratch'].gpu,
+				cpu: stats.byClass['job-scratch'].cpu,
+			},
+			scratchOwnersAtExit: stats.scratchOwners,
+			tokenScratchAtExit: { gpu: own.gpu, cpu: own.cpu },
+			tokenScratchOwnersAtExit: own.owners,
 		};
 		causticRecentExits.push(causticLastExit);
 		if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
 		causticActive = null;
+		activeCausticTag = null;
 	};
 	function causticStatus(): CausticWorkerStatus {
+		const stats = capacity.stats();
+		const activeOwn =
+			causticActive === null ? null : capacity.scratchFor(causticTag(causticActive.tokenId));
+		const pendingRetirement: Record<number, { gpu: number; cpu: number }> = {};
+		for (const [tag, bytes] of Object.entries(capacity.scratchByTag())) {
+			if (!tag.startsWith(CAUSTIC_TAG_PREFIX)) continue;
+			const tokenId = Number(tag.slice(CAUSTIC_TAG_PREFIX.length));
+			if (!Number.isFinite(tokenId)) continue;
+			if (causticActive !== null && tokenId === causticActive.tokenId) continue;
+			pendingRetirement[tokenId] = { gpu: bytes.gpu, cpu: bytes.cpu };
+		}
 		return {
 			active:
 				causticActive === null
@@ -529,10 +507,18 @@ export function createSceneHost(
 					: {
 							tokenId: causticActive.tokenId,
 							epoch: causticActive.epoch,
+							kind: causticActive.kind,
 							startedAtMs: causticActive.startedAtMs,
 							stopObservedAtMs: causticActive.token.stopObservedAtMs,
+							scratch: { gpu: activeOwn!.gpu, cpu: activeOwn!.cpu },
+							scratchOwners: activeOwn!.owners,
 						},
-			jobScratch: jobScratchNow(),
+			jobScratch: {
+				gpu: stats.byClass['job-scratch'].gpu,
+				cpu: stats.byClass['job-scratch'].cpu,
+			},
+			scratchOwners: stats.scratchOwners,
+			pendingRetirement,
 			lastExit: causticLastExit,
 			recentExits: causticRecentExits.slice(),
 			exits: causticExits,
@@ -762,7 +748,13 @@ export function createSceneHost(
 			} = effective.candidate;
 			effective = { ...effective, candidate: fullCandidate };
 		}
-		const installed = generations.installAtomic(effective, produced.epoch, { capacity });
+		let installed: ReturnType<typeof generations.installAtomic>;
+		try {
+			installed = generations.installAtomic(effective, produced.epoch, { capacity });
+		} catch (error) {
+			if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
+			throw error;
+		}
 		if (!installed.ok) {
 			if (retentionPinned && retentionId !== undefined) relightStore.unpinEntry(retentionId);
 			return {
@@ -922,7 +914,14 @@ export function createSceneHost(
 			causticResident += 1;
 			observers.onCausticResidency?.(causticResident);
 			let produced: CausticOutcome;
-			causticActive = { tokenId: token.id, epoch, startedAtMs: workerEpochMs(), token };
+			activeCausticTag = causticTag(token.id);
+			causticActive = {
+				tokenId: token.id,
+				epoch,
+				kind: 'caustic',
+				startedAtMs: workerEpochMs(),
+				token,
+			};
 			try {
 				produced = await produceCaustic(
 					scene,
@@ -945,20 +944,7 @@ export function createSceneHost(
 			} finally {
 				// `produceCaustic` has returned (its `finally` released the job-scratch
 				// lease); a replacement job cannot start until `token.settled`.
-				const exitedAtMs = workerEpochMs();
-				causticExits += 1;
-				causticLastExit = {
-					serial: causticExits,
-					tokenId: token.id,
-					epoch,
-					aborted: token.stopped || context.signal.aborted,
-					stopObservedAtMs: token.stopObservedAtMs ?? (context.signal.aborted ? exitedAtMs : null),
-					producerExitedAtMs: exitedAtMs,
-					jobScratchAtExit: jobScratchNow(),
-				};
-				causticRecentExits.push(causticLastExit);
-				if (causticRecentExits.length > CAUSTIC_RECENT_EXITS) causticRecentExits.shift();
-				causticActive = null;
+				recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'caustic');
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}
@@ -1016,7 +1002,7 @@ export function createSceneHost(
 				outcome = { ...produced, report: transferableCausticReport(produced.report).report };
 			} else outcome = produced;
 			emit(context, { outcome }, true);
-		} catch {
+		} catch (error) {
 			if (!context.signal.aborted)
 				emit(
 					context,
@@ -1025,7 +1011,7 @@ export function createSceneHost(
 							status: 'failed',
 							epoch,
 							reason: 'worker-caustic-error',
-							detail: 'resident-install-failed',
+							detail: `resident-install-failed: ${error instanceof Error ? error.message : String(error)}`,
 						} satisfies CausticResidentOutcome,
 					},
 					true,
@@ -1081,7 +1067,7 @@ export function createSceneHost(
 	 * generation is installed and no continuation is opened.
 	 */
 	async function causticAllocateProduct(context: BoundedProductContext): Promise<void> {
-		const { epoch, job, key, capacitySync } = input<CausticAllocateInput>(context);
+		const { epoch, job, key, capacitySync, base } = input<CausticAllocateInput>(context);
 		syncExternalCapacity(capacitySync);
 		releaseAllContinuations('superseded');
 		const id = context.token.id;
@@ -1105,13 +1091,31 @@ export function createSceneHost(
 			diffuse.cancel(token.id);
 		};
 		context.signal.addEventListener('abort', stop, { once: true });
+		/** The base, once its first look began; it answers why it has no light, if it has none. */
+		let tracing: Promise<string | null> | null = null;
 		try {
 			if (previous) await previous.settled;
-			if (!token.stopped && !context.signal.aborted && scene.current(epoch)) {
+			// Release any unclaimed early look from a prior naturally completed allocation before starting anew.
+			await endLook();
+			if (deviceLost()) {
+				// Not a failure of the solve, which would have the next one do with less.
+				reply = {
+					contract: WS6_ALLOCATION_REPLY_CONTRACT,
+					ok: false,
+					outcome: { status: 'cancelled', epoch, reason: 'gpu-device-lost' },
+				};
+			} else if (!token.stopped && !context.signal.aborted && scene.current(epoch)) {
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
-				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
+				activeCausticTag = causticTag(id);
+				causticActive = {
+					tokenId: id,
+					epoch,
+					kind: 'allocate',
+					startedAtMs: workerEpochMs(),
+					token,
+				};
 				try {
 					const planning = {
 						scene,
@@ -1146,7 +1150,12 @@ export function createSceneHost(
 										...producing,
 										beginLook(plan) {
 											void endLook();
+											lookOwnerTag = causticTag(id);
 											look = beginCausticLook({ ...planning, plan });
+											if (!base) return;
+											const early = takeLook();
+											// The continuation that follows is named by its own entry.
+											if (early) tracing = traceBase(context, early, planning, token, plan, base);
 										},
 									},
 								});
@@ -1193,7 +1202,22 @@ export function createSceneHost(
 							},
 						};
 				} finally {
-					recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
+					// Nor before its base has: both are this job, and what stops one stops the other.
+					const refused = await tracing;
+					if (refused && reply?.ok)
+						reply = { ...reply, labels: [...reply.labels, `ws6-base-refused:${refused}`] };
+					// A stopped plan has not left before the look it began has given back its memory.
+					const over = token.stopped || context.signal.aborted;
+					if (over || !reply?.ok) await endLook();
+					if (over) await endPlanarAhead();
+					// Nor before its base has: what no plan will come for is held by nobody else.
+					if (over)
+						for (const entry of [...activeContinuations.values()])
+							if (entry.provisional && entry.ownerTag === causticTag(id)) {
+								releaseEntry(entry, 'cancelled');
+								await entry.continuation.drain?.();
+							}
+					recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'allocate');
 				}
 			}
 		} finally {
@@ -1213,12 +1237,181 @@ export function createSceneHost(
 	}
 
 	/**
+	 * Walks one step of a live continuation and installs what it publishes. The entry is let go where
+	 * the step was stopped, refused or the last.
+	 */
+	async function walkStep(
+		context: BoundedProductContext,
+		entry: ActiveContinuation,
+		token: CausticToken,
+		epoch: Epoch,
+		request: Ws6MilestoneRequest,
+		plan: Ws6ProductionPlan,
+	): Promise<{
+		readonly reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null;
+		readonly deliveredGenerationId: string | null;
+	}> {
+		let reply: Ws6MilestoneReply<CausticMilestoneCandidate> | null = null;
+		let deliveredGenerationId: string | null = null;
+		const stopped = () => entry.stopped || token.stopped || context.signal.aborted;
+		entry.busy = true;
+		entry.token = token;
+		let outcome: CausticOutcome;
+		try {
+			outcome = await entry.continuation.runStep({
+				step: request.step,
+				ranges: request.ranges,
+				finalSeal: request.finalSeal,
+				d1Id: token.id,
+				stopped,
+			});
+		} catch (error) {
+			outcome = {
+				status: 'failed',
+				epoch,
+				reason: 'worker-caustic-error',
+				detail: error instanceof Error ? error.message : String(error),
+			};
+		}
+		entry.busy = false;
+		entry.token = null;
+		if (stopped()) {
+			letFieldGo(outcome);
+			releaseEntry(entry, entry.stopReason ?? 'cancelled');
+		} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
+			releaseEntry(entry, outcome.reason);
+		} else if (outcome.status === 'published') {
+			const sealedRanges = entry.continuation.sealedRanges;
+			const sealedBySource = entry.continuation.sealedBySource;
+			const installed = installPublishedOutcome(outcome);
+			if (!installed.ok) {
+				releaseEntry(entry, 'install-refused');
+				const detail = 'detail' in installed.outcome ? installed.outcome.detail : undefined;
+				reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
+			} else {
+				const published = installed.published;
+				const progressFlags = ws6PublishedReplyFlags(outcome.report);
+				reply = {
+					contract: WS6_MILESTONE_REPLY_CONTRACT,
+					continuationId: request.continuationId,
+					tokenId: request.tokenId,
+					physicalKey: request.physicalKey,
+					realizationKey: request.realizationKey,
+					planKey: request.planKey,
+					epochKey: request.epochKey,
+					captureKey: request.captureKey,
+					step: request.step,
+					finalSeal: request.finalSeal,
+					sealedRanges,
+					sealedBySource,
+					outcome: 'publication',
+					...(progressFlags ? { flags: progressFlags } : {}),
+					candidate: published,
+				};
+				deliveredGenerationId = published.generation.generationId;
+				if (request.finalSeal) releaseEntry(entry, 'sealed');
+				else entry.step = request.step + 1;
+			}
+		} else {
+			releaseEntry(entry, 'withheld');
+			const detail = 'detail' in outcome ? outcome.detail : undefined;
+			const reportLabels =
+				outcome.status === 'withheld' || outcome.status === 'absent' ? outcome.report.labels : [];
+			reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
+			if (reportLabels.includes('failed-physical-law') || reportLabels.includes('invalid-solver')) {
+				reply = {
+					...reply,
+					flags: {
+						...(reportLabels.includes('failed-physical-law') ? { failedPhysicalLaw: true } : {}),
+						...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
+					},
+				};
+			}
+		}
+		return { reply, deliveredGenerationId };
+	}
+
+	/**
+	 * Traces the base of the plan that is being made, from its first look, and sends its light ahead of
+	 * the plan. The continuation that it leaves is what the plan will extend. Where it cannot, nothing
+	 * is sent and the whole plan is traced as a whole; what it answers with says why.
+	 */
+	async function traceBase(
+		context: BoundedProductContext,
+		early: { readonly look: CausticLook },
+		planning: Omit<
+			OpenCausticContinuationInput,
+			'continuationId' | 'plan' | 'physicalKey' | 'realizationKey' | 'captureKey' | 'epochKey'
+		>,
+		token: CausticToken,
+		look: Ws6ProductionPlan,
+		ids: Ws6BaseIds,
+	): Promise<string | null> {
+		const { epoch } = planning;
+		const request = ws6BaseRequest(ids, look);
+		let entry: ActiveContinuation | null = null;
+		const stopped = () => planning.stopped() || entry?.stopped === true;
+		try {
+			const opened = await early.look.adopt({
+				...planning,
+				...ids,
+				plan: look,
+				stopped,
+				provisional: true,
+			});
+			if (!opened) {
+				await early.look.end();
+				return stopped() ? null : 'ws6-base-not-opened';
+			}
+			if (!opened.ok) return opened.outcome.reason;
+			entry = {
+				continuationId: ids.continuationId,
+				epoch,
+				plan: look,
+				planKey: look.planKey,
+				physicalKey: ids.physicalKey,
+				realizationKey: ids.realizationKey,
+				epochKey: ids.epochKey,
+				captureKey: ids.captureKey,
+				continuation: opened.continuation,
+				ownerTag: causticTag(token.id),
+				step: 0,
+				stopped: false,
+				stopReason: null,
+				busy: false,
+				token: null,
+				provisional: true,
+			};
+			activeContinuations.set(entry.continuationId, entry);
+			const walked = await walkStep(context, entry, token, epoch, request, look);
+			const { reply, deliveredGenerationId } = walked;
+			if (reply?.outcome !== 'publication') return reply?.reason ?? null;
+			const sent =
+				!token.stopped &&
+				!context.signal.aborted &&
+				scene.current(epoch) &&
+				emit(context, counted({ reply: null, base: { plan: look, reply } }), false);
+			if (sent && deliveredGenerationId) deliveredGenerations.set(token.id, deliveredGenerationId);
+			if (!sent) {
+				if (deliveredGenerationId) generations.release(deliveredGenerationId, 'delivery-obsolete');
+				releaseEntry(entry, 'delivery-obsolete');
+			}
+			return null;
+		} catch (error) {
+			if (entry) releaseEntry(entry, 'worker-milestone-error');
+			return `ws6-base-error: ${error instanceof Error ? error.message : String(error)}`;
+		}
+	}
+
+	/**
 	 * WS6-correct · one bounded milestone on the single live continuation. The
 	 * worker owns the persistent accumulation prefix between requests; only a
 	 * fully verified step installs a resident generation atomically.
 	 */
 	async function causticMilestoneProduct(context: BoundedProductContext): Promise<void> {
-		const requestInput = input<CausticMilestoneInput>(context);
+		// It brings the whole plan, which takes long enough to copy that others get a turn meanwhile.
+		const requestInput = await inputInTurns<CausticMilestoneInput>(context);
+		if (!requestInput) return;
 		const { epoch, job, request, plan, capacitySync } = requestInput;
 		syncExternalCapacity(capacitySync);
 		const id = context.token.id;
@@ -1276,7 +1469,9 @@ export function createSceneHost(
 			const identityMismatch =
 				request.expectedContinuationId !== entry.continuationId ||
 				request.step !== entry.step ||
-				request.planKey !== entry.planKey ||
+				(entry.provisional
+					? request.extendsPlanKey !== entry.planKey
+					: request.planKey !== entry.planKey) ||
 				request.physicalKey !== entry.physicalKey ||
 				request.realizationKey !== entry.realizationKey ||
 				request.epochKey !== entry.epochKey ||
@@ -1335,14 +1530,22 @@ export function createSceneHost(
 		let addedEntry = false;
 		let resident = false;
 		let entryRef: ActiveContinuation | null = entry ?? null;
-		let heldBefore: string | null = null;
+		const heldBefore = generations.stats().generationId;
 		try {
 			if (previous) await previous.settled;
-			if (!context.signal.aborted && !token.stopped && scene.current(epoch)) {
+			// No reply says that it was cancelled.
+			if (!context.signal.aborted && !token.stopped && scene.current(epoch) && !deviceLost()) {
 				causticResident += 1;
 				resident = true;
 				observers.onCausticResidency?.(causticResident);
-				causticActive = { tokenId: id, epoch, startedAtMs: workerEpochMs(), token };
+				activeCausticTag = causticTag(id);
+				causticActive = {
+					tokenId: id,
+					epoch,
+					kind: 'milestone',
+					startedAtMs: workerEpochMs(),
+					token,
+				};
 				if (!entry) {
 					const opening: OpenCausticContinuationInput = {
 						scene,
@@ -1361,8 +1564,14 @@ export function createSceneHost(
 					};
 					const early = takeLook();
 					const adopted =
-						early && sameEpoch(early.epoch, epoch) ? await early.adopt(opening) : null;
-					if (early && !adopted) await early.end();
+						early && sameEpoch(early.look.epoch, epoch) ? await early.look.adopt(opening) : null;
+					if (adopted && early?.ownerTag) {
+						capacity.retag(early.ownerTag, causticTag(id), {
+							onlyJobScratch: true,
+							onlyWithCpu: true,
+						});
+					}
+					if (early && !adopted) await early.look.end();
 					const opened = adopted ?? (await openCausticContinuation(opening));
 					if (!opened.ok) {
 						const outcome = opened.outcome;
@@ -1395,6 +1604,7 @@ export function createSceneHost(
 							epochKey: request.epochKey,
 							captureKey: request.captureKey,
 							continuation: opened.continuation,
+							ownerTag: causticTag(id),
 							step: 0,
 							stopped: false,
 							stopReason: null,
@@ -1405,92 +1615,60 @@ export function createSceneHost(
 						entryRef = entry;
 						addedEntry = true;
 					}
+				} else if (entry.ownerTag !== causticTag(id)) {
+					// Transfer continuation-lived CPU scratch ownership from the previous
+					// milestone token to this active milestone token so leaks cannot hide
+					// under a prior token's tag.
+					capacity.retag(entry.ownerTag, causticTag(id), {
+						onlyJobScratch: true,
+						onlyWithCpu: true,
+					});
+					entry.ownerTag = causticTag(id);
 				}
-				if (entry && reply === null) {
+				if (entry && reply === null && request.extendsPlanKey !== undefined && entry.provisional) {
 					entry.busy = true;
 					entry.token = token;
-					let outcome: CausticOutcome;
-					try {
-						heldBefore = generations.stats().generationId;
-						outcome = await entry.continuation.runStep({
-							step: request.step,
-							ranges: request.ranges,
-							finalSeal: request.finalSeal,
-							d1Id: token.id,
-							stopped: () => entry!.stopped || token.stopped || context.signal.aborted,
-						});
-					} catch (error) {
-						outcome = {
-							status: 'failed',
-							epoch,
-							reason: 'worker-caustic-error',
-							detail: error instanceof Error ? error.message : String(error),
-						};
-					}
+					const refused = await entry.continuation.extend({
+						scene,
+						d1: diffuse,
+						id,
+						epoch,
+						job,
+						stopped: () => entry!.stopped || token.stopped || context.signal.aborted,
+						observers: producing,
+						continuationId: request.continuationId,
+						plan,
+						physicalKey: request.physicalKey,
+						realizationKey: request.realizationKey,
+						epochKey: request.epochKey,
+						captureKey: request.captureKey,
+					});
 					entry.busy = false;
 					entry.token = null;
-					if (entry.stopped || token.stopped || context.signal.aborted) {
-						letFieldGo(outcome);
-						releaseEntry(entry, entry.stopReason ?? 'cancelled');
-						reply = null;
-					} else if (outcome.status === 'cancelled' || outcome.status === 'superseded') {
-						releaseEntry(entry, outcome.reason);
-						reply = null;
-					} else if (outcome.status === 'published') {
-						const sealedRanges = entry.continuation.sealedRanges;
-						const sealedBySource = entry.continuation.sealedBySource;
-						const installed = installPublishedOutcome(outcome);
-						if (!installed.ok) {
-							releaseEntry(entry, 'install-refused');
-							const detail = 'detail' in installed.outcome ? installed.outcome.detail : undefined;
-							reply = withheldMilestoneReply(request, plan, installed.outcome.reason, detail);
-						} else {
-							const published = installed.published;
-							const progressFlags = ws6PublishedReplyFlags(outcome.report);
-							reply = {
-								contract: WS6_MILESTONE_REPLY_CONTRACT,
-								continuationId: request.continuationId,
-								tokenId: request.tokenId,
-								physicalKey: request.physicalKey,
-								realizationKey: request.realizationKey,
-								planKey: request.planKey,
-								epochKey: request.epochKey,
-								captureKey: request.captureKey,
-								step: request.step,
-								finalSeal: request.finalSeal,
-								sealedRanges,
-								sealedBySource,
-								outcome: 'publication',
-								...(progressFlags ? { flags: progressFlags } : {}),
-								candidate: published,
-							};
-							deliveredGenerationId = published.generation.generationId;
-							if (request.finalSeal) releaseEntry(entry, 'sealed');
-							else entry.step = request.step + 1;
-						}
-					} else {
-						releaseEntry(entry, 'withheld');
-						const detail = 'detail' in outcome ? outcome.detail : undefined;
-						const reportLabels =
-							outcome.status === 'withheld' || outcome.status === 'absent'
-								? outcome.report.labels
-								: [];
-						reply = withheldMilestoneReply(request, plan, outcome.reason, detail);
-						if (
-							reportLabels.includes('failed-physical-law') ||
-							reportLabels.includes('invalid-solver')
-						) {
-							reply = {
-								...reply,
-								flags: {
-									...(reportLabels.includes('failed-physical-law')
-										? { failedPhysicalLaw: true }
-										: {}),
-									...(reportLabels.includes('invalid-solver') ? { invalidSolver: true } : {}),
-								},
-							};
-						}
+					if (refused === null) {
+						entry.plan = plan;
+						entry.planKey = plan.planKey;
+						entry.provisional = false;
+					} else if ('status' in refused) {
+						const stopped = entry.stopped || token.stopped || context.signal.aborted;
+						releaseEntry(entry, stopped ? (entry.stopReason ?? 'cancelled') : refused.reason);
+						await entry.continuation.drain?.();
+						reply =
+							stopped || refused.status === 'cancelled' || refused.status === 'superseded'
+								? null
+								: withheldMilestoneReply(
+										request,
+										plan,
+										refused.reason,
+										'detail' in refused ? refused.detail : undefined,
+									);
+						entry = undefined;
 					}
+				}
+				if (entry && reply === null) {
+					const walked = await walkStep(context, entry, token, epoch, request, plan);
+					reply = walked.reply;
+					deliveredGenerationId = walked.deliveredGenerationId;
 				}
 			} else {
 				reply = null;
@@ -1509,7 +1687,7 @@ export function createSceneHost(
 					else generations.release(deliveredGenerationId, 'delivery-failed');
 				}
 			}
-		} catch {
+		} catch (error) {
 			if (entryRef) releaseEntry(entryRef, 'worker-milestone-error');
 			// Once installed, this look has replaced the one before it, which the view must then not keep.
 			const heldNow = generations.stats().generationId;
@@ -1523,16 +1701,22 @@ export function createSceneHost(
 							request,
 							plan,
 							replaced ? 'worker-delivery-error' : 'worker-caustic-error',
-							'resident-install-failed',
+							`resident-install-failed: ${error instanceof Error ? error.message : String(error)}`,
 						),
 					} satisfies CausticMilestoneOutput,
 					true,
 				);
 		} finally {
 			context.signal.removeEventListener('abort', stop);
+			if (token.stopped || context.signal.aborted) {
+				await endPlanarAhead();
+				await entryRef?.continuation.drain?.();
+			} else if (entryRef?.continuation.released) {
+				await entryRef.continuation.drain?.();
+			}
 			if (causticRunning === token) causticRunning = null;
 			if (resident) {
-				recordCausticExit(token, epoch, token.stopped || context.signal.aborted);
+				recordCausticExit(token, epoch, token.stopped || context.signal.aborted, 'milestone');
 				causticResident -= 1;
 				observers.onCausticResidency?.(causticResident);
 			}
@@ -1698,10 +1882,8 @@ export function createSceneHost(
 		tileHelpers?.release();
 		gpuView?.release();
 		gpuPhotons?.release();
-		void opened?.then((held) => held && closeTables(held));
-		gpuD1Ref?.release();
-		gpuD1Ref = null;
-		gpuD1Opening = null;
+		void device.opened()?.then((held) => held && closeTables(held));
+		gpuD1?.release();
 		releaseReceiverGeometry(scene);
 		generations.dispose();
 		relightStore.releaseAll();

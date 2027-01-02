@@ -225,7 +225,7 @@ export function* liveKitSteps(solve: LiveSolve): Generator<void, LiveKit | strin
 	}
 	const sky = skyRays(rows);
 	yield;
-	const cast = castRays(rows, owners);
+	const cast = yield* castRays(rows, owners);
 	yield;
 	const links = new Uint32Array(4 * operator.col.length);
 	const shares = new Float32Array(links.buffer);
@@ -305,13 +305,14 @@ export function packLeft(r: number, g: number, b: number): number {
 	return (bits(r, 2047) | (bits(g, 2047) << 11) | (bits(b, 1023) << 22)) >>> 0;
 }
 
-function castRays(rows: readonly RayRow[], owners: Uint32Array) {
+function* castRays(rows: readonly RayRow[], owners: Uint32Array) {
 	const castOffsets = new Uint32Array(rows.length + 1);
 	for (const [i, row] of rows.entries()) castOffsets[i + 1] = castOffsets[i]! + row.cast;
 	const casts = new Uint32Array(CAST_WORDS * Math.max(1, castOffsets[rows.length]!));
 	const values = new Float32Array(casts.buffer);
 	let at = 0;
-	for (const [i, row] of rows.entries())
+	for (const [i, row] of rows.entries()) {
+		if (i % STEP === STEP - 1) yield;
 		for (let k = 0; k < row.cast; k++, at += CAST_WORDS) {
 			const target = row.target[k]!;
 			const share = row.accepted ? row.weight[k]! / row.accepted : 0;
@@ -325,6 +326,7 @@ function castRays(rows: readonly RayRow[], owners: Uint32Array) {
 			casts[at + 3] = ((owners[i]! << 16) | metBy(target)) >>> 0;
 			casts[at + 7] = packLeft(...left);
 		}
+	}
 	return { castOffsets, casts };
 }
 

@@ -94,8 +94,8 @@ export type RelayPort = {
 const WRITE_BYTES = 4 * 2 ** 20;
 
 /**
- * The Canvas takes one group at a time, so each submission targets 6 ms to keep
- * every GPU group (up to two submits) well below the 25 ms interactive frame budget.
+ * The Canvas takes one group at a time, of two submissions at most: together they stay
+ * below the 25 ms that a frame may wait for them.
  */
 const SUBMISSION_MS = 12;
 
@@ -143,6 +143,8 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 		sending = true;
 		queueMicrotask(flush);
 	};
+	/** As told with the last work that was done. */
+	let heldMs = 0;
 	const ask = <T>(command: (reply: number) => RelayCommand): Promise<T> => {
 		if (gone) return Promise.reject(new Error(gone));
 		const reply = ++serial;
@@ -295,13 +297,16 @@ export function openRelayedDevice(port: RelayPort): Promise<GpuDevice | null> {
 					limits: message.limits,
 					submissionMs: SUBMISSION_MS,
 					relayed: true,
+					heldMs: () => heldMs,
 					lost,
 					freed,
 					queue: {
 						writeBuffer,
 						submit: (commands) =>
 							tell({ submit: commands as readonly (readonly EncoderCommand[])[] }, true),
-						onSubmittedWorkDone: () => ask<void>((settled) => ({ settled })),
+						onSubmittedWorkDone: async () => {
+							heldMs = await ask<number>((settled) => ({ settled }));
+						},
 					},
 					createBuffer,
 					createTexture,

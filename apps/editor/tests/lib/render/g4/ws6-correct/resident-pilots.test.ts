@@ -13,6 +13,8 @@ import { collectWs6PilotObservations, relocateWs6PilotStream, WS6_PILOT_WAVE_ROO
 import { exactCasterPilots } from '$lib/render/gpu-photons/pilot-evidence';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createSliceClock, drainSteps } from '$lib/render/optics/cooperative';
+import { createGpuPilotSums } from '$lib/render/gpu-photons/pilot-sums';
+import { fakeDevice } from '../../gpu-view/fake-device';
 import { mirrorScene } from '../stage-6a-fixtures';
 
 type Step = 'trace' | 'cells' | 'spread';
@@ -95,7 +97,7 @@ function summer(fails: Step | null) {
 				const run = await runWs6MeshSteps(ws6PilotSpreadSteps(regions, moved), createSliceClock(), () => false);
 				return run!.value;
 			},
-			end: () => void state.ended++,
+			end: async () => void state.ended++,
 		};
 		return session;
 	};
@@ -138,6 +140,92 @@ describe('a plan from sums of its pilots', () => {
 			expect(gpu.state.ended).toBeGreaterThan(0);
 		}
 	}, 120_000);
+});
+
+describe('pilots that are ended while they are opened', () => {
+	async function opening() {
+		const fixture = await mirrorScene({ twoSources: true });
+		expect((await fixture.host.run(1, fixture.epoch(), fixture.d1Job())).status).toBe('published');
+		const capacity = createOpticalCapacity();
+		const real = fakeDevice();
+		(real.device as { limits: unknown }).limits = { maxBufferSize: 2 ** 30, maxStorageBufferBindingSize: 2 ** 30, maxComputeWorkgroupsPerDimension: 65535 };
+		const own = createGpuPilotSums({ capacity, device: async () => real.device });
+		const scratch = () => capacity.stats().byClass['job-scratch'];
+		const pilotBytes = () => capacity.stats().scratchOwners?.['gpu-pilot-sums']?.cpu ?? 0;
+		const plan = (pilots: NonNullable<PathRecorder['pilots']>, stopped: () => boolean) =>
+			allocateCausticProductionPlan({
+				scene: fixture.world.scene,
+				d1: fixture.host,
+				epoch: fixture.epoch(),
+				job: fixture.causticJob({ rootsPerReplicate: 8192, cellSizeM: 0.5, maxLeaves: 4096, pathBudgets: true }),
+				id: 2,
+				stopped,
+				observers: { paths: { record, pilots }, capacity },
+			});
+		return { real, own, scratch, pilotBytes, plan };
+	}
+
+	it('give back what this side holds before a plan that was stopped has left', async () => {
+		const { own, scratch, pilotBytes, plan } = await opening();
+		let seen = 0;
+		const planned = await plan(own.pilots, () => (seen = Math.max(seen, pilotBytes())) > 0);
+		expect(planned.ok).toBe(false);
+		expect(seen).toBeGreaterThan(0);
+		expect(scratch().cpu).toBe(0);
+	}, 20_000);
+
+	it.each(['room', 'pace', 'answer'] as const)('do not keep a stopped plan waiting for what the GPU has yet to say: %s', async (kind) => {
+		const { real, own, scratch, plan } = await opening();
+		const make = real.device.createBuffer.bind(real.device);
+		let asked = 0;
+		const never = () => (asked++, new Promise<never>(() => {}));
+		(real.device as { createBuffer: unknown }).createBuffer = (descriptor: Parameters<typeof make>[0]) => {
+			const buffer = make(descriptor);
+			const { label } = descriptor;
+			if (kind === 'answer' && label === 'gpu-pilot-sums:read') (buffer as { mapAsync: unknown }).mapAsync = never;
+			// The first step has made what it asks the roots with.
+			if (kind === 'room' && label === 'gpu-pilot-sums:asked') (real.device as { popErrorScope: unknown }).popErrorScope = never;
+			if (kind === 'pace' && label === 'gpu-pilot-sums:asked')
+				(real.device.queue as { onSubmittedWorkDone: unknown }).onSubmittedWorkDone = never;
+			return buffer;
+		};
+		// Stopped only once it waits for what does not come. Of its pieces it sends one ahead.
+		const enough = kind === 'pace' ? 2 : 1;
+		const planned = await plan(own.pilots, () => asked >= enough);
+		expect(asked).toBeGreaterThanOrEqual(enough);
+		expect(planned.ok).toBe(false);
+		expect(scratch().cpu).toBe(0);
+		if (kind === 'pace') expect(scratch().gpu).toBeGreaterThan(0);
+	}, 20_000);
+
+	it('do not wait for that until the GPU has said whether it has room', async () => {
+		const { real, own, scratch, pilotBytes, plan } = await opening();
+		let input: Parameters<typeof own.pilots> | null = null;
+		await plan(
+			(...given) => {
+				input = given;
+				return summer('trace').pilots(...given);
+			},
+			() => input !== null,
+		);
+		const answers: (() => void)[] = [];
+		(real.device as { popErrorScope: unknown }).popErrorScope = () =>
+			new Promise((resolve) => answers.push(() => resolve(null)));
+		const session = own.pilots(...input!);
+		const answer = async () => {
+			for (const own of answers.splice(0)) own();
+			await new Promise((resolve) => setTimeout(resolve, 1));
+		};
+		// The tables that all share come first; then it asks for buffers of its own.
+		for (let round = 0; round < 50 && scratch().gpu === 0; round++) await answer();
+		expect(pilotBytes()).toBeGreaterThan(0);
+		await session.end();
+		expect(scratch().cpu).toBe(0);
+		// What the GPU was asked for stays charged until it has answered and is done.
+		expect(scratch().gpu).toBeGreaterThan(0);
+		for (let round = 0; round < 50 && scratch().gpu > 0; round++) await answer();
+		expect(scratch()).toEqual({ gpu: 0, cpu: 0 });
+	}, 20_000);
 });
 
 describe('the work of a plan', () => {

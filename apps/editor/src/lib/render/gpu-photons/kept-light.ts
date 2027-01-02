@@ -301,7 +301,11 @@ export async function openPageEdit(
 				usage: USAGE.storage | USAGE.from | USAGE.to,
 			});
 			buffers.push(flags);
-			read = device.createBuffer({ size, usage: USAGE.read | USAGE.to });
+			read = device.createBuffer({
+				size,
+				usage: USAGE.read | USAGE.to,
+				label: 'gpu-kept-light:read',
+			});
 			buffers.push(read);
 		}).catch(() => false);
 		if (!room || ended()) return (release(), null);

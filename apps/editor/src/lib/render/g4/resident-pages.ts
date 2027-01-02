@@ -154,7 +154,7 @@ const directoryDiffs = new WeakMap<
 	WeakMap<ResidentPageDirectory, ResidentDirectoryDiff>
 >();
 /** Leaves between two pauses. */
-const STEP = 8192;
+const STEP = 1024;
 /** No page, or no leaf, of another World. */
 export const NO_PLACE = 0xffffffff;
 
@@ -403,6 +403,7 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 			leafFaceStart[i + 1] = leafFaceStart[i]! + leafFaceCount[i]!;
 		const faceCursor = leafFaceStart.slice();
 		leafFaceOrder = new Uint32Array(2 * cellA.length);
+		yield;
 		for (let k = 0; k < cellA.length; k++) {
 			leafFaceOrder[faceCursor[cellA[k]!]!++] = k;
 			leafFaceOrder[faceCursor[cellB[k]!]!++] = k;
@@ -432,6 +433,7 @@ function* directorySteps(mesh: ReceiverMesh): Generator<void, ResidentPageDirect
 			leafFaceRevision[ib] = hashMixU32(leafFaceRevision[ib]!, fh);
 		}
 	}
+	yield;
 	for (let i = 0; i < leafCount; i++) {
 		leafCoverageRevision[i] = hashMixU32(
 			hashMixU32(leafCoverageRevision[i]!, leafFaceCount[i]!),
@@ -922,13 +924,17 @@ export class ResidentSourceAccumulator {
 
 	/**
 	 * Export replicate extensive sums as `Float64Array` in `[rep][leaf][lane]`
-	 * order, compatible with `Ws6ReplicateLeafSums`.
+	 * order, compatible with `Ws6ReplicateLeafSums`. Pauses after every replicate.
 	 */
-	toReplicateLeafSums(): {
-		readonly roots: readonly number[];
-		readonly dimension: number;
-		readonly sums: Float64Array;
-	} {
+	*toReplicateLeafSumsSteps(): Generator<
+		void,
+		{
+			readonly roots: readonly number[];
+			readonly dimension: number;
+			readonly sums: Float64Array;
+		},
+		void
+	> {
 		const { replicates, leafCount, lanes, quantums, words } = this;
 		const sums = new Float64Array(replicates * leafCount * lanes);
 		for (let r = 0; r < replicates; r++) {
@@ -939,6 +945,7 @@ export class ResidentSourceAccumulator {
 					sums[base + l] = limbsToSigned(words[at]!, words[at + 1]!) / quantums[l]!;
 				}
 			}
+			yield;
 		}
 		return {
 			roots: Array.from(this.rootCounts),

@@ -121,6 +121,46 @@ function guideOf(guide: PortalGuide | null): PortalGuide | null | undefined {
 export const canSum = (guide: PortalGuide | null): boolean =>
 	!guide || (guide.streamDomain === '' && guide.stats.cosineShare > 0.25 && !!guide.plain());
 
+/**
+ * The chunks of a patch as one row. Made out here, as rows stay with the exchange: one made
+ * in the phase would hold all that the phase was given, which is the solve and the exchange before.
+ */
+function summedRow(
+	from: {
+		readonly scene: OpticalScene;
+		readonly set: PatchSet;
+		readonly options: DiffuseOptions;
+		readonly guide: PortalGuide | null;
+		readonly fog: Fog;
+	},
+	i: number,
+	cast: number,
+	chunks: RowSums['chunks'],
+): RowSums {
+	const { scene, set, options, guide, fog } = from;
+	const accepted = chunks.reduce((sum, { sums }) => sum + sums.accepted, 0);
+	const rayAt = (k: number) => {
+		const patch = set.patches[i]!;
+		const sample = streamForKey(options.seed, patch.samplingKey ?? patch.key, '');
+		const occurrence = scene.occurrences.get(patch.path)!;
+		return rayOf(patch, occurrence, sample, k, options.offset, guide)!;
+	};
+	const at = (v: Vec3) => vec3((c) => Math.fround(v[c]!));
+	const way = (k: number) => {
+		const { origin, direction } = rayAt(k);
+		return { origin: at(origin), direction: at(direction) };
+	};
+	const weigh = (k: number) => {
+		const ray = rayAt(k);
+		if (!fog?.length) return { weight: ray.weight, through: ray.weight };
+		const { from, sums } = chunks.findLast(({ from }) => from <= k)!;
+		const { distance } = sums.dimmed.find((one) => one.k === k - from)!;
+		const depth = fogDepth(fog, at(ray.origin), at(ray.direction), distance);
+		return { weight: ray.weight, through: ray.weight * Math.exp(-depth) };
+	};
+	return { cast, accepted, chunks, way, weigh };
+}
+
 /** The rays `from … to` of a patch, as `castInto` casts them. */
 function chunkRays(
 	scene: OpticalScene,
@@ -237,31 +277,13 @@ export async function residentExchangePhase(args: {
 	);
 	if (!known) return null;
 	const depth = names.map(() => 1);
+	const from = { scene, set, options: o, guide: again, fog };
 	const rowOf = (i: number): RowSums => {
 		const chunks = Array.from({ length: depth[i]! }, (_, c) => ({
 			from: bounds[c]!,
 			sums: known!.of.get(chunkKey(names[i]!, c))!,
 		}));
-		const accepted = chunks.reduce((sum, { sums }) => sum + sums.accepted, 0);
-		const rayAt = (k: number) => {
-			const patch = set.patches[i]!;
-			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, '');
-			return rayOf(patch, scene.occurrences.get(patch.path)!, sample, k, o.offset, again)!;
-		};
-		const at = (v: Vec3) => vec3((c) => Math.fround(v[c]!));
-		const way = (k: number) => {
-			const { origin, direction } = rayAt(k);
-			return { origin: at(origin), direction: at(direction) };
-		};
-		const weigh = (k: number) => {
-			const ray = rayAt(k);
-			if (!fog?.length) return { weight: ray.weight, through: ray.weight };
-			const { from, sums } = chunks.findLast(({ from }) => from <= k)!;
-			const { distance } = sums.dimmed.find((one) => one.k === k - from)!;
-			const depth = fogDepth(fog, at(ray.origin), at(ray.direction), distance);
-			return { weight: ray.weight, through: ray.weight * Math.exp(-depth) };
-		};
-		return { cast: bounds[depth[i]!]!, accepted, chunks, way, weigh };
+		return summedRow(from, i, bounds[depth[i]!]!, chunks);
 	};
 	const rows = names.map((_, i) => rowOf(i));
 	const summed = (): SummedRows => ({ rows, patchAt: known!.patchAt });

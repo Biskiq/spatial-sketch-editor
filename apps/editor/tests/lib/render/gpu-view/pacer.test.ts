@@ -56,6 +56,31 @@ describe('pieces of GPU work', () => {
 	it('shrink when they are the reason that the page is slow', async () => {
 		expect(await paced(0.05, 5, 16384)).toBeLessThan(4 * FRAME);
 	});
+	it('keep their size while a hand on the page holds them back', async () => {
+		let held = 0;
+		const { device } = deviceOf(0.001, 0);
+		const answered = device.queue.onSubmittedWorkDone.bind(device.queue);
+		const waits = {
+			...device,
+			heldMs: () => held,
+			queue: {
+				...device.queue,
+				onSubmittedWorkDone: () =>
+					answered().then(async () => {
+						await new Promise((resolve) => setTimeout(resolve, 150));
+						held += 150;
+					}),
+			},
+		} as GpuDevice;
+		const pace: Pace = { units: 8192 };
+		const pacer = createPacer(waits, pace, () => {});
+		const all = (async () => {
+			for (let i = 0; i < 20; i++) await pacer.submit([Math.round(pace.units)], Math.round(pace.units));
+		})();
+		await vi.runAllTimersAsync();
+		await all;
+		expect(pace.units).toBeGreaterThan(4096);
+	});
 	it('take about their time where nothing waits for a frame', async () => {
 		const ms = await paced(0.001, 0, 256);
 		expect(ms).toBeGreaterThan(4);

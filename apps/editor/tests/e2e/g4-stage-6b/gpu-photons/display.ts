@@ -15,7 +15,6 @@ import { skyIrradiance, skyRadiance as skyRadianceOf } from '$lib/render/diffuse
 import { DEFAULT_OPTIONS } from '$lib/render/diffuse/types';
 import { solve as solveExactly } from '$lib/render/diffuse/solve';
 import { solveHeld } from '$lib/render/diffuse/held-solve';
-import { packD1OperatorForGpu, solvePackedD1CpuReference } from '$lib/render/gpu-photons/resident-d1-gpu';
 import type { PointHelp } from '$lib/render/diffuse/point-blocks';
 import type { GatherAsked, ResidentRays } from '$lib/render/diffuse/resident-rays';
 import type { PatchSet } from '$lib/render/diffuse/exchange';
@@ -31,7 +30,7 @@ import { chartNormals, chartPosition, type SurfaceChart, type SurfaceLayout } fr
 import type { PhotonProblem } from './problem';
 
 type Vec3 = readonly [number, number, number];
-/** One right-hand side solved on the device, in the worker with the packed rows, and there in 64 bits. */
+/** One right-hand side solved on the device, and on the host in 64 bits. */
 type Coupled = {
 	readonly name: string;
 	readonly gpu: {
@@ -44,7 +43,6 @@ type Coupled = {
 		readonly endToEndError: number;
 		readonly bound: number;
 	};
-	readonly worker: { readonly error: number; readonly bound: number; readonly packing: number };
 	readonly exact: number;
 	readonly hostExact: number;
 	readonly referenceMs: number;
@@ -371,7 +369,6 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 				// light of the World, and alone, where what comes to patches far from it shows by itself.
 				const peak = Math.max(...h0);
 				const caustic = Float64Array.from(rho, (share, k) => (Math.floor(k / 3) % 37 === 5 ? share * peak * [1, 0.4, -0.2][k % 3]! : 0));
-				const packed = packD1OperatorForGpu(mine, send);
 				for (const [name, sky] of [['joint', h0], ['alone', new Float64Array(h0.length)]] as const) {
 					const b = sky.map((v, k) => rho[k]! * v + caustic[k]!);
 					const there = await solveHeld(heldLinks, send, b, null, 1e-3, async () => {});
@@ -379,7 +376,6 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 					const again = performance.now();
 					const gpu = there.solution ?? solveExactly(mine, send, sky, there.near, { tolerance: 1e-3, maxSweeps: 500, solver: 'sweep' }, undefined, caustic, rho);
 					const refinedMs = there.solution ? 0 : performance.now() - again;
-					const inWorker = solvePackedD1CpuReference(packed, b, null, 1e-3, 512);
 					const began = performance.now();
 					const best = (of: typeof mine) => solveExactly(of, send, sky, null, { tolerance: 1e-11, maxSweeps: 4000, solver: 'sweep' }, undefined, caustic, rho);
 					const reference = best(mine);
@@ -403,7 +399,6 @@ export async function displayFollowed(update: Update, { options, reflectance, so
 							endToEndError: off(gpu.x, fromHost.x),
 							bound: gpu.bound,
 						},
-						worker: { error: off(inWorker.x, reference.x), bound: inWorker.certifiedBound, packing: packed.packedPerturbationNorm },
 						exact: reference.bound,
 						hostExact: fromHost.bound,
 						referenceMs: Math.round(ms),

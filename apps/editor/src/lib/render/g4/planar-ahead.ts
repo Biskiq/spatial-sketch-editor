@@ -6,7 +6,7 @@
  * added up in one fixed order.
  */
 import type { CapacityLease, OpticalCapacity } from '../optics/capacity';
-import { drainSteps, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
+import { createSliceClock, runCooperativeSteps, type SliceClock } from '../optics/cooperative';
 import type { OpticalScene } from '../optics/scene';
 import { yieldToAll } from '../optics/yield';
 import type { Epoch } from '../optics/types';
@@ -16,6 +16,7 @@ import {
 	planarBlockBuffers,
 	planarBlockRequests,
 	type PlanarBlock,
+	type PlanarBlockRequest,
 	type PlanarHelper,
 	type PlanarReceivers,
 	type PlanarSetup,
@@ -43,6 +44,8 @@ export type PlanarRun = {
 	hurry(): void;
 	/** Lets go of helpers and of the room its blocks take. */
 	end(): void;
+	/** Settles once it was ended and nobody is at a block of it any more, so that all its room is free. */
+	readonly gone: Promise<void>;
 };
 
 /** What a block may take before one has come. */
@@ -73,6 +76,8 @@ export function startPlanarBlocks(input: {
 	let wake: () => void = () => {};
 	const task = help?.beginPlanar(scene, setup, receivers);
 	const over = () => ended || refused;
+	let leave!: () => void;
+	const gone = new Promise<void>((resolve) => (leave = resolve));
 
 	/** Room for one more block, before anybody makes it. Without any, those under way come first. */
 	const admit = (): { readonly lease: CapacityLease | null } | null => {
@@ -90,6 +95,7 @@ export function startPlanarBlocks(input: {
 		making -= 1;
 		if (!block || over()) {
 			lease?.release();
+			if (ended && making === 0) leave();
 			if (!block) todo.push(i);
 			return;
 		}
@@ -164,6 +170,7 @@ export function startPlanarBlocks(input: {
 	return {
 		blocks: run(),
 		receivers,
+		gone,
 		hurry() {
 			hurried = true;
 			wake();
@@ -174,6 +181,7 @@ export function startPlanarBlocks(input: {
 			leases.clear();
 			task?.end();
 			wake();
+			if (making === 0) leave();
 		},
 	};
 }
@@ -204,9 +212,22 @@ export const planarRunKey = (epoch: Epoch, partitionGeneration: string, setup: P
 /** One run that was begun before its solve asked for it. */
 export function createPlanarAhead() {
 	let ahead: { readonly key: string; readonly run: PlanarRun } | null = null;
+	/** Runs that somebody may still be at a block of, whoever they belong to by now. */
+	const about = new Set<PlanarRun>();
+	const watch = (run: PlanarRun) => {
+		if (about.has(run)) return;
+		about.add(run);
+		void run.gone.then(() => about.delete(run));
+	};
 	return {
+		watch,
+		/** Settles once none of them has any room. All of them must have been ended, or soon be. */
+		async gone(): Promise<void> {
+			await Promise.all(Array.from(about, (run) => run.gone));
+		},
 		begin(key: string, run: PlanarRun): void {
 			ahead?.run.end();
+			watch(run);
 			run.blocks.catch(() => {});
 			ahead = { key, run };
 		},
@@ -225,12 +246,38 @@ export function createPlanarAhead() {
 }
 export type PlanarAhead = ReturnType<typeof createPlanarAhead>;
 
-/** Serves blocks in a worker that helps. */
+/**
+ * Serves blocks in a worker that helps, one after the other. It pauses between steps, so that the worker
+ * hears when nobody wants them any more: what is under way then ends as `null`.
+ */
 export function openPlanarBlocks(
 	scene: OpticalScene,
 	setup: PlanarSetup,
 	receivers: PlanarReceivers,
 ) {
-	const drawing = openPlanarDraws(scene, drainSteps(openPlanarReceiversSteps(receivers)), setup);
-	return (request: Parameters<typeof drawing.steps>[0]) => drainSteps(drawing.steps(request));
+	const clock = createSliceClock();
+	let stopped = false;
+	const stop = () => stopped;
+	let drawing: ReturnType<typeof openPlanarDraws> | null = null;
+	const make = async (request: PlanarBlockRequest): Promise<PlanarBlock | null> => {
+		if (stopped) return null;
+		clock.beginUnit();
+		if (!drawing) {
+			const index = await runCooperativeSteps(openPlanarReceiversSteps(receivers), clock, stop);
+			if (!index) return null;
+			drawing = openPlanarDraws(scene, index.value, setup);
+		}
+		return (await runCooperativeSteps(drawing.steps(request), clock, stop))?.value ?? null;
+	};
+	let last: Promise<unknown> = Promise.resolve();
+	return {
+		draw(request: PlanarBlockRequest): Promise<PlanarBlock | null> {
+			const made = last.then(() => make(request));
+			last = made.catch(() => {});
+			return made;
+		},
+		end() {
+			stopped = true;
+		},
+	};
 }

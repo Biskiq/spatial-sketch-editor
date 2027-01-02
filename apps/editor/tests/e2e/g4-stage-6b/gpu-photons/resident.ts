@@ -13,7 +13,9 @@ import { U_BAND_STRIDE } from '$lib/render/g4/u-receiver-table';
 import { NODE_BAND, projectSpectralBundle, spectralBundleStride } from '$lib/render/g4/wavelength-lanes';
 import { openCausticContinuation, type ForwardTracerSetup } from '$lib/render/g4/ws6-caustic-continuation';
 import { createGpuResidentPhotons } from '$lib/render/gpu-photons/resident-photons';
-import { addScoredRoots, scoredTable, type ScoredRoots } from '$lib/render/gpu-photons/scored-counts';
+import { addScoredRoots, noScoredRoots, scoredTable } from '$lib/render/gpu-photons/scored-counts';
+import { NOTE_LEAVES, NOTE_MANY_LEAVES, NOTE_NO_LEAF } from '$lib/render/gpu-photons/wgsl/resident-photons';
+import { NOTE_LEAF_BITS, NOTE_LEAF_MASK } from '$lib/render/gpu-photons/wgsl/scored-counts';
 import { createResidentFieldGpuOps } from '$lib/render/gpu-photons/resident-field-gpu';
 import { gatherSheetsSteps, isGatheredSource } from '$lib/render/g4/receiver-gather';
 import { reflectsBroadly } from '$lib/render/g4/reflected-gather';
@@ -31,6 +33,7 @@ import { createFaults } from '$lib/render/gpu-view/faults';
 import { type GpuDevice, openDevice, USAGE } from '$lib/render/gpu-view/device';
 import { CELL } from '$lib/render/gpu-view/receiver-pack';
 import { drainSteps } from '$lib/render/optics/cooperative';
+import { holdDeferredScoring } from '$lib/render/g4/ws6-deferred-scoring';
 import type { OpticalScene } from '$lib/render/optics/scene';
 
 /** What a production session asks the resident photons for. */
@@ -115,6 +118,44 @@ const joined = (a: Float64Array, b: Float64Array) => {
 	return all;
 };
 
+type Scored = NonNullable<ResidentPhotonSourceResult['scored']>;
+/** A cell and the channels that a root brought to it, as its note has them. */
+const litWord = (cell: number, mask: number) => (cell | (mask << NOTE_LEAF_BITS)) >>> 0;
+const rootText = (words: Iterable<number>) => [...words].sort((a, b) => a - b).join();
+
+/** What each root of a replicate lit, as far as the trace tells: from its notes, and from those that the CPU handed on. */
+function rootsTold({ notes, stride, loose }: Scored, replicates: number) {
+	const told = Array.from({ length: replicates }, () => [] as string[]);
+	let unnamed = 0;
+	for (let i = 0; notes && i < replicates * stride; i++) {
+		const words = notes.subarray(8 * i + 4, 8 * i + 8);
+		if (words[0] === NOTE_MANY_LEAVES) unnamed++;
+		else {
+			const lit = words.filter((word) => word !== NOTE_NO_LEAF && word >>> NOTE_LEAF_BITS);
+			if (lit.length) told[Math.floor(i / stride)]!.push(rootText(lit));
+		}
+	}
+	let handed = 0;
+	for (let at = 0; at < loose.length; ) {
+		const [replicate, count] = [loose[at]!, loose[at + 1]!];
+		const lit = loose.subarray(at + 2, (at += 2 + count)).filter((word) => word >>> NOTE_LEAF_BITS);
+		handed++;
+		// A root may reach one cell more than once.
+		const masks = new Map<number, number>();
+		for (const word of lit) masks.set(word & NOTE_LEAF_MASK, (masks.get(word & NOTE_LEAF_MASK) ?? 0) | (word >>> NOTE_LEAF_BITS));
+		if (lit.length) told[replicate]!.push(rootText([...masks].map(([cell, mask]) => litWord(cell, mask))));
+	}
+	return { told, unnamed, handed };
+}
+
+/** Roots of one list that the other has no like of, both ways. */
+function rootsApart(a: readonly string[], b: readonly string[]): number {
+	const left = new Map<string, number>();
+	for (const text of a) left.set(text, (left.get(text) ?? 0) + 1);
+	for (const text of b) left.set(text, (left.get(text) ?? 0) - 1);
+	return [...left.values()].reduce((sum, count) => sum + Math.abs(count), 0);
+}
+
 export async function residentCompared(scene: OpticalScene, setup: ForwardTracerSetup, roots: number) {
 	const asked = await askedOf(scene, setup);
 	const photons = createGpuResidentPhotons({});
@@ -172,6 +213,9 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		const ledger = { launchPower: 0, absorbedPower: 0, escapedPower: 0, interceptedPower: 0, diffuseTerminatedPower: 0, rouletteResidual: 0, omittedMassBound: 0 };
 		const own = collectorOf(sourceId);
 		const counted = new Uint32Array(replicates * goals.length);
+		/** What every root lit, by the CPU alone: `[replicate][ordinal]`. */
+		const litBy = Array.from({ length: replicates }, () => [] as string[]);
+		const many = new Set<number>();
 		const cpuFrom = performance.now();
 		for (let r = 0; r < replicates; r++) {
 			const binding = validateForwardProducerBinding(ctx, `r${r}`, 0, roots);
@@ -180,11 +224,18 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 				for (const key of Object.keys(ledger) as (keyof typeof ledger)[]) ledger[key] += root.exclusiveBreakdown[key];
 				own.collect(root);
 				const lit = new Set<number>();
+				const masks = new Map<number, number>();
 				for (const deposit of root.closedRoot?.deposits ?? []) {
 					if (deposit.payload.kind !== 'spectral-bundle') continue;
 					for (const [c, value] of projectSpectralBundle(deposit.payload).entries())
-						if (value !== 0) for (const goal of goalsOf.get(3 * leafAt.get(deposit.leafId)! + c) ?? []) lit.add(goal);
+						if (value !== 0) {
+							const leaf = leafAt.get(deposit.leafId)!;
+							for (const goal of goalsOf.get(3 * leaf + c) ?? []) lit.add(goal);
+							masks.set(leaf, (masks.get(leaf) ?? 0) | (1 << c));
+						}
 				}
+				litBy[r]!.push(rootText([...masks].map(([cell, mask]) => litWord(cell, mask))));
+				if (masks.size > NOTE_LEAVES) many.add(ordinal);
 				for (const goal of lit) counted[r * goals.length + goal]! += 1;
 				for (const deposit of root.closedRoot?.deposits ?? []) {
 					if (deposit.payload.kind !== 'spectral-bundle') continue;
@@ -205,11 +256,11 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		};
 		/** Counts that differ, as a share of all counts, and how many are above the CPU's. */
 		const countedAs = (result: ResidentPhotonSourceResult) => {
-			const theirs: ScoredRoots = new Map();
+			const theirs = noScoredRoots(table, replicates);
 			if (!result.scored || !addScoredRoots(theirs, result.scored, table, replicates)) return { apart: 1, above: -1 };
 			let [all, apart, above] = [0, 0, 0];
 			for (const [i, count] of counted.entries()) {
-				const own = theirs.get(table.names[i % goals.length]!)?.[Math.floor(i / goals.length)] ?? 0;
+				const own = theirs[(i % goals.length) * replicates + Math.floor(i / goals.length)]!;
 				all += count;
 				apart += Math.abs(own - count);
 				above += Number(own > count);
@@ -218,6 +269,50 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 		};
 		// The same roots with no goals known: they are counted from their notes afterwards.
 		const noted = await session.traceSource({ sourceId, replicates, rootsPerReplicate: roots, stopped: () => false });
+		// As a solve has them: the first roots before the goals are known, and the rest after.
+		const early = await session.traceSource({ sourceId, replicates, rootsPerReplicate: cut, firstOrdinal: 0, stopped: () => false });
+		const inTwo = noScoredRoots(table, replicates);
+		const added = [early, tail].every((part) => part?.scored && addScoredRoots(inTwo, part.scored, table, replicates));
+		const atOnce = noScoredRoots(table, replicates);
+		addScoredRoots(atOnce, whole.scored!, table, replicates);
+		/** Roots kept until the goals are named: in two looks, and in a whole look of a base. */
+		const later = holdDeferredScoring({ replicates, capacity: null });
+		const rest = await session.traceSource({ sourceId, replicates, rootsPerReplicate: roots - cut, firstOrdinal: cut, stopped: () => false });
+		later.keep(sourceId, { firstOrdinal: 0, count: cut }, early?.scored);
+		later.keep(sourceId, { firstOrdinal: cut, count: roots - cut }, rest?.scored);
+		const loss = later.lossOf(sourceId);
+		const then = drainSteps(later.countSteps(sourceId, table, roots));
+		const base = await session.traceSource({ sourceId, replicates, rootsPerReplicate: 4096, firstOrdinal: 0, stopped: () => false });
+		const whole4096 = holdDeferredScoring({ replicates, capacity: null });
+		whole4096.keep(sourceId, { firstOrdinal: 0, count: 4096 }, base?.scored);
+		const keptForLater = {
+			loss,
+			baseLoss: whole4096.lossOf(sourceId),
+			apart: then ? then.reduce((n, count, i) => n + Number(count !== atOnce[i]), 0) : -1,
+			loose: base?.scored?.of?.loose.length ?? -1,
+			undecided: base?.undecidedCount ?? -1,
+			asked: base?.scored?.of?.asked?.roots.reduce((n, count) => n + count, 0) ?? -1,
+		};
+		const told = noted?.scored && rootsTold(noted.scored, replicates);
+		/** Roots that light more cells than a note names, each alone: by the kernel, and by what is handed on without it. */
+		const single = { roots: 0, overflowing: 0, undecided: 0, kernelApart: 0, replayApart: 0, replayed: 0, of: many.size };
+		for (const ordinal of [...many].slice(0, 32)) {
+			const [known, late] = [await trace(ordinal, 1), await session.traceSource({ sourceId, replicates, rootsPerReplicate: 1, firstOrdinal: ordinal, stopped: () => false })];
+			if (!known?.scored || !late?.scored) throw new Error(`single root: ${photons.status().refused}`);
+			single.undecided += known.undecidedCount;
+			const kernel = noScoredRoots(table, replicates);
+			addScoredRoots(kernel, known.scored, table, replicates);
+			const handed = rootsTold(late.scored, replicates);
+			single.replayed += handed.handed;
+			for (let r = 0; r < replicates; r++) {
+				const masks = Array.from(leafIds, (_, leaf) => [0, 1, 2].reduce((mask, c) => mask | (kernel[(3 * leaf + c) * replicates + r]! << c), 0));
+				const seen = rootText(masks.flatMap((mask, cell) => (mask ? [litWord(cell, mask)] : [])));
+				single.roots++;
+				single.overflowing += Number(litBy[r]![ordinal]!.split(',').length > NOTE_LEAVES);
+				single.kernelApart += Number(seen !== litBy[r]![ordinal]);
+				single.replayApart += Number((handed.told[r]![0] ?? '') !== seen);
+			}
+		}
 		const gpuU = collectorOf(sourceId);
 		collectInto(gpuU, whole, leafIds);
 		const [a, b] = [rowsOf(own, sourceId, replicates * roots), rowsOf(gpuU, sourceId, replicates * roots)];
@@ -227,6 +322,16 @@ export async function residentCompared(scene: OpticalScene, setup: ForwardTracer
 			undecided: whole.undecidedCount,
 			scored: countedAs(whole),
 			scoredOfNotes: noted && countedAs(noted),
+			/** Goals and replicates whose count depends on when the goals were known. */
+			scoredInTwo: added ? inTwo.reduce((n, count, i) => n + Number(count !== atOnce[i]), 0) : -1,
+			keptForLater,
+			byRoot: told && {
+				lit: litBy.reduce((n, roots) => n + roots.filter(Boolean).length, 0),
+				apart: litBy.reduce((n, roots, r) => n + rootsApart(roots.filter(Boolean), told.told[r]!), 0),
+				unnamed: told.unnamed,
+				handed: told.handed,
+			},
+			single,
 			light: movedOf(cells(sums), cells(whole.replicateSums.sums), 0, 3),
 			glossy: { rows: a.rows.size, withheld: [a.withheldReason, b.withheldReason], power: movedOf(a.rows, b.rows, 3, 4), moments: movedOf(a.rows, b.rows, 0, 3), bands: movedOf(a.rows, b.rows, 4, 4 + U_BAND_STRIDE) },
 			ledger: Math.max(...(Object.keys(ledger) as (keyof typeof ledger)[]).map((key) => Math.abs(whole.ledger[key] - ledger[key]) / ledger.launchPower)),
@@ -326,7 +431,12 @@ export async function residentRepaired(
 		const planned: ForwardTracerSetup = withRoots(setup, roots, last);
 		last = planned;
 		const asked = await askedOf(scene, planned);
+		const cellIds = asked.mesh.cells.filter((cell) => cell.isLeaf).map((cell) => cell.cellId).sort((a, b) => (a < b ? -1 : 1));
+		const goals = cellIds.flatMap((_, leaf) => [0, 1, 2].map((channel) => ({ cells: [leaf], channel })));
+		const table = scoredTable(goals.map((goal, objective) => ({ ...goal, objective })), cellIds, goals.map((_, i) => `goal-${i}`));
+		// Whoever repairs knows the goals at every other edit, and whoever traces anew at the others.
 		const trace = async (own: typeof photons) => {
+			const scored = (place % 2 === 1) === (own === photons) ? { scored: table } : {};
 			const session = own.begin({ scene, ...asked });
 			if (!(await session.ready)) throw new Error(own.status().refused ?? 'not-ready');
 			const traced: { sourceId: string; ms: number; found: ResidentPhotonSourceResult | null; hit: boolean }[] = [];
@@ -334,7 +444,7 @@ export async function residentRepaired(
 			for (const { source: { sourceId } } of contexts) {
 				if (!session.accepts(sourceId)) continue;
 				const [hits, from] = [own.status().repairHits, performance.now()];
-				const light = await session.traceLight!({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, stopped: () => false });
+				const light = await session.traceLight!({ sourceId, replicates: asked.replicates, rootsPerReplicate: roots, ...scored, stopped: () => false });
 				const found = light && (await light.mirror());
 				if (light && own === photons) {
 					const { base, replaced } = light.kept;
@@ -371,6 +481,23 @@ export async function residentRepaired(
 					apart.push(`${sourceId}: ${part} ${a[part]!.slice(Math.max(0, at - 60), at + 40)} for ${b[part]!.slice(at, at + 40)}`);
 				}
 		}
+		/** Roots that lit a cell in a channel, by the one and by the other. */
+		const support = { early: place % 2 === 1 ? 'repaired' : 'anew', roots: 0, apart: 0, unnamed: 0, handed: 0 };
+		for (const [i, { sourceId, found, hit }] of mine.entries()) {
+			if (!hit) continue;
+			const both = [found, theirs[i]!.found].map((of) => {
+				const counts = noScoredRoots(table, asked.replicates);
+				if (!of?.scored || !addScoredRoots(counts, of.scored, table, asked.replicates)) apart.push(`${sourceId}: no support`);
+				if (of?.scored?.key === null) {
+					const { unnamed, handed } = rootsTold(of.scored, asked.replicates);
+					support.unnamed += unnamed;
+					support.handed += handed;
+				}
+				return counts;
+			});
+			support.roots += both[1]!.reduce((sum, count) => sum + count, 0);
+			support.apart += both[1]!.reduce((sum, count, k) => sum + Math.abs(count - both[0]![k]!), 0);
+		}
 		const left = new Map(mine.map(({ sourceId, found }) => [sourceId, found?.undecidedCount ?? 0]));
 		const msOf = (all: typeof mine, hit: boolean) => Math.round(all.reduce((sum, { ms }, i) => sum + (mine[i]!.hit === hit ? ms : 0), 0));
 		result.push({
@@ -387,6 +514,7 @@ export async function residentRepaired(
 			bytes: { kept: after.keptLightBytes - before.keptLightBytes, new: after.newLightBytes - before.newLightBytes },
 			/** Buffers of the light before that the light after reads as well. */
 			backing,
+			support,
 			undecided: theirs.reduce((sum, { found }) => sum + (found?.undecidedCount ?? 0), 0),
 			/** Repaired sources that leave more roots to the CPU than before the edit. */
 			leftMore: mine.filter(({ sourceId, hit }) => hit && left.get(sourceId)! > (leftBefore.get(sourceId) ?? 0)).length,
@@ -400,6 +528,103 @@ export async function residentRepaired(
 	}
 	photons.release();
 	return result;
+}
+
+/**
+ * A repair whose session ends at every moment in turn that it waits for the GPU. It may use nothing that
+ * went with the session: the page that runs the work of a worker ends the whole device over that.
+ */
+export async function residentGivenUp(
+	[before, after]: readonly { name: string; scene: OpticalScene; setup: ForwardTracerSetup }[],
+	roots: number,
+) {
+	const real = (await openDevice())!;
+	const dead = new WeakSet<object>();
+	const used: string[] = [];
+	let tick = () => {};
+	const told = <T>(answer: Promise<T>) => answer.finally(() => tick());
+	const check = (what: string, ...buffers: unknown[]) => {
+		for (const buffer of buffers) if (dead.has(buffer as object)) used.push(what);
+	};
+	const device = {
+		limits: real.limits,
+		lost: real.lost,
+		queue: {
+			writeBuffer: (...args: Parameters<GpuDevice['queue']['writeBuffer']>) => (check('write', args[0]), real.queue.writeBuffer(...args)),
+			submit: (commands: unknown[]) => real.queue.submit(commands),
+			onSubmittedWorkDone: () => told(real.queue.onSubmittedWorkDone()),
+		},
+		createBuffer(from: Parameters<GpuDevice['createBuffer']>[0]) {
+			const buffer = real.createBuffer(from);
+			const [destroy, mapAsync] = [buffer.destroy.bind(buffer), buffer.mapAsync.bind(buffer)];
+			return Object.assign(buffer, {
+				destroy: () => (dead.add(buffer), destroy()),
+				mapAsync: (...args: Parameters<typeof mapAsync>) => (check('map', buffer), told(mapAsync(...args))),
+			});
+		},
+		createBindGroup(from: { entries: readonly { binding: number; resource: { buffer?: unknown } }[] }) {
+			for (const { binding, resource } of from.entries) check(`binding ${binding} of ${from.entries.length}`, resource.buffer);
+			return real.createBindGroup(from);
+		},
+		createCommandEncoder() {
+			const encoder = real.createCommandEncoder();
+			return {
+				beginComputePass: () => encoder.beginComputePass(),
+				clearBuffer: (...args: Parameters<typeof encoder.clearBuffer>) => (check('clear', args[0]), encoder.clearBuffer(...args)),
+				copyBufferToBuffer: (...args: Parameters<typeof encoder.copyBufferToBuffer>) => (check('copy', args[0], args[2]), encoder.copyBufferToBuffer(...args)),
+				finish: () => encoder.finish(),
+			};
+		},
+		createShaderModule: (from: { code: string }) => real.createShaderModule(from),
+		createBindGroupLayout: (from: object) => real.createBindGroupLayout(from),
+		createPipelineLayout: (from: object) => real.createPipelineLayout(from),
+		createComputePipelineAsync: (from: object) => real.createComputePipelineAsync(from),
+		pushErrorScope: (filter: 'out-of-memory' | 'validation') => real.pushErrorScope(filter),
+		popErrorScope: () => told(real.popErrorScope()),
+		addEventListener: (...args: Parameters<GpuDevice['addEventListener']>) => real.addEventListener(...args),
+		destroy: () => real.destroy(),
+	} as GpuDevice;
+	const capacity = createOpticalCapacity({ gpu: 2 ** 31, cpu: 2 ** 31 });
+	const [first, last] = [before!, after!].map(({ scene, setup }) => ({ scene, setup: withRoots(setup, roots) }));
+	const asked = { before: await askedOf(first!.scene, first!.setup), after: await askedOf(last!.scene, last!.setup) };
+	/** Ends at the `n`th answer of the GPU; whether it came to light before that. */
+	const trace = async (photons: ReturnType<typeof createGpuResidentPhotons>, which: 'before' | 'after', n: number) => {
+		const session = photons.begin({ scene: (which === 'before' ? first : last)!.scene, ...asked[which] });
+		if (!(await session.ready)) throw new Error(photons.status().refused ?? 'not-ready');
+		const sourceId = asked[which].contexts.map(({ source }) => source.sourceId).find((id) => session.accepts(id))!;
+		let [answers, ended] = [0, false];
+		tick = () => {
+			if (++answers !== n) return;
+			ended = true;
+			session.end();
+		};
+		const light = await session.traceLight!({ sourceId, replicates: asked[which].replicates, rootsPerReplicate: roots, stopped: () => ended });
+		tick = () => {};
+		light?.kept.letGo();
+		session.end();
+		return !ended;
+	};
+	let [ends, repaired] = [0, 0];
+	const apart: string[] = [];
+	for (let n = 1, whole = false; !whole; n++) {
+		if (n > 400) throw new Error('A repair that never ends.');
+		// One of its own, as light that it remembers leaves nothing to repair.
+		const photons = createGpuResidentPhotons({ repairShare: 1, capacity, device: async () => device });
+		await trace(photons, 'before', 0);
+		used.length = 0;
+		whole = await trace(photons, 'after', n);
+		if (!whole) ends++;
+		repaired += photons.status().repairHits;
+		photons.release();
+		for (const what of new Set(used)) apart.push(`${n}: ${what}`);
+	}
+	await real.queue.onSubmittedWorkDone();
+	// The last table of each kind waits for another World for as long as there is a device.
+	real.destroy();
+	await real.lost;
+	await new Promise((done) => setTimeout(done, 50));
+	const left = capacity.stats().used;
+	return { ends, repaired, left, apart };
 }
 
 /** The moments and bands that the samples or sums of a gathered block come to, over all its cells. */
@@ -866,6 +1091,7 @@ export async function residentLit(scene: OpticalScene, setup: ForwardTracerSetup
 			matte: new Float32Array(4 * n),
 			bandWorth: new Float32Array(U_BAND_STRIDE / 3).fill(1),
 			gains: {},
+			gone: () => false,
 		});
 		const back = device.createBuffer({ size: 4 * (words + behind), usage: USAGE.read | USAGE.to });
 		const encoder = device.createCommandEncoder();

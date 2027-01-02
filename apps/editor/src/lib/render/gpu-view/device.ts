@@ -47,6 +47,8 @@ export type GpuEncoder = {
 export type GpuDevice = {
 	/** What one submission should take here, in milliseconds, when it is not the usual. */
 	readonly submissionMs?: number;
+	/** How long in all, in milliseconds, work had to wait here while the GPU was free for it. */
+	readonly heldMs?: () => number;
 	/** True when this handle relays to a Canvas `serveDevice` (already serialized under I1). */
 	readonly relayed?: true;
 	readonly limits: {
@@ -128,6 +130,12 @@ export function releaseGpuObject(device: GpuDevice, object: unknown): void {
 	if (object != null) device.releaseObject?.(object);
 }
 
+/** What a device that was given up with its Canvas answers to all that is still asked of it. */
+export const LEFT = 'left';
+const leftDevices = new WeakSet<GpuDevice>();
+/** Whether a device was given up: what it did not make then says nothing of memory. */
+export const wasLeft = (device: GpuDevice): boolean => leftDevices.has(device);
+
 /**
  * Whether the device had room for what `make` creates. A buffer without memory does not throw: all
  * work with it is skipped, and what is read back are zeros.
@@ -144,7 +152,10 @@ export async function hasRoom(device: GpuDevice, make: () => void): Promise<bool
 	}
 	return errors.then(
 		(found) => found.every((error) => !error),
-		() => false,
+		(error) => {
+			if ((error as Error | null)?.message === LEFT) leftDevices.add(device);
+			return false;
+		},
 	);
 }
 

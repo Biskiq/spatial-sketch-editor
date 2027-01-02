@@ -51,6 +51,7 @@ import {
 	type GpuBuffer,
 	type GpuDevice,
 	type GpuPipeline,
+	wasLeft,
 } from './device';
 import { createGpuFilter, type GpuFilter } from './filter-gpu';
 import { letGo } from './let-go';
@@ -244,9 +245,16 @@ export function createGpuView(options: {
 	};
 
 	async function kernels(): Promise<Kernels | null> {
-		opening ??= (options.device ?? openDevice)()
-			.then((device) => device && build(device))
-			.catch(() => null);
+		if (!opening) {
+			const own: Promise<Kernels | null> = (options.device ?? openDevice)()
+				.then((device) => device && build(device))
+				.catch(() => null);
+			opening = own;
+			// That there is no device for now is not kept: another may be named.
+			void own.then((made) => {
+				if (!made && opening === own) opening = null;
+			});
+		}
 		const held = await opening;
 		return held?.lost ? null : held;
 	}
@@ -306,8 +314,8 @@ export function createGpuView(options: {
 			drop();
 			retainedDisplay?.dispose();
 			retainedDisplay = null;
-			// A device that was lost may come back once.
-			if (opening) opening = null;
+			// Whoever asks next asks for a device again.
+			if (deviceUsed === device) opening = null;
 		});
 		device.addEventListener('uncapturederror', ({ error }) => fail(made, error.message));
 		return made;
@@ -433,7 +441,7 @@ export function createGpuView(options: {
 		});
 		if (held.gone) return null;
 		if (!room) {
-			capacity?.noteShortage();
+			if (!wasLeft(device)) capacity?.noteShortage();
 			drop();
 			return 'out-of-memory';
 		}
@@ -441,7 +449,8 @@ export function createGpuView(options: {
 		if (whole.resident) {
 			const { late, ...view } = whole.resident;
 			const shown =
-				late.light.device === device && (await late.light.show({ ...view, target: buffers[3]! }));
+				late.light.device === device &&
+				(await late.light.show({ ...view, target: buffers[3]!, gone: () => held.gone }));
 			if (held.gone) return null;
 			if (!shown) {
 				drop();

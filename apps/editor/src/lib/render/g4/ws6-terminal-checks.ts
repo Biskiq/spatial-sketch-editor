@@ -11,6 +11,7 @@ import type { Ws6FieldNoise } from './ws6-field-noise';
 import { freezeContract } from './contract';
 import { WS6_REPLICATE_COUNT, type Ws6RegionKind } from './ws6-allocation';
 import { ValueHasher } from './value-hasher';
+import { drainSteps } from '../optics/cooperative';
 
 export const WS6_SPARSE_POSITIVE_ROOT_MINIMUM = 32;
 export const WS6_SPARSE_MAX_ROOT_FRACTION = 0.01;
@@ -185,6 +186,10 @@ export type Ws6SealedTerminalTargets = {
 const SEAL_STEP_OBJECTIVES = 256;
 /** Words hashed or copied between two pauses. */
 const SEAL_STEP_WORDS = 65_536;
+/** Names written, and characters of names read, between two. */
+const TEXT_STEP_NAMES = 4096;
+const TEXT_STEP_CHARS = 262_144;
+const IDS_OPEN = ',"objectiveIds":[';
 /** Kind, name of the region kind, channel, the two fractions, the leaf list and the floors. */
 const ROW_HEAD = 7;
 
@@ -245,6 +250,52 @@ function* sealDigestSteps(own: Uint8Array, ends: Uint32Array): Generator<void, s
 	return hasher.digest();
 }
 
+/** `JSON.stringify` of a `SealedText` in bytes. A World names a hundred thousand objectives. */
+function* sealedTextSteps(
+	header: TargetsHeader,
+	objectives: readonly Ws6TerminalObjective[],
+	regionKinds: readonly Ws6RegionKind[],
+): Generator<void, Uint8Array, void> {
+	const encoder = new TextEncoder();
+	const parts = [encoder.encode(`${JSON.stringify({ header }).slice(0, -1)}${IDS_OPEN}`)];
+	for (let at = 0; at < objectives.length; at += TEXT_STEP_NAMES) {
+		yield;
+		const names = objectives.slice(at, at + TEXT_STEP_NAMES).map(({ objectiveId }) => objectiveId);
+		parts.push(encoder.encode(`${at ? ',' : ''}${JSON.stringify(names).slice(1, -1)}`));
+	}
+	parts.push(encoder.encode(`],${JSON.stringify({ regionKinds }).slice(1)}`));
+	yield;
+	const text = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
+	let at = 0;
+	for (const part of parts) {
+		text.set(part, at);
+		at += part.length;
+	}
+	return text;
+}
+
+/** `JSON.parse` of a `SealedText`. */
+function* openTextSteps(text: string): Generator<void, SealedText, void> {
+	// The header comes first and the kinds last, and no string of theirs holds an unescaped quote.
+	const from = text.indexOf(IDS_OPEN);
+	const until = text.lastIndexOf('],"regionKinds":');
+	if (from < 0 || until < from) return JSON.parse(text) as SealedText;
+	const start = from + IDS_OPEN.length;
+	const objectiveIds: string[] = [];
+	for (let at = start; at < until; ) {
+		yield;
+		let end = at + TEXT_STEP_CHARS;
+		// A quote after none of these three ends a name, so the comma after it is between two.
+		do end = text.indexOf('","', end);
+		while (end >= 0 && '\\,['.includes(text[end++ - 1]!));
+		if (end < 0 || end > until) end = until;
+		for (const name of JSON.parse(`[${text.slice(at, end)}]`) as string[]) objectiveIds.push(name);
+		at = end + 1;
+	}
+	const rest = JSON.parse(`${text.slice(0, start)}${text.slice(until)}`) as SealedText;
+	return { ...rest, objectiveIds };
+}
+
 /** Seal targets for a plan in small steps; `null` when any scale, area or leaf is invalid. */
 export function* sealWs6TerminalTargetsSteps(
 	targets: Ws6TerminalTargets,
@@ -289,13 +340,7 @@ export function* sealWs6TerminalTargetsSteps(
 		for (const area of objective.areasM2 ?? []) areas.push(area);
 	}
 	yield;
-	const text = new TextEncoder().encode(
-		JSON.stringify({
-			header,
-			objectiveIds: objectives.map(({ objectiveId }) => objectiveId),
-			regionKinds,
-		} satisfies SealedText),
-	);
+	const text = yield* sealedTextSteps(header, objectives, regionKinds);
 	const sizes = [
 		rows.byteLength,
 		8 * sources * floors.size,
@@ -339,10 +384,9 @@ export function* openWs6TerminalTargetsSteps(
 	// A message may hand the bytes on as a view that starts anywhere.
 	const bytes = sealed.bytes.byteOffset % 8 === 0 ? sealed.bytes : sealed.bytes.slice();
 	const [rowsEnd, floorsEnd, areasEnd, leavesEnd, listsEnd, textEnd] = ends as unknown as number[];
-	const text = JSON.parse(
+	const { header, objectiveIds, regionKinds } = yield* openTextSteps(
 		new TextDecoder().decode(bytes.subarray(listsEnd, textEnd)),
-	) as SealedText;
-	const { header, objectiveIds, regionKinds } = text;
+	);
 	const { buffer, byteOffset } = bytes;
 	const rows = new Float64Array(buffer, byteOffset, rowsEnd! / 8);
 	const floorRows = new Float64Array(buffer, byteOffset + rowsEnd!, (floorsEnd! - rowsEnd!) / 8);
@@ -407,9 +451,15 @@ export function* intactWs6SealedTerminalTargetsSteps(
 
 /** The sources of a sealed target set, without opening the rest; `null` when it names none. */
 export function ws6SealedTargetSources(sealed: Ws6SealedTerminalTargets): readonly string[] | null {
-	const text = new TextDecoder().decode(sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]));
-	// The header comes first, and no string of it holds an unescaped quote.
-	const end = text.indexOf(',"objectiveIds":');
+	const all = sealed.bytes.subarray(sealed.ends[4], sealed.ends[5]);
+	// The header comes first, and no string of it holds an unescaped quote. Megabytes of names follow it.
+	let text = '';
+	let end = -1;
+	for (let size = 1 << 14; end < 0; size *= 4) {
+		text = new TextDecoder().decode(all.subarray(0, size));
+		end = text.indexOf(',"objectiveIds":');
+		if (size >= all.length) break;
+	}
 	if (end < 0) return null;
 	try {
 		const { header } = JSON.parse(`${text.slice(0, end)}}`) as Pick<SealedText, 'header'>;
@@ -550,12 +600,12 @@ export function* ws6TerminalMomentsSteps(
  * Compare the combined linear standard error of every frozen objective with
  * its target. Sources are independent, so gain-squared variances add.
  */
-export function evaluateWs6TerminalChecks(
+export function* evaluateWs6TerminalChecksSteps(
 	targets: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	/** Current gains relative to the radiometry of `evidence`; `targets` are already current. */
 	gains: Readonly<Record<string, number>> = {},
-): Ws6TerminalReport {
+): Generator<void, Ws6TerminalReport, void> {
 	const squared = targets.sourceIds.map((id) => (gains[id] ?? 1) ** 2);
 	const groups = new Map<
 		string,
@@ -570,6 +620,7 @@ export function evaluateWs6TerminalChecks(
 		);
 	let slotBase = 0;
 	for (const [index, objective] of targets.objectives.entries()) {
+		if (index % SEAL_STEP_OBJECTIVES === SEAL_STEP_OBJECTIVES - 1) yield;
 		const slots = slotCount(objective);
 		let variance = 0;
 		for (let slot = 0; slot < slots; slot++) {
@@ -628,6 +679,10 @@ export function evaluateWs6TerminalChecks(
 	});
 }
 
+export const evaluateWs6TerminalChecks = (
+	...given: Parameters<typeof evaluateWs6TerminalChecksSteps>
+): Ws6TerminalReport => drainSteps(evaluateWs6TerminalChecksSteps(...given));
+
 /** Whether a source that still shines cannot vouch for the objective by its roots. */
 export const ws6Unproven = (
 	{ unprovenBySource }: Ws6TerminalEvidence,
@@ -669,12 +724,15 @@ export type Ws6ObjectiveNumbers = {
 	readonly slot: Uint32Array;
 };
 
-export function ws6ObjectiveNumbers(
+/** Objectives told of between two pauses. */
+const NUMBERS_STEP = 512;
+
+export function* ws6ObjectiveNumbersSteps(
 	targets: Ws6TerminalTargets,
 	evidence: Ws6TerminalEvidence,
 	/** As for `evaluateWs6TerminalChecks`: `targets` are already current. */
 	gains: Readonly<Record<string, number>> = {},
-): Ws6ObjectiveNumbers {
+): Generator<void, Ws6ObjectiveNumbers, void> {
 	const own = targets.sourceIds.map((id) => gains[id] ?? 1);
 	const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 	const count = targets.objectives.length;
@@ -685,6 +743,7 @@ export function ws6ObjectiveNumbers(
 	};
 	let at = 0;
 	for (const [index, objective] of targets.objectives.entries()) {
+		if (index % NUMBERS_STEP === NUMBERS_STEP - 1) yield;
 		let variance = 0;
 		out.slot[index] = at;
 		for (const end = at + slotCount(objective); at < end; at++) {
@@ -707,6 +766,10 @@ export function ws6ObjectiveNumbers(
 	}
 	return out;
 }
+
+export const ws6ObjectiveNumbers = (
+	...input: Parameters<typeof ws6ObjectiveNumbersSteps>
+): Ws6ObjectiveNumbers => drainSteps(ws6ObjectiveNumbersSteps(...input));
 
 /** Streaming sparse-screen tallies of one source's casters over production roots. */
 export class Ws6CasterScreenTally {

@@ -175,7 +175,11 @@ export async function createPatchLightSolver(
 				if (lease) leases.push(lease);
 				let buffer: GpuBuffer | null = null;
 				const ok = await hasRoom(device, () => {
-					buffer = device.createBuffer({ size: whole, usage });
+					buffer = device.createBuffer({
+						size: whole,
+						usage,
+						label: usage & USAGE.read ? `${OWNER}:read` : OWNER,
+					});
 					buffers.push(buffer);
 				});
 				return ok ? buffer : null;

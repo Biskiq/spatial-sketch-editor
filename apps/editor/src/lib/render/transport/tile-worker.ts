@@ -160,6 +160,8 @@ export type TileMessage =
 			readonly setup: PlanarSetup;
 			readonly receivers: PlanarReceivers;
 	  }
+	/** Nobody wants the blocks of this setup any more. */
+	| { readonly kind: 'planar-stop'; readonly id: number }
 	| { readonly kind: 'planar-block'; readonly id: number; readonly request: PlanarBlockRequest }
 	| { readonly kind: 'photon-block'; readonly id: number; readonly range: OrderedRootRange };
 
@@ -236,7 +238,7 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 	let tracer: TileTracer | null = null;
 	let gathering: GatherBlocks | null = null;
 	let photons: ForwardBlockTracer | null = null;
-	let planar: ReturnType<typeof openPlanarBlocks> | null = null;
+	let planar: (ReturnType<typeof openPlanarBlocks> & { readonly id: number }) | null = null;
 	const occurrences = new Map<string, OccurrenceEntry>();
 	/** The task it was last told of. */
 	let task = 0;
@@ -305,6 +307,7 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 			if (installed.status !== 'installed') throw new Error(installed.reason);
 			closure = caustic = solved = tracer = gathering = photons = null;
 			shared = patches = aim = null;
+			planar?.end();
 			planned = planar = null;
 			occurrences.clear();
 		} else if (message.kind === 'patches') {
@@ -435,10 +438,18 @@ export function serveTiles(port: TilePort, device?: () => Promise<GpuDevice | nu
 			const block = drainSteps(gathering!.steps(message.request));
 			port.postMessage({ kind: 'block', id: message.id, block }, gatheredBuffersOf(block));
 		} else if (message.kind === 'planar-setup') {
-			planar = openPlanarBlocks(scene!, message.setup, message.receivers);
+			planar?.end();
+			planar = { id: message.id, ...openPlanarBlocks(scene!, message.setup, message.receivers) };
+		} else if (message.kind === 'planar-stop') {
+			if (planar?.id === message.id) planar.end();
 		} else if (message.kind === 'planar-block') {
-			const block = planar!(message.request);
-			port.postMessage({ kind: 'block', id: message.id, block }, planarBlockBuffers(block));
+			const { id } = message;
+			planar!
+				.draw(message.request)
+				.then((block) =>
+					port.postMessage({ kind: 'block', id, block }, block ? planarBlockBuffers(block) : []),
+				)
+				.catch(fail);
 		} else if (message.kind === 'photon-block') {
 			const block = drainSteps(photons!.steps(message.range));
 			port.postMessage({ kind: 'block', id: message.id, block }, blockBuffers(block));

@@ -12,6 +12,7 @@
  * worker moves (not copies) to the main thread. Typed arrays are exact; JS object
  * overhead (keys, maps, small vectors) is the stated per-entry estimate.
  */
+import { drainSteps } from '../optics/cooperative';
 import { keptArrays } from './kept-links';
 import { keptWays } from './resident-exchange';
 import type { RaySums } from './resident-rays';
@@ -150,15 +151,24 @@ export const sumsBytes = ({ seats, hits, through, open, dimmed }: RaySums) =>
 	48 * dimmed.length +
 	POINT_OVERHEAD;
 
+/** Allocations between two pauses. */
+const VISIT_STEP = 1024;
+
 /**
  * Every retained allocation of a state once, by the object that owns its bytes:
  * a record array, a patch's triangle array (repainted copies share it), the
  * operator, the solution and one display point.
  */
-function visitHeld(
+function* visitHeld(
 	state: Retained,
-	visit: (key: object, bytes: number, category: Category | DisplayLevel) => void,
-) {
+	tell: (key: object, bytes: number, category: Category | DisplayLevel) => void,
+): Generator<void, void, void> {
+	let since = 0;
+	const visit: typeof tell = (key, bytes, category) => {
+		since++;
+		tell(key, bytes, category);
+	};
+	const due = () => since >= VISIT_STEP && ((since = 0), true);
 	const ray = (row: RayRow, category: Category) => {
 		for (const a of [
 			row.target,
@@ -184,27 +194,46 @@ function visitHeld(
 				category,
 			);
 	};
-	for (const row of state.rows) ray(row, 'exchange');
+	for (const row of state.rows) {
+		ray(row, 'exchange');
+		if (due()) yield;
+	}
 	const summed = (sums: RaySums) => {
 		visit(sums, sumsBytes(sums), 'exchange');
 		const ways = keptWays(sums);
 		if (ways) visit(ways, ways.byteLength, 'exchange');
 	};
-	for (const { chunks } of state.exchange?.rows ?? []) for (const { sums } of chunks) summed(sums);
+	for (const { chunks } of state.exchange?.rows ?? []) {
+		for (const { sums } of chunks) summed(sums);
+		if (due()) yield;
+	}
 	// Exchanges before this one, which an undo finds again, still name the sums that they are of.
 	for (const kept of [...(state.exchange?.links ?? []), ...(state.exchange?.doubts ?? [])]) {
 		for (const own of keptArrays(kept)) visit(own, own.byteLength, 'exchange');
-		for (const chunks of kept.from.sums) for (const sums of chunks) summed(sums);
+		for (const chunks of kept.from.sums) {
+			for (const sums of chunks) summed(sums);
+			if (due()) yield;
+		}
 	}
-	for (const list of state.shadows.values()) for (const row of list) shadow(row, 'shadows');
+	for (const list of state.shadows.values()) {
+		for (const row of list) shadow(row, 'shadows');
+		if (due()) yield;
+	}
 	for (const { received } of state.lamps?.lamps.values() ?? [])
-		for (const one of received) visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');
+		for (const one of received) {
+			visit(one, RECEIVED_BYTES + sumsBytes(one.sums), 'shadows');
+			if (due()) yield;
+		}
 	for (const g of state.receivers) {
 		ray(g.row, 'receivers');
 		for (const s of g.shadows.values()) shadow(s, 'receivers');
+		if (due()) yield;
 	}
 	const patch = (p: PatchGeometry) => visit(p.triangles, patchBytes(p), 'geometry');
-	for (const p of state.set.patches) patch(p);
+	for (const p of state.set.patches) {
+		patch(p);
+		if (due()) yield;
+	}
 	for (const [level, kept] of state.display) {
 		for (const rays of [
 			...kept.state.points.values(),
@@ -223,13 +252,17 @@ function visitHeld(
 			// Each light's direct row under its own key: a light-only edit shares
 			// the targets copy-on-write while old and new direct rows coexist.
 			for (const row of rays.direct.values()) visit(row, directBytes(row), level);
+			if (due()) yield;
 		}
 		// The rays themselves are on the device, whose ledger has them; the host names their points.
 		const { resident } = kept.state;
 		if (resident) visit(resident.rays, POINT_OVERHEAD * resident.rays.points, level);
 		for (const rows of resident?.direct.values() ?? [])
-			for (const row of rows.values()) visit(row, directBytes(row), level);
-		for (const recorded of kept.state.recorded?.points.values() ?? [])
+			for (const row of rows.values()) {
+				visit(row, directBytes(row), level);
+				if (due()) yield;
+			}
+		for (const recorded of kept.state.recorded?.points.values() ?? []) {
 			visit(
 				recorded,
 				recorded.values.byteLength +
@@ -238,7 +271,13 @@ function visitHeld(
 					POINT_OVERHEAD,
 				level,
 			);
-		for (const set of [kept.set, kept.state.set]) if (set) for (const p of set.patches) patch(p);
+			if (due()) yield;
+		}
+		for (const set of [kept.set, kept.state.set])
+			for (const p of set?.patches ?? []) {
+				patch(p);
+				if (due()) yield;
+			}
 	}
 	visit(state.operator, state.operator.bytes, 'operator');
 	visit(state.x, state.x.byteLength, 'solution');
@@ -249,13 +288,13 @@ function visitHeld(
  * Retained bytes of one engine state (gather compression passed separately). `seen` receives
  * every allocation the state holds.
  */
-function retainedBytes(
+function* retainedBytes(
 	state: Retained,
 	seen: Set<object>,
 	gatherBytes: number,
 	multigridBytes: number,
 	causticBytes: number,
-): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
+): Generator<void, Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'>, void> {
 	const held: Held = {
 		exchange: 0,
 		shadows: 0,
@@ -266,7 +305,7 @@ function retainedBytes(
 	};
 	const display: MemoryLedger['display'] = {};
 	for (const level of state.display.keys()) display[level] = 0;
-	visitHeld(state, (key, bytes, category) => {
+	yield* visitHeld(state, (key, bytes, category) => {
 		if (seen.has(key)) return;
 		seen.add(key);
 		if (category === 'coarse' || category === 'fine')
@@ -299,9 +338,12 @@ function retainedBytes(
 }
 
 /** Bytes `prior` still holds outside `kept`, which learns of them (shared allocations are alive once). */
-export function unsharedBytes(prior: Retained, kept: Set<object>): number {
+export const unsharedBytes = (...given: Parameters<typeof unsharedBytesSteps>): number =>
+	drainSteps(unsharedBytesSteps(...given));
+
+function* unsharedBytesSteps(prior: Retained, kept: Set<object>): Generator<void, number, void> {
 	let unshared = 0;
-	visitHeld(prior, (key, bytes) => {
+	yield* visitHeld(prior, (key, bytes) => {
 		if (kept.has(key)) return;
 		kept.add(key);
 		unshared += bytes;
@@ -309,17 +351,21 @@ export function unsharedBytes(prior: Retained, kept: Set<object>): number {
 	return unshared;
 }
 
-export function memoryLedger(
+export const memoryLedger = (...given: Parameters<typeof memoryLedgerSteps>): MemoryLedger =>
+	drainSteps(memoryLedgerSteps(...given));
+
+/** The same in small steps. Neither state may change until the last of them. */
+export function* memoryLedgerSteps(
 	next: Retained,
 	gatherBytes: number,
 	prior: { extras: number; state: Retained } | null,
 	product: DisplayProduct | null,
 	multigridBytes = 0,
 	causticBytes = 0,
-): MemoryLedger {
+): Generator<void, MemoryLedger, void> {
 	const kept = new Set<object>();
-	const held = retainedBytes(next, kept, gatherBytes, multigridBytes, causticBytes);
-	const previous = prior ? prior.extras + unsharedBytes(prior.state, kept) : 0;
+	const held = yield* retainedBytes(next, kept, gatherBytes, multigridBytes, causticBytes);
+	const previous = prior ? prior.extras + (yield* unsharedBytesSteps(prior.state, kept)) : 0;
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
 	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 15 : 3) * points);

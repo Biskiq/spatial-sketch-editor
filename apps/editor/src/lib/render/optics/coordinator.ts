@@ -129,6 +129,11 @@ export type OpticalSubmitOptions<T> = {
 		/** Optional cooperative quantum yield point for rank-5 workers (WS5/C21). */
 		yieldQuantum?: () => Promise<void>;
 	}) => T | Promise<T>;
+	/**
+	 * What a queued GPU unit is for as of now. A worker sends its work in one order, so what waits at
+	 * its head is as urgent as the most urgent unit behind it; `wake` tells that this has changed.
+	 */
+	readonly purposeNow?: () => OpticalPurpose;
 	/** Keep the token live for more bounded units (sliced jobs, page streams). */
 	readonly keepAlive?: boolean;
 };
@@ -284,6 +289,13 @@ const RANKS: Record<OpticalPurpose, number> = {
 	temporal: 7,
 	background: 8,
 };
+
+/** Of several purposes the one that is served first; `null` of none. */
+export const mostUrgent = (purposes: readonly OpticalPurpose[]): OpticalPurpose | null =>
+	purposes.reduce<OpticalPurpose | null>(
+		(first, next) => (first === null || RANKS[next] < RANKS[first] ? next : first),
+		null,
+	);
 
 /** Purposes that are speculative/background and wait behind interaction budget. */
 const BACKGROUND: ReadonlySet<OpticalPurpose> = new Set([
@@ -635,8 +647,11 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		return false;
 	}
 
+	const purposeOf = (entry: Queued<unknown>): OpticalPurpose =>
+		entry.options.purposeNow?.() ?? entry.token.descriptor.purpose;
+
 	function effectiveRank(entry: Queued<unknown>, at: number): number {
-		const base = entry.rank;
+		const base = RANKS[purposeOf(entry)];
 		if (ageingIntervalMs <= 0 || base < 5) return base;
 		const waited = Math.max(0, at - entry.submittedAt);
 		const boost = Math.floor(waited / ageingIntervalMs) * 0.25;
@@ -801,7 +816,17 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		return true;
 	}
 
-	function nextEntry(queue: Queued<unknown>[], workerFilter = false): Queued<unknown> | null {
+	/** WS5/C24 holds for what samples the World on the GPU as it does for what does on a thread. */
+	function isEligibleGpuEntry(entry: Queued<unknown>, at: number): boolean {
+		const purpose = purposeOf(entry);
+		if (BACKGROUND.has(purpose) && throttled) return false;
+		return RANKS[purpose] < 5 || !inNavigationCooldown(at);
+	}
+
+	function nextEntry(
+		queue: Queued<unknown>[],
+		eligible: (entry: Queued<unknown>, at: number) => boolean,
+	): Queued<unknown> | null {
 		if (queue.length === 0) return null;
 		const at = now();
 		let bestIdx = -1;
@@ -809,7 +834,7 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		let bestWrr: 'g3' | 'g4' | null = null;
 		for (let index = 0; index < queue.length; index += 1) {
 			const candidate = queue[index]!;
-			if (workerFilter && !isEligibleWorkerEntry(candidate, at)) continue;
+			if (!eligible(candidate, at)) continue;
 			const candEff = effectiveRank(candidate, at);
 			const candWrr = wrrClassOf(candidate);
 			if (bestIdx < 0) {
@@ -1163,25 +1188,26 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 	function drain(): void {
 		if (disposed) return;
 		if (!hidden && activeGpu === 0 && !gpuAdmissionBlocked) {
-			const entry = nextEntry(gpuQueue, false);
+			const entry = nextEntry(gpuQueue, isEligibleGpuEntry);
 			if (entry !== null) {
-				const purpose = entry.token.descriptor.purpose;
-				if (!BACKGROUND.has(purpose) || !throttled) {
-					gpuQueue.splice(gpuQueue.indexOf(entry), 1);
-					entry.originGeneration = generationSerial;
-					activeGpuOwner = entry;
-					activeGpu += 1;
-					counts.gpuGroups += 1;
-					counts.peakActiveGpuGroups = Math.max(counts.peakActiveGpuGroups, activeGpu);
-					active.set(entry.token.id, entry.token);
-					runEntry(entry);
-				}
+				gpuQueue.splice(gpuQueue.indexOf(entry), 1);
+				entry.originGeneration = generationSerial;
+				activeGpuOwner = entry;
+				activeGpu += 1;
+				counts.gpuGroups += 1;
+				counts.peakActiveGpuGroups = Math.max(counts.peakActiveGpuGroups, activeGpu);
+				active.set(entry.token.id, entry.token);
+				runEntry(entry);
+			} else if (gpuQueue.length > 0) {
+				// The timer of the cooldown, or that of the budget, comes back for it.
+				if (inNavigationCooldown()) counts.navigationDeferrals += 1;
+				else if (throttled) armIdleTimer();
 			}
 		}
 		const limit = workerLimit();
 		const at = now();
 		while (!hidden && activeWorkers < limit) {
-			const entry = nextEntry(workerQueue, true);
+			const entry = nextEntry(workerQueue, isEligibleWorkerEntry);
 			if (suspendedHeavy !== null && isEligibleWorkerEntry(suspendedHeavy.entry, at)) {
 				const suspendedRank = effectiveRank(suspendedHeavy.entry, at);
 				const queuedRank = entry === null ? Number.POSITIVE_INFINITY : effectiveRank(entry, at);
@@ -1455,6 +1481,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		setSuspended,
 		noteInput,
 		noteNavigation,
+		/** What waits for the GPU may have become more urgent. */
+		wake: drain,
 		notePresentation,
 		sustainedLatencyBreach,
 		resumeBackground,

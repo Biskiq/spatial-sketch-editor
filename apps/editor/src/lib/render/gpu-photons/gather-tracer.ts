@@ -43,7 +43,9 @@ import type { OpticalCapacity } from '../optics/capacity';
 import {
 	createKeptGather,
 	describeSkies,
+	ownCells,
 	skyEvidenceWords,
+	type GatherCellOwner,
 	type GatherGrid,
 	type SkyGather,
 } from './kept-gather';
@@ -324,10 +326,7 @@ export function createGpuGatherTracer(options: {
 		const gathered = new Map<number, number>();
 		let placeOf: ReadonlyMap<number, number> = new Map();
 		const gatherToken = {};
-		let provenanceBySource: ReadonlyMap<
-			number,
-			(cell: number) => { readonly token: object; readonly slot: number } | null
-		> = new Map();
+		let provenanceBySource: ReadonlyMap<number, GatherCellOwner> = new Map();
 		if (keep) {
 			if (!cellCanReduce.every((can) => can === 1)) return 'separate-receivers';
 			const noteWords = 4 + 4 * tracked;
@@ -344,9 +343,7 @@ export function createGpuGatherTracer(options: {
 				skies: () =>
 					skies?.places.every(({ source }) => gathered.get(source) === cells.count) ? skies : null,
 				provenanceOf: (source: number) => ({
-					cellOwner:
-						provenanceBySource.get(source) ??
-						((cell: number) => ({ token: gatherToken, slot: cell })),
+					cellOwner: provenanceBySource.get(source) ?? ownCells(gatherToken),
 				}),
 			});
 			uniforms.set([base.planeRow, cells.count, noteWords], 16);
@@ -365,17 +362,10 @@ export function createGpuGatherTracer(options: {
 				};
 			if (input.samples && sheetPaths.length > 0) {
 				const baseSkies = describeSkies({ ...input, ...base, samples: input.samples });
-				const coldProv = new Map<
-					number,
-					(cell: number) => { readonly token: object; readonly slot: number } | null
-				>(
-					baseSkies.places.map(({ source }) => [
-						source,
-						(cell: number) => ({ token: gatherToken, slot: cell }),
-					]),
+				provenanceBySource = new Map(
+					baseSkies.places.map(({ source }) => [source, ownCells(gatherToken)]),
 				);
-				provenanceBySource = coldProv;
-				skies = { ...baseSkies, provenanceBySource: coldProv };
+				skies = { ...baseSkies, provenanceBySource };
 				const words = new Uint32Array(table.buffer, table.byteOffset, table.length);
 				for (const { source, evidence } of skies.places)
 					words[4 * (base.planeRow + source) + 2] = evidence + 1;
@@ -436,6 +426,8 @@ export function createGpuGatherTracer(options: {
 				const batches = batchesOf(request);
 				if ((request.to - request.from) * batches > DIRECT_BLOCK_ITEMS) return false;
 				if (request.batch !== null && request.visit !== 0) return false;
+				// Its stream starts at the first sample, and its planes hold whole populations.
+				if (request.after !== undefined) return false;
 				if (batches > GATHER_BATCHES) return false;
 				// What a sky leaves for the next World names its samples, and is whole after one visit.
 				if (
@@ -692,6 +684,7 @@ export function createGpuGatherTracer(options: {
 			// Light that is asked for again would replace photons that others may still read.
 			accepts: (request) =>
 				(request.to - request.from) * batchesOf(request) <= BLOCK_ITEMS &&
+				request.after === undefined &&
 				(request.batch === null || request.visit === 0),
 			*ask(request, write) {
 				const { from, to, samples, batch, visit } = request;
@@ -782,7 +775,11 @@ export function createGpuGatherTracer(options: {
 		if (capacity && !lease) return null;
 		const buffers: GpuBuffer[] = [];
 		try {
-			const back = device.createBuffer({ size: bytes, usage: USAGE.read | USAGE.to });
+			const back = device.createBuffer({
+				size: bytes,
+				usage: USAGE.read | USAGE.to,
+				label: 'gpu-gather:read',
+			});
 			buffers.push(back);
 			const encoder = device.createCommandEncoder();
 			encoder.copyBufferToBuffer(from, at, back, 0, bytes);

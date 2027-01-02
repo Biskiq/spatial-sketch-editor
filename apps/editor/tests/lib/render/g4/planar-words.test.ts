@@ -28,6 +28,7 @@ import {
 	type PlanarBlock,
 } from '$lib/render/g4/planar-integrator';
 import { openPlanarBlocks } from '$lib/render/g4/planar-ahead';
+import { yieldToAll } from '$lib/render/optics/yield';
 import type { KeptDeposit } from '$lib/render/g4/production-u-store';
 import {
 	mediumIorAt,
@@ -1248,10 +1249,16 @@ describe('planar-words: smooth-delta thin-sheet transfer & affine Beer polygon i
 			const alone = deposits((onUDeposit) => drainSteps(integratePlanarWordsSteps({ ...own, onUDeposit })));
 			const setup = { dispatch, sources, replicates: 2, seed: 77, draws, directions: true };
 			const receivers = drainSteps(packPlanarReceiversSteps(v1.mesh, v1.patchBindings, v1.leafPatchKeys));
-			const draw = openPlanarBlocks(s0.scene, structuredClone(setup), structuredClone(receivers));
+			const { draw } = openPlanarBlocks(s0.scene, structuredClone(setup), structuredClone(receivers));
 			const requests = planarBlockRequests(setup);
 			const blocks = requests.map((request) => ({ request, block: null as PlanarBlock | null }));
-			for (const entry of blocks.toReversed()) entry.block = structuredClone(draw(entry.request));
+			for (const entry of blocks.toReversed()) entry.block = structuredClone(await draw(entry.request));
+			// Nobody wants them any more: neither the one under way is made to its end, nor any after it.
+			const long = openPlanarBlocks(s0.scene, { ...setup, draws: { distantSmooth: 50_000 } }, receivers);
+			const unwanted = [long.draw(requests[0]!), long.draw(requests[1]!)];
+			await yieldToAll();
+			long.end();
+			expect(await Promise.all(unwanted)).toEqual([null, null]);
 			const shared = deposits((onUDeposit) =>
 				drainSteps(foldPlanarBlocksSteps(setup, index.leafIds, blocks.map(({ block }) => block!), onUDeposit)),
 			);

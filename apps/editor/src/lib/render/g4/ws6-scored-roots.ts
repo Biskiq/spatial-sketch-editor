@@ -37,6 +37,11 @@ export class Ws6ScoredRoots {
 		}
 	}
 
+	/** Host bytes of the counts of one source. */
+	bytesOfSource(replicates: number): number {
+		return this.channelOf.length * (8 * replicates + 4);
+	}
+
 	/** One block of `count` consecutive roots of one replicate, also those that lit nothing. */
 	add(
 		sourceId: string,

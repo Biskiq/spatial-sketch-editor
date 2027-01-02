@@ -9,6 +9,7 @@ import type {
 } from '../g4/resident-generation';
 import type {
 	Ws6AllocationReply,
+	Ws6BaseRequester,
 	Ws6MilestoneReply,
 	Ws6MilestoneRequest,
 } from '../g4/ws6-delivery';
@@ -16,6 +17,7 @@ import type { Ws6ProductionPlan } from '../g4/ws6-allocation';
 import type { CausticNavigationOutcome, CausticNavigationRequest } from '../g4/navigation-display';
 import type { TraceJob, TraceOutcome } from '../transport/host';
 import {
+	mostUrgent,
 	opticalRequest,
 	type OpticalCoordinator,
 	type OpticalPurpose,
@@ -44,6 +46,7 @@ import {
 	type WorkerHeld,
 } from './scene-recipes';
 import { LEFT, serveDevice } from './device-service';
+import { createRecoveryBudget, healthyDevice, RELAY_FAILED } from './relay-recovery';
 import { inGpuSlot, type SlotRun } from './gpu-slot';
 import { offerDevice } from './lent-device';
 import type { GpuDevice, ResidentPassTextures } from '../gpu-view/device';
@@ -253,6 +256,7 @@ export function createWorldOpticalQueries(
 	let connected: Worker | null = null;
 	/** Take the device back. What the GPU is not done with is charged to this Canvas until it is. */
 	function endService(reason: string): void {
+		relayGone = null;
 		deviceAsked = null;
 		connected = null;
 		const service = deviceService;
@@ -276,8 +280,13 @@ export function createWorldOpticalQueries(
 	}
 	const ownership = { connect: connectDevice, disconnect: disconnectDevice };
 	/** Give a worker the device of this Canvas; what it had on another is lost. */
-	function connectDevice(target: Worker): void {
-		if (!canvasDevice) return;
+	function connectDevice(
+		target: Worker,
+		device = canvasDevice,
+		/** There was a device, and it did not prove well: the worker is not to go on without one. */
+		unwell?: () => void,
+	): void {
+		if (!device) return;
 		endService('replaced');
 		connected = target;
 		// DEV-only control: the same work on a device of the worker's own.
@@ -291,20 +300,53 @@ export function createWorldOpticalQueries(
 		const { port1, port2 } = new MessageChannel();
 		target.postMessage({ kind: 'gpu-device', port: port2 }, [port2]);
 		const asked = (deviceAsked = {});
-		void canvasDevice()
+		void device()
 			.catch(() => null)
 			.then((device) => {
-				if (disposed || asked !== deviceAsked) {
+				if (disposed || asked !== deviceAsked || (!device && unwell)) {
 					port1.postMessage({ kind: 'lost', reason: 'left' } satisfies RelayReply);
 					port1.close();
+					if (!disposed && asked === deviceAsked) unwell?.();
 					return;
 				}
-				deviceService = serveDevice({
+				const service = serveDevice({
 					port: port1 as unknown as RelayPort,
 					device,
-					group: gpuGroup,
+					group: workerGroup,
+					ended: (reason) => {
+						if (reason === RELAY_FAILED && deviceService === service)
+							recoverRelay(target, device, service);
+					},
 				});
+				deviceService = service;
 			});
+	}
+	const recoveries = createRecoveryBudget();
+	/** Names the relay that holds the light of this World, and goes along with it. */
+	let relayAttempt = 0;
+	/** Set once no other relay is tried for this World. */
+	let relayGone: { readonly again: () => void } | null = null;
+	const relayListeners = new Set<() => void>();
+	/** Another relay for the same worker; until the device proves well, whoever asks for it waits. */
+	function recoverRelay(
+		target: Worker,
+		device: GpuDevice | null,
+		failed: ReturnType<typeof serveDevice>,
+	): void {
+		if (disposed) return;
+		const giveUp = () => {
+			// The next World may ask less of the device, or other commands.
+			relayGone = { again: () => recoverRelay(target, device, failed) };
+			for (const tell of [...relayListeners]) tell();
+		};
+		if (!recoveries.take(`${generation()}:${epochKey(epoch)}`)) {
+			giveUp();
+			return;
+		}
+		const freed = failed.close(RELAY_FAILED);
+		relayAttempt += 1;
+		connectDevice(target, () => healthyDevice(device, freed), giveUp);
+		for (const tell of [...relayListeners]) tell();
 	}
 	let deviceAsked: object | null = null;
 	/** Services for threads of the page that belong to no Canvas, and what ends each. */
@@ -326,7 +368,7 @@ export function createWorldOpticalQueries(
 					void canvasDevice()
 						.catch(() => null)
 						.then((device) => {
-							if (lent.has(end)) service = serveDevice({ port, device, group: gpuGroup });
+							if (lent.has(end)) service = serveDevice({ port, device, group: workerGroup });
 						});
 					return () => end('returned');
 				})
@@ -353,14 +395,39 @@ export function createWorldOpticalQueries(
 		return client;
 	};
 	let worker = newWorker();
+	/** What the worker is asked for now. */
+	const serving: Set<{ readonly purpose: OpticalPurpose }> = new Set();
+	async function served<T>(purpose: OpticalPurpose, run: () => Promise<T>): Promise<T> {
+		const unit = { purpose };
+		// The coordinator may be at it to start this very unit.
+		const tell = () => queueMicrotask(() => coordinator?.wake());
+		serving.add(unit);
+		tell();
+		try {
+			return await run();
+		} finally {
+			serving.delete(unit);
+			tell();
+		}
+	}
+	/**
+	 * What its GPU work is for: it comes in one order, so what is awaited most takes along all before it.
+	 * What nobody waits for any more is short, and memory goes once it is done.
+	 */
+	const servedNow = () => mostUrgent([...serving].map(({ purpose }) => purpose)) ?? 'coarse';
+	const workerGroup = (submit: () => void) => gpuGroup(submit, servedNow);
 	/** GPU work of the worker, or of what shows its light, in the slot of this Canvas. */
-	async function gpuGroup(submit: () => void | Promise<void>): Promise<SlotRun | null> {
+	async function gpuGroup(
+		submit: () => void | Promise<void>,
+		purposeNow?: () => OpticalPurpose,
+	): Promise<SlotRun | null> {
 		if (coordinator)
 			return inGpuSlot(
 				coordinator,
 				() => descriptorOf('optical-gpu', '1', 'refined', 'gpu'),
 				() => disposed,
 				submit,
+				purposeNow,
 			);
 		await submit();
 		return { error: null, retired: Promise.resolve(null) };
@@ -569,6 +636,7 @@ export function createWorldOpticalQueries(
 		building = null;
 		kept.clear();
 		syncCoordinator();
+		relayGone?.again();
 	}
 
 	/** Leave the solved world for the next view and start over; false when there is none to leave. */
@@ -586,6 +654,7 @@ export function createWorldOpticalQueries(
 			leased,
 			settled: install,
 			tokenSerial,
+			relayAttempt,
 			held: workerHeld,
 			causticBytes: causticCommittedLease?.bytes().cpu ?? 0,
 			products: new Map(kept),
@@ -620,7 +689,7 @@ export function createWorldOpticalQueries(
 		if (thread) connectDevice(thread);
 		generationShift = 0;
 		generationShift = worker.stats().deviceGeneration - generation();
-		({ epoch, lease, leased, settled, tokenSerial } = world);
+		({ epoch, lease, leased, settled, tokenSerial, relayAttempt } = world);
 		building = null;
 		kept.clear();
 		for (const [name, value] of world.products) kept.set(name, value);
@@ -827,7 +896,8 @@ export function createWorldOpticalQueries(
 			...(options.beside ? { beside: true } : {}),
 			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
-			run: ({ yieldQuantum }) => run(combined, yieldQuantum ?? noopYield),
+			run: ({ yieldQuantum }) =>
+				served(descriptor.purpose, () => run(combined, yieldQuantum ?? noopYield)),
 		});
 		signal?.removeEventListener('abort', onAbort);
 		if (outcome.status === 'completed') return outcome.value;
@@ -872,7 +942,9 @@ export function createWorldOpticalQueries(
 
 	/** The solve on screen, so that the page can carry it through an edit of its lights. */
 	const liveKit = (job: LiveKitRequest, signal?: AbortSignal): Promise<LiveKitOutcome> =>
-		work<LiveKitOutcome>(SCENE_RECIPES.liveKit, job, 'presentation', signal);
+		served('presentation', () =>
+			work<LiveKitOutcome>(SCENE_RECIPES.liveKit, job, 'presentation', signal),
+		);
 
 	/** One G3 view tile: `onPass` receives each non-final pass of this epoch. */
 	const trace = (
@@ -976,6 +1048,7 @@ export function createWorldOpticalQueries(
 		job: CausticJob,
 		dependency: string,
 		signal?: AbortSignal,
+		base?: Ws6BaseRequester<CausticResidentPublished>,
 	): Promise<Ws6AllocationReply | null> => {
 		const envelope = await coordinated<{
 			status: string;
@@ -1003,9 +1076,24 @@ export function createWorldOpticalQueries(
 							job,
 							key: dependency,
 							...(capacitySync ? { capacitySync } : {}),
+							...(base ? { base: base.ids } : {}),
 						},
 						combined,
 						'first-valid',
+						// The light of the base comes before the plan, and is taken or given back as any is.
+						(early) => {
+							const candidate = early.base?.reply.candidate;
+							if (!early.base || !candidate) return;
+							if (!base || stale(expected, combined) || incompleteGeometry() !== null) {
+								void discardResidentOutcome(
+									{ status: 'published', generation: candidate.generation },
+									expected,
+								);
+								return;
+							}
+							commitCausticCommittedBytes(candidate.generation.residentBytes);
+							base.deliver(early.base);
+						},
 					);
 					if (stale(expected, combined) || incompleteGeometry() !== null)
 						return { status: 'cancelled', epoch, reply: null };
@@ -1368,7 +1456,7 @@ export function createWorldOpticalQueries(
 		residencyKey: () => {
 			if (!resident() || !leased) return null;
 			const stats = worker.stats();
-			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}`;
+			return `${stats.realm}:${stats.acceptedRealm}:${leased.generation}:${leased.snapshotId}:${relayAttempt}`;
 		},
 		invalidate,
 		stats: () => {
@@ -1430,6 +1518,14 @@ export function createWorldOpticalQueries(
 			leaving.add(keep);
 			return () => leaving.delete(keep);
 		},
+		/** Called when a failed relay was given up for another: what it held on the GPU is gone. */
+		onRelayReplaced(tell: () => void): () => void {
+			relayListeners.add(tell);
+			return () => relayListeners.delete(tell);
+		},
+		relayRecoveries: () => recoveries.total(),
+		/** Whether the worker of this World is left without the device of a Canvas that has one. */
+		relayFailed: () => relayGone !== null,
 		/** A finished product of the accepted World that goes along with it. */
 		/** False when no other view can take it: the caller still owns what it offered. */
 		keep(name: string, value: unknown): boolean {

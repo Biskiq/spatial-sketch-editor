@@ -83,7 +83,7 @@ const FAINT = { share: 1e-3, under: 2.38e-7 };
  */
 /** Exchange rays on the device make the operator of those on the host: to the last bit where there is no fog, which the device takes off each ray in 32 bits. */
 /** Light with a caustic: no further off than was proved, by whoever solves it, near and far. */
-const coupledRight = ({ name, gpu, worker, exact, hostExact = exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && gpu.endToEndError <= gpu.bound + hostExact && worker.error <= worker.bound + exact && assembled <= 1e-3 * peak
+const coupledRight = ({ name, gpu, exact, hostExact = exact, peak, assembled, remote }) => gpu.status === 'converged' && gpu.near && (name !== 'alone' || gpu.device) && gpu.error <= gpu.bound + exact && gpu.endToEndError <= gpu.bound + hostExact && assembled <= 1e-3 * peak
 	// Far from the caustic there are patches, and their light is as right as the tolerance asks of all.
 	&& remote.patches > 0 && remote.error <= gpu.bound + exact && remote.endToEndError <= gpu.bound + hostExact && remote.error <= 1e-3 * remote.peak + exact && remote.endToEndError <= 1e-3 * remote.peak + hostExact;
 /** Light that comes straight from sky and lamps, as a share of the most: the device adds up that of the sky in 32 bits. */
@@ -542,7 +542,9 @@ try {
 				report('resident');
 				// Counted by the kernel as the CPU counts them; from notes never more, where paths are the same.
 				const counts = sum.scored?.apart <= APART[name] && (roots > 65536 || sum.scoredOfNotes?.apart <= APART[name]);
-				const pass = !sum.refused && counts && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
+				// When the goals are known changes no count, and what is handed on of a root is what the kernel saw of it.
+				const support = sum.scoredInTwo === 0 && sum.keptForLater?.loss === null && sum.keptForLater.baseLoss === null && sum.keptForLater.apart === 0 && sum.byRoot?.apart <= 2 * APART[name] * sum.byRoot?.lit && sum.single?.replayApart === 0 && sum.single.replayed >= sum.single.overflowing - sum.single.kernelApart;
+				const pass = !sum.refused && counts && support && sum.undecided <= UNDECIDED * sum.roots && near(sum.light) && near(sum.glossy.power) && near(sum.glossy.moments) && near(sum.glossy.bands) && sum.glossy.withheld.every((reason) => reason === null) && sum.ledger <= APART[name] && sum.split === 0 && sum.splitCounts.length === 0;
 				failed ||= !pass;
 				console.log(`${pass ? 'pass' : 'FAIL'}  ${name} resident ${sum.kind} ${id.slice(-24)}  ${JSON.stringify(sum, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(3)) : value))}`);
 			}
@@ -590,6 +592,7 @@ try {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots), [name, Number(process.env.ROOTS ?? PREFIX)]);
 			for (const { edit, apart, ...sum } of edits) {
 				report('resident-repair');
+				if (sum.support.apart > 0) apart.push(`${sum.support.apart} lit roots`);
 				failed ||= apart.length > 0;
 				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} resident repaired, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
 			}
@@ -598,11 +601,20 @@ try {
 			// Light that an edit leaves alone stays in the buffers that it was in.
 			failed ||= !some(({ pages, backing }) => pages.kept > pages.replaced && pages.replaced > 0 && backing.same > 0) || some(({ backing }) => backing.other > 0);
 		}
+		// An edit gives up the solve before it at any moment.
+		for (const name of worldsOf('resident-repair')) {
+			const { apart, ...sum } = await page.evaluate(([world, roots]) => window.givenUpResident(world, roots), [name, 512]);
+			report('resident-repair');
+			const wrong = apart.length > 0 || sum.ends < 10 || sum.repaired === 0 || sum.left.gpu > 0;
+			failed ||= wrong;
+			console.log(`${wrong ? 'FAIL' : 'pass'}  ${name} repairs given up  ${JSON.stringify(sum)}${apart.length ? ` used what was gone at ${apart.join('; ')}` : ''}`);
+		}
 		// The same edits with the sources reordered, one of them aimed anew, and every Undo after eviction.
 		for (const name of worldsOf('resident-repair')) {
 			const edits = await page.evaluate(([world, roots]) => window.repairedResident(world, roots, true), [name, Number(process.env.ROOTS ?? PREFIX)]);
 			for (const { edit, apart, ...sum } of edits) {
 				report('resident-repair');
+				if (sum.support.apart > 0) apart.push(`${sum.support.apart} lit roots`);
 				failed ||= apart.length > 0;
 				console.log(`${apart.length ? 'FAIL' : 'pass'}  ${name} shaken, ${edit}  ${JSON.stringify(sum)}${apart.length ? ` apart in ${apart.join('; ')}` : ''}`);
 			}

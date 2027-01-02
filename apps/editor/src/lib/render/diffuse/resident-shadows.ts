@@ -133,10 +133,12 @@ export async function residentShadowPhase(args: {
 		checkpoint,
 	} = args;
 	if (o.shadowRays > SAMPLES_MOST) return null;
-	const names = set.patches.map((patch) => {
+	const names: string[] = [];
+	for (const [i, patch] of set.patches.entries()) {
 		const old = previous ? samePatch(previous.set, patch, reused) : undefined;
-		return old === undefined ? `shadow-${++serial}` : previous!.shadows.names[old]!;
-	});
+		names.push(old === undefined ? `shadow-${++serial}` : previous!.shadows.names[old]!);
+		if (i % 256 === 255) await checkpoint();
+	}
 	// Lamps that aim alike have the same samples.
 	const lamps = new Map(args.lights.map((light) => [shadowKey(light), light]));
 	const aims = new Map<string, Aims>();
@@ -245,6 +247,7 @@ export async function residentShadowPhase(args: {
 		const before = previous?.shadows.lamps.get(aim)?.received;
 		const list: Received[] = [];
 		for (const [i, patch] of set.patches.entries()) {
+			if (++since % 64 === 0) await checkpoint();
 			const key = keyOf(aim, i);
 			const sums = known.get(key)!;
 			uncertain += sums.uncertain;
@@ -271,7 +274,6 @@ export async function residentShadowPhase(args: {
 			list.push({ sums, clear, through: air ? sum(sources) : clear, air });
 			// Not needed again, and many.
 			aims.delete(key);
-			if (++since % 64 === 0) await checkpoint();
 		}
 		received.set(aim, { light, received: list });
 	}

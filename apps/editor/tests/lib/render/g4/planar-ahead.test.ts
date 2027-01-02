@@ -1,6 +1,6 @@
 /** G4 · room for planar blocks: taken before they are made, and let go once nobody makes them. */
 import { describe, expect, it } from 'vitest';
-import { startPlanarBlocks } from '$lib/render/g4/planar-ahead';
+import { createPlanarAhead, startPlanarBlocks } from '$lib/render/g4/planar-ahead';
 import { planarBlockRequests, type PlanarBlock, type PlanarReceivers, type PlanarSetup } from '$lib/render/g4/planar-integrator';
 import { createOpticalCapacity } from '$lib/render/optics/capacity';
 import { createSliceClock } from '$lib/render/optics/cooperative';
@@ -65,6 +65,28 @@ describe('room for planar blocks', () => {
 		expect(used()).toBe(8 * 4096);
 		run.end();
 		expect(used()).toBe(0);
+	});
+
+	it('is gone only once the helpers have let go of what nobody wants any more', async () => {
+		const { run, asked, used } = started(100 * MB);
+		const ahead = createPlanarAhead();
+		ahead.begin('key', run);
+		await settle();
+		expect(asked).toHaveLength(3);
+		ahead.drop();
+		let gone = false;
+		const going = ahead.gone().then(() => (gone = true));
+		for (const answer of asked) {
+			await settle();
+			expect(gone).toBe(false);
+			expect(used()).toBeGreaterThan(0);
+			answer(null);
+		}
+		await going;
+		expect(used()).toBe(0);
+		expect(await run.blocks).toBeNull();
+		// Nothing is waited for where nothing is under way.
+		await ahead.gone();
 	});
 
 	it('waits for those under way where there is none, and refuses where none could come', async () => {

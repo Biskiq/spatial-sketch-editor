@@ -28,7 +28,7 @@ import { gatherFallback, gatherFaulted, gatherReplaced } from './fallback';
 import { gatherAfterFaults, gatherOwned, gatherRepaired } from './kept-gather';
 import { manySheets } from './many-sheets';
 import { pilotDecisions, pilotsCompared, pilotsKept } from './pilots';
-import { gatheredMoments, residentCompared, residentLit, residentLitEdited, domainOfDimCells, residentRepaired } from './resident';
+import { gatheredMoments, residentCompared, residentLit, residentLitEdited, domainOfDimCells, residentGivenUp, residentRepaired } from './resident';
 
 const BLOCK = 256;
 const FIELDS = [
@@ -503,6 +503,13 @@ Object.assign(window, {
 	launched,
 	repaired,
 	domainOfDimCells,
+	async givenUpResident(name: string, roots: number) {
+		const world = await worldOf(name);
+		const opened = [];
+		for (const { name: edit, update, setup } of [{ name: 'before', update: world.update, setup: world.setup }, world.edits[0]!])
+			opened.push({ name: edit, ...(await openWorld(update, setup)) });
+		return residentGivenUp(opened, roots);
+	},
 	async repairedResident(name: string, roots: number, shaken = false) {
 		const world = await worldOf(name);
 		const states = [{ name: 'before', update: world.update, setup: world.setup }, ...world.edits];

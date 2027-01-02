@@ -40,8 +40,7 @@ describe('retained directory capacity', () => {
 		].reduce((sum, view) => sum + (view?.byteLength ?? 0), 0);
 		const state: KeptPlanningState = {
 			directory, edgeM: 1, footprintsByChart: new Map(), chartRevision: new Map(),
-			leafToRegions: new Map(), regionToLeaves: new Map(), sealedKey: null,
-			sealedPlan: null, bytes: 0,
+			leafToRegions: new Map(), regionToLeaves: new Map(), bytes: 0,
 		};
 		expect(keptPlanningBytes(state)).toBe(4096 + directoryBytes);
 		const kept: Ws6KeptTopologies = { open: null, closed: null };

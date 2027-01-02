@@ -129,9 +129,8 @@ export type GpuProjectQToPatches = (input: {
 	readonly cellIdx: Uint32Array;
 	readonly areaShare: Float32Array;
 	readonly cellRho: Float32Array;
-	/** Three values a cell, or the buffer of the GPU that has them already. */
-	readonly cellIrradiance?: Float32Array;
-	readonly gpuCellIrradiance?: GpuBuffer;
+	/** Three values a cell, on the device that the light is on. */
+	readonly gpuCellIrradiance: GpuBuffer;
 }) => Promise<{
 	readonly rhs: Float64Array;
 	readonly incident: Float64Array;
@@ -525,9 +524,6 @@ type CsrRhsIntegrationResult =
 				readonly areaShare: Float32Array;
 				readonly cellRho: Float32Array;
 				readonly exact: ExactProjection;
-				readonly cellIrradiance?: Float32Array;
-				readonly directTotals: readonly [number, number, number];
-				readonly csrTotals: readonly [number, number, number];
 			};
 	  }
 	| { readonly kind: 'unavailable' }
@@ -551,8 +547,10 @@ type RestrictionCsrInput = {
 	readonly responseByCell: Readonly<Record<string, readonly number[]>>;
 	readonly allowUncoveredPatches: boolean;
 	readonly overlaps?: Overlaps | undefined;
-	readonly collectGpuPayload?: boolean;
-	/** The light is on the GPU, where cells are in the order of the field. Only areas are read here. */
+	/**
+	 * The light is on the GPU, where cells are in the order of the field. Only areas are read here, and
+	 * what the GPU needs to hand that light to the patches is made.
+	 */
 	readonly late?: boolean;
 };
 
@@ -634,7 +632,7 @@ export function checkProjection(input: {
 async function residentRhs(
 	input: CausticRhsInput,
 	{ irradiance, flux, read }: ResidentIrradiance,
-	payload: Omit<Parameters<GpuProjectQToPatches>[0], 'cellIrradiance' | 'gpuCellIrradiance'> & {
+	payload: Omit<Parameters<GpuProjectQToPatches>[0], 'gpuCellIrradiance'> & {
 		readonly exact: ExactProjection;
 	},
 	project: GpuProjectQToPatches,
@@ -658,6 +656,7 @@ async function residentRhs(
 	joined.cells.set(rest, cellIdx.length);
 	joined.shares.set(areaShare);
 	for (const [i, cell] of rest.entries()) joined.shares[cellIdx.length + i] = missing[cell]!;
+	// The same sums can be done here, so a GPU that fails at them is no reason to give the light up.
 	const all = await project({
 		patchCount: patchCount + 1,
 		rowPtr: Uint32Array.from(
@@ -668,7 +667,7 @@ async function residentRhs(
 		areaShare: joined.shares,
 		cellRho,
 		gpuCellIrradiance: irradiance,
-	});
+	}).catch(() => null);
 	const own = 3 * patches.length;
 	if (!all || all.rhs.length !== own + 3) return null;
 	const found = {
@@ -688,7 +687,7 @@ async function residentRhs(
 	const size = Math.max(1, ...flux.map(Math.abs));
 	const fluxError = totals.map((total, c) => Math.abs(total - flux[c]!) / size);
 	if (!fluxError.every((error) => error <= RESIDENT_FLUX_ERROR)) return null;
-	const light = await read();
+	const light = await read().catch(() => null);
 	const checked =
 		light &&
 		checkProjection({
@@ -711,7 +710,7 @@ function* restrictionCsrSteps(
 		return { kind: 'unavailable' };
 	const meshLeaves = input.mesh.cells.filter((cell) => cell.isLeaf);
 	const responseCells = new Set<string>();
-	const leafIdxById = input.collectGpuPayload ? new Map<string, number>() : null;
+	const leafIdxById = input.late ? new Map<string, number>() : null;
 	const lateRows = input.late ? rowLookup(input.field.cellIds) : null;
 	for (let li = 0; li < meshLeaves.length; li++) {
 		const cell = meshLeaves[li]!;
@@ -724,7 +723,7 @@ function* restrictionCsrSteps(
 	yield;
 	const n = input.set.patches.length;
 	const patchIndexByKey = new Map(input.set.patches.map((patch, index) => [patch.key, index]));
-	const gpuPatchEdges = input.collectGpuPayload
+	const gpuPatchEdges = input.late
 		? Array.from({ length: n }, () => ({ cells: [] as number[], areas: [] as number[] }))
 		: null;
 	const accumulators = new Map<
@@ -947,9 +946,6 @@ function* restrictionCsrSteps(
 				readonly areaShare: Float32Array;
 				readonly cellRho: Float32Array;
 				readonly exact: ExactProjection;
-				readonly cellIrradiance?: Float32Array;
-				readonly directTotals: readonly [number, number, number];
-				readonly csrTotals: readonly [number, number, number];
 		  }
 		| undefined;
 	if (gpuPatchEdges) {
@@ -977,7 +973,6 @@ function* restrictionCsrSteps(
 			}
 		}
 		const cellRho = new Float32Array(meshLeaves.length * 3);
-		const cellIrradiance = input.late ? undefined : new Float32Array(meshLeaves.length * 3);
 		for (let li = 0; li < meshLeaves.length; li++) {
 			const cid = meshLeaves[li]!.cellId;
 			const rho = input.responseByCell[cid]!;
@@ -986,7 +981,6 @@ function* restrictionCsrSteps(
 			cellRho[o + 1] = rho[1]!;
 			cellRho[o + 2] = rho[2]!;
 			exact.rho.set(rho, o);
-			if (cellIrradiance) cellIrradiance.set(input.field.cells[cid]!.combinedValues, o);
 		}
 		gpuPayload = {
 			patchCount: n,
@@ -995,9 +989,6 @@ function* restrictionCsrSteps(
 			areaShare,
 			cellRho,
 			exact,
-			...(cellIrradiance ? { cellIrradiance } : {}),
-			directTotals: [directTotals[0]!, directTotals[1]!, directTotals[2]!],
-			csrTotals: [csrTotals[0]!, csrTotals[1]!, csrTotals[2]!],
 		};
 	}
 	return {
@@ -1973,7 +1964,6 @@ async function restrict(
 			responseByCell: response.responseByCell,
 			allowUncoveredPatches: hasBoundedQuadrature,
 			overlaps,
-			collectGpuPayload: Boolean(input.gpuProjectQToPatches),
 			late: input.resident !== undefined,
 		}),
 		clock,
@@ -2179,75 +2169,12 @@ export async function buildCausticQOnlyRhsCooperative(
 		maxColumnUndercoverageM2 = csr.maxColumnUndercoverageM2;
 		labels.push('d1-restriction-gpu', 'd1-restriction-resident', 'd1-restriction-csr');
 	} else if (csr.kind === 'ok') {
-		let usedGpuProjection = false;
-		if (input.gpuProjectQToPatches && csr.gpuPayload) {
-			const gpuRes = await input.gpuProjectQToPatches({
-				patchCount: csr.gpuPayload.patchCount,
-				rowPtr: csr.gpuPayload.rowPtr,
-				cellIdx: csr.gpuPayload.cellIdx,
-				areaShare: csr.gpuPayload.areaShare,
-				cellRho: csr.gpuPayload.cellRho,
-				cellIrradiance: csr.gpuPayload.cellIrradiance!,
-			});
-			if (gpuRes && gpuRes.rhs.length === 3 * n) {
-				let validGpu = true;
-				const gpuTotals = [0, 0, 0];
-				for (let p = 0; p < n && validGpu; p++) {
-					const area = input.set.patches[p]!.area;
-					for (let c = 0; c < 3; c++) {
-						const o = p * 3 + c;
-						const rVal = gpuRes.rhs[o]!;
-						const iVal = gpuRes.incident[o]!;
-						const nVal = gpuRes.naiveProduct[o]!;
-						if (!Number.isFinite(rVal) || !Number.isFinite(iVal) || !Number.isFinite(nVal)) {
-							validGpu = false;
-							break;
-						}
-						const signedLane =
-							input.spectralFirst === true && input.field.channelSignedness[c] === true;
-						if ((rVal < 0 || iVal < 0) && !signedLane) {
-							validGpu = false;
-							break;
-						}
-						gpuTotals[c]! += area * rVal;
-					}
-				}
-				const gpuRel = [0, 0, 0];
-				if (validGpu) {
-					for (let c = 0; c < 3; c++) {
-						const csrTot = csr.gpuPayload.csrTotals[c]!;
-						const csrScale = Math.max(1, Math.abs(csrTot));
-						if (!(Math.abs(gpuTotals[c]! - csrTot) / csrScale <= 1e-4)) {
-							validGpu = false;
-							break;
-						}
-						const direct = csr.gpuPayload.directTotals[c]!;
-						const scale = Math.max(1, Math.abs(direct));
-						gpuRel[c] = Math.abs(gpuTotals[c]! - direct) / scale;
-					}
-				}
-				if (validGpu) {
-					usedGpuProjection = true;
-					rhs.set(gpuRes.rhs);
-					incident.set(gpuRes.incident);
-					naiveProduct.set(gpuRes.naiveProduct);
-					for (let k = 0; k < 3 * n; k++) {
-						restrictionDifference[k] = gpuRes.rhs[k]! - gpuRes.naiveProduct[k]!;
-					}
-					productFluxRelativeError = Object.freeze(gpuRel);
-					totalFluxRelativeError = Object.freeze(gpuRel);
-					labels.push('d1-restriction-gpu');
-				}
-			}
-		}
-		if (!usedGpuProjection) {
-			rhs.set(csr.rhs);
-			incident.set(csr.incident);
-			naiveProduct.set(csr.naiveProduct);
-			restrictionDifference.set(csr.restrictionDifference);
-			productFluxRelativeError = csr.productFluxRelativeError;
-			totalFluxRelativeError = csr.totalFluxRelativeError;
-		}
+		rhs.set(csr.rhs);
+		incident.set(csr.incident);
+		naiveProduct.set(csr.naiveProduct);
+		restrictionDifference.set(csr.restrictionDifference);
+		productFluxRelativeError = csr.productFluxRelativeError;
+		totalFluxRelativeError = csr.totalFluxRelativeError;
 		areaUncertaintyM2 = csr.areaUncertaintyM2;
 		maxRowAreaMarginErrorM2 = csr.maxRowAreaMarginErrorM2;
 		maxColumnOverflowM2 = csr.maxColumnOverflowM2;
