@@ -10,7 +10,7 @@
  * result — including mixed retained/missing selections.
  *
  * CLI:
- *   node tools/qualification/preflight.mjs --manifest=<path> [--json]
+ *   node tools/qualification/preflight.mjs --manifest=<path> [--observations=<path>] [--json]
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -31,7 +31,30 @@ import {
 	witnessClosure,
 	witnessFingerprint,
 } from './qei.mjs';
+import {
+	evaluateMechanismChecks,
+	extractMechanismCounters,
+	formatMechanismExerciseReport,
+	MECHANISM_CHECK_ALLOWED_FIELDS,
+	MECHANISM_CHECK_MODES,
+	MECHANISM_CLAIM_BOUNDARY,
+	MECHANISM_COUNTERS_ENVELOPE_KEY,
+	MECHANISM_EXERCISE_STATUSES,
+	validateMechanismChecks,
+} from './mechanism-exercise.mjs';
 import { assessControlDiscriminability, assessSampleBudget } from './stats.mjs';
+
+export {
+	evaluateMechanismChecks,
+	extractMechanismCounters,
+	formatMechanismExerciseReport,
+	MECHANISM_CHECK_ALLOWED_FIELDS,
+	MECHANISM_CHECK_MODES,
+	MECHANISM_CLAIM_BOUNDARY,
+	MECHANISM_COUNTERS_ENVELOPE_KEY,
+	MECHANISM_EXERCISE_STATUSES,
+	validateMechanismChecks,
+};
 
 // ---------------------------------------------------------------- historical cost model
 
@@ -767,12 +790,21 @@ export function validateExperimentManifest(manifest) {
 		}
 	}
 
+	// Optional mechanism-exercise declarations (compatibility: omitted -> unchanged)
+	let mechanismCheckAssessments = [];
+	if (manifest.mechanismChecks !== undefined) {
+		const mech = validateMechanismChecks(manifest.mechanismChecks);
+		mechanismCheckAssessments = mech.checks;
+		errors.push(...mech.errors);
+	}
+
 	return {
 		valid: errors.length === 0,
 		errors,
 		warnings,
 		budgetAssessments,
 		controlAssessments,
+		mechanismCheckAssessments,
 	};
 }
 
@@ -831,30 +863,123 @@ export function formatPlanReport(plan) {
 
 // ---------------------------------------------------------------- CLI for manifest validation
 
+function loadJsonOrGzipFile(filePath) {
+	const full = resolve(filePath);
+	if (!existsSync(full)) {
+		throw new Error(`file not found: ${full}`);
+	}
+	if (full.endsWith('.gz')) {
+		return gunzipJson(readFileSync(full));
+	}
+	return JSON.parse(readFileSync(full, 'utf8'));
+}
+
+const PREFLIGHT_CLI_USAGE =
+	'usage: preflight.mjs --manifest=<path.json> [--observations=<path.json|path.json.gz>] [--json]';
+
+function parsePreflightCliArgs(argv) {
+	const flags = { manifest: undefined, observations: undefined, json: false };
+	const seen = new Set();
+	for (const arg of argv) {
+		if (!arg.startsWith('--') || arg === '--') {
+			return { ok: false, error: `unexpected argument "${arg}"` };
+		}
+		const eq = arg.indexOf('=');
+		const key = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+		const hasValue = eq !== -1;
+		const value = hasValue ? arg.slice(eq + 1) : null;
+
+		if (key === 'manifest' || key === 'observations') {
+			if (seen.has(key)) {
+				return { ok: false, error: `duplicate flag "--${key}"` };
+			}
+			if (!hasValue || value.trim().length === 0) {
+				return {
+					ok: false,
+					error: `flag "--${key}" requires a non-empty value (--${key}=<path>)`,
+				};
+			}
+			seen.add(key);
+			flags[key] = value;
+			continue;
+		}
+		if (key === 'json') {
+			if (seen.has('json')) {
+				return { ok: false, error: 'duplicate flag "--json"' };
+			}
+			if (hasValue) {
+				return { ok: false, error: 'flag "--json" does not take a value' };
+			}
+			seen.add('json');
+			flags.json = true;
+			continue;
+		}
+		return { ok: false, error: `unknown flag "--${key}"` };
+	}
+	if (flags.manifest === undefined) {
+		return { ok: false, error: 'missing required flag "--manifest=<path.json>"' };
+	}
+	return { ok: true, flags };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const flags = Object.fromEntries(
-		process.argv
-			.slice(2)
-			.filter((a) => a.startsWith('--'))
-			.map((a) => {
-				const [k, ...v] = a.slice(2).split('=');
-				return [k, v.length ? v.join('=') : true];
-			}),
-	);
-	if (typeof flags.manifest !== 'string') {
-		console.error('usage: preflight.mjs --manifest=<path.json> [--json]');
+	const parsed = parsePreflightCliArgs(process.argv.slice(2));
+	if (!parsed.ok) {
+		console.error(`error: ${parsed.error}`);
+		console.error(PREFLIGHT_CLI_USAGE);
 		process.exit(2);
 	}
+	const { flags } = parsed;
 	const manifest = JSON.parse(readFileSync(resolve(flags.manifest), 'utf8'));
 	const result = validateExperimentManifest(manifest);
+
+	let mechanismExercise = null;
+	if (typeof flags.observations === 'string') {
+		let counters;
+		let readError = null;
+		try {
+			counters = extractMechanismCounters(loadJsonOrGzipFile(flags.observations));
+		} catch (error) {
+			readError = String(error?.message ?? error);
+		}
+		mechanismExercise = readError
+			? {
+					status: 'invalid-evidence',
+					reasonCode: 'unreadable-observations',
+					reasonCodes: ['unreadable-observations'],
+					exercised: false,
+					stopExploratory: true,
+					exploratoryAction: 'stop-invalid-evidence',
+					scope: 'experimental-relevance-only',
+					establishesQualification: false,
+					claimBoundary: MECHANISM_CLAIM_BOUNDARY,
+					manifestId:
+						typeof manifest?.id === 'string' && manifest.id.trim().length > 0 ? manifest.id : null,
+					checks: [],
+					counts: { exercised: 0, unexercised: 0, missingEvidence: 0, invalidEvidence: 0 },
+					reasons: [readError],
+				}
+			: evaluateMechanismChecks(manifest, counters);
+	}
+
+	const mechanismOk =
+		!mechanismExercise ||
+		mechanismExercise.status === 'exercised' ||
+		mechanismExercise.status === 'not-declared';
+
 	if (flags.json) {
-		console.log(JSON.stringify(result, null, 2));
+		const payload = mechanismExercise ? { ...result, mechanismExercise } : result;
+		console.log(JSON.stringify(payload, null, 2));
 	} else {
 		console.log(
 			`Manifest preflight (${manifest.id ?? 'unnamed'}): ${result.valid ? 'VALID' : 'INVALID'}`,
 		);
 		for (const err of result.errors) console.error(`  ERROR: ${err}`);
 		for (const warn of result.warnings) console.log(`  WARN : ${warn}`);
+		if (mechanismExercise) {
+			console.log('');
+			console.log(formatMechanismExerciseReport(mechanismExercise));
+		}
 	}
-	process.exitCode = result.valid ? 0 : 1;
+	process.exitCode = result.valid && mechanismOk ? 0 : 1;
 }

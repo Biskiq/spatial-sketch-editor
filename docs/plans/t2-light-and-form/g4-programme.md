@@ -75,9 +75,15 @@ pipeline. No one proof substitutes for the others.
 ### Gates and decision protocol
 
 Declare comparison scenes, support, metrics, error allocation, budgets and stop points **before**
-running the arms. Follow [Laboratory rules](./laboratory.md#comparison-and-release-rules) and
-[repository measurement policy](../../reference/rendering.md#measurement-policy). These are
-bounded optical comparisons. No suspended benchmark matrix or new mandatory external CI lane.
+running the arms. Follow [Laboratory rules](./laboratory.md#comparison-and-release-rules),
+[repository measurement policy](../../reference/rendering.md#measurement-policy) and, for CP09–17
+and adoption work, the [analytical-first optimization contract](./g4-synthesis.md#analytical-first-optimization).
+Structural analysis, cheap falsifiers, event-triggered mechanism checks and exploratory stopping
+govern *before* formal qualification so engineering effort does not burn mounted GPU time on
+analytically ruled-out or unexercised mechanisms; none of those shortcuts alters or weakens the
+formal physical fidelity, sampling-population, independent-reference or statistical acceptance
+requirements below. These are bounded optical comparisons. No suspended benchmark matrix or new
+mandatory external CI lane.
 
 | Quantity | Proposed acceptance for G4, preserving stricter owning gates |
 | --- | --- |

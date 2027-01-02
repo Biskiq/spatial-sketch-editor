@@ -258,11 +258,108 @@ Inspected read-only from PR #648 without touching the active CP05 checkout or fr
 
 ## 8. Checkpoint-specific adoption playbook (CP05–CP17)
 
-| Checkpoints | Primary cost drivers | Recommended efficiency workflow |
+Every CP09–17 row follows the
+[analytical-first optimization contract](../../plans/t2-light-and-form/g4-synthesis.md#analytical-first-optimization)
+before repeated mounted execution: hand-calculate complexity, work populations, memory/coexistence
+bytes and critical-path dependencies; declare predicted savings, upper bounds, displaced costs and
+event-triggered mechanism counters; forecast cost (`--plan` / `PLAN=1`) and log actual spend plus
+downstream reuse; stop exploratory repetitions once additional runs cannot flip the engineering
+decision; and keep formal acceptance runs full-strength.
+
+| Checkpoints | Primary cost drivers | Analytical pre-check & recommended efficiency workflow |
 | --- | --- | --- |
 | **CP05** (active, non-blocking) | 90–140 min C++ campaigns; open pairs; control sensitivity | Do not disturb active qualification. For post-CP05 extensions: run `W01–W08` (<0.3 s) before C++ edits; use `preflight.mjs --manifest` / `assessControlDiscriminability()` before control runs; store sufficient stats in `evidence-store.mjs` for ~300 ms stored-statistics replays (after demonstrating full `judge.py` parity if replacing judge reads); apply disjoint-pilot allocation only on independently allocable per-sensor reverse budgets. |
-| **CP06, CP08, CP09** (A3: interactive resident delivery) | Mounted Stage/Preview & `gpu-photons` resident/D1/display cycles | Run `W08` (`balance.ts` adapter) + `ONLY=certify,balance,retain,resident,display` in one `photons.mjs` session (warm problem cache); use `mounted.mjs --mechanism=preview,epoch,interaction --plan` before mounting; wrap heavy CPU tests with `coord.mjs`. |
-| **CP10–CP11** (A4: repair & semantic demand) | Multi-step edit/Undo mounted timelines; 4/100-gallery scaling runs | Run `W09` (`kept-cuts.ts`/`kept-overlaps.ts` adapter) + `ONLY=repair,resident-repair,gather-repair`; use CRN paired fresh-vs-repaired arms; apply 3-pair exploratory futility screens before 8-pair mounted confirmation. |
-| **CP12–CP14** (A5: constructive optical transport) | Certified domains, aperture integrals, pane & glass-solid sweeps | Run `W01,W03,W04,W06` (production adapters, <10 ms) before every operator change; use `evidence-store.mjs` component-level invalidation so pane edits preserve unaffected strata; verify `gpu-parity --only=window-life,still-life` (~17 s warm). |
-| **CP15–CP16** (A6: residuals & allocation) | Variance decomposition, pilot/allocation bias, randomized QMC | Run `W07`, `W10`, and `audit_seams.py` (<5 s CPU) to falsify bias/coverage before mounting; use `validateExperimentManifest()` to enforce strict pilot/production seed disjointness and rare-event guards. |
-| **CP17 & C3 / WS7** (A7: complete coverage & closeout) | Full integrated mounted lane + 200-update calibration + M2 sweeps | Run `mounted.mjs --lane=integrated --preflight` first; acquire exclusive `gpu-timing` lease via `coord.mjs`; preserve every failed/unhealthy/unstable gate cleanly and use `--missing` only for unrun witnesses. |
+| **CP06, CP08, CP09** (A3: interactive resident delivery) | Mounted Stage/Preview & `gpu-photons` resident/D1/display cycles | Verify critical-path timestamps (`planReadyMs` vs `gatherDoneMs` vs `baseInstallMs`) and coexistence bytes against device caps before multi-round mounted timing; run `W08` (`balance.ts` adapter) + `ONLY=certify,balance,retain,resident,display` in one `photons.mjs` session (warm problem cache); emit event-triggered phase counts proving cancellation/fault trials hit `base-visible`; use `mounted.mjs --mechanism=preview,epoch,interaction --plan` before mounting and wrap heavy CPU tests with `coord.mjs`. |
+| **CP10–CP11** (A4: repair & semantic demand) | Multi-step edit/Undo mounted timelines; 4/100-gallery scaling runs | Hand-bound `NOTED_ROOTS`, `REPAIR_SHARE` ($d < 0.25$), unnoted suffix fraction, note-scan/copy/coexistence bytes, downstream $O(\text{World})$ scans and D1 coupling before mounting; run `W09` (`kept-cuts`/`kept-overlaps` adapter) + `ONLY=repair,resident-repair,gather-repair` with per-source `repairDeclined`, `dirtyRoots / notedRoots` and all-source timing sums; use CRN paired fresh-vs-repaired arms and 2–3 pair exploratory futility screens before 8-pair mounted confirmation. |
+| **CP12–CP14** (A5: constructive optical transport) | Certified domains, aperture integrals, pane & glass-solid sweeps | Compute eligible cell/history census, fan-out, guard cost and break-even reuse count before coding; run `W01,W03,W04,W06` (production adapters, <10 ms) before every operator change; emit grouped exclusion/complement counts proving domain hits; use `evidence-store.mjs` component-level invalidation so pane edits preserve unaffected strata; verify `gpu-parity --only=window-life,still-life` (~17 s warm). |
+| **CP15–CP16** (A6: residuals & allocation) | Variance decomposition, pilot/allocation bias, randomized QMC | Recompute post-exclusion residual variance share and Amdahl upper bound before adding proposals; run `W07` and `W10` (<0.3 s CPU) plus focused variance/seam audits to falsify bias/coverage before mounting; use `validateExperimentManifest()` to enforce strict pilot/production seed disjointness and rare-event guards. |
+| **CP17 & C3 / WS7** (A7: complete coverage & closeout) | Full integrated mounted lane + 200-update calibration + M2 sweeps | Run `mounted.mjs --lane=integrated --preflight` first; forecast wall cost and record actual expenditure plus QEI reuse rate; acquire exclusive `gpu-timing` lease via `coord.mjs`; preserve every failed/unhealthy/unstable gate cleanly and use `--missing` only for unrun witnesses. |
+
+## 9. Ranked QEI infrastructure opportunities (post-PR #649 audit)
+
+Direct inspection of `tools/qualification/` (`qei.mjs`, `preflight.mjs`, `stats.mjs`,
+`evidence-store.mjs`, `coord.mjs`, `report.mjs`, `witnesses/physics-witnesses.mjs`) shows that core
+caching, fail-closed retention, manifest preflight, 8-class numerical invalidation and atomic
+hardware coordination are already in place. No broad new framework is needed. The remaining concrete,
+low-scope gaps are ranked below by expected downstream benefit across CP09–17:
+
+| Rank | Concrete gap in existing QEI tooling | Minimal targeted extension | Expected downstream benefit |
+| ---: | --- | --- | --- |
+| 1 | **Exploratory paired-stopping helper absent from production utilities:** `stats-research/study.mjs` studied pair-3 non-binding futility, but `stats.mjs` / `preflight.mjs` expose no callable paired-difference CI / exploratory-futility evaluator against a predeclared material margin. | Add one pure exploratory paired-stopping helper in `stats.mjs` (explicitly tagged non-acceptance; never alters formal ≥8-pair gates). | High · prevents wasted 6–10 round mounted campaigns across CP09–17 when an optimization misses its upper bound or regresses by pair 2–3. |
+| 2 | **Mechanism-exercise assertion contract in manifest preflight (implemented):** `validateExperimentManifest()` and `evaluateMechanismChecks()` in `preflight.mjs` validate optional `mechanismChecks` declarations and evaluate observed counters (`--observations=<json|json.gz>`) into `exercised`, `unexercised`, `missing-evidence`, or `invalid-evidence`. | Implemented via optional `mechanismChecks` in `preflight.mjs` (`stopExploratory` stops deterministic unexercised runs early while allowing repeated exposure for `mode: "probabilistic"` events; relevance-only scope). | High · catches inert fault, cancellation, repair and domain-dispatch runs immediately (preventing CP09C-style 40/40 `allocate`-only runs) before commissioning repeated runs. |
+| 3 | **No critical-path / stage-overlap summary in `report.mjs`:** `qei.mjs` records sequential phase durations, not concurrent internal stage intervals (`planReadyMs` vs `gatherDoneMs` vs `baseInstallMs`, active vs suspended worker time). | Add an optional stage-span/critical-path summary formatter in `report.mjs` reading existing telemetry timestamps when present. | Medium-High · makes critical-path verification a single-run readout across CP09–11 and WS7 without adding a new profiler. |
+| 4 | **No forecast-vs-actual cost & reuse-rate readout:** `mounted.mjs --plan` forecasts medians and manifests record `elapsedMs`/`status`/`voided`, but `report.mjs` has no `--costs` aggregate view. | Add a ~50-line `--costs` summary in `report.mjs` reporting forecast vs actual wall time, wasted-run share and retained-evidence reuse rate. | Medium · automates expenditure tracking across CP09–17 using data already written to QEI manifests. |
+| 5 | **Remaining `illustrative-oracle` FP64 witnesses (`W02`, `W05`, `W07`, `W10`) and `W09` repair scope:** `W09` checks `kept-cuts`/`kept-overlaps` only; miss-span closure and `W02`/`W05`/`W07`/`W10` do not yet call production modules directly. | Wire production adapters incrementally as CP10–15 expose pure CPU helpers (especially CP10 repair closure and CP12 aperture overlap). | Medium · expands sub-second (<0.3 s) CPU falsification directly onto CP10–15 production code. |
+| 6 | **CP10–17 mechanism selectors & CP05 judge replay parity:** `DEFAULT_MOUNTED_MECHANISMS` covers Stage 6b WS0–WS8 only, and `evidence-store.mjs` stored-statistics replay is not yet parity-verified against CP05's full `judge.py`. | Add CP09–17 mechanism entries only as their witnesses land, and add a targeted `judge.py` parity check if CP05/CP12–14 references adopt `evidence-store.mjs` for judge reads. | Low-Medium · keeps focused `--mechanism=` execution and millisecond numerical replays aligned with later checkpoints. |
+
+### Mechanism-exercise verification (`mechanismChecks`) for CP10–17
+
+Experiment manifests may optionally declare `mechanismChecks` (omitted manifests behave unchanged).
+An exercised check establishes **experimental relevance only** — never correctness, performance, or
+formal qualification — and never alters formal acceptance gates or statistical stopping rules:
+
+```json
+{
+  "mechanismChecks": [
+    {
+      "id": "incremental-repair-applied",
+      "observation": "repair.sources-repaired",
+      "minCount": 1,
+      "mode": "deterministic",
+      "totalObservation": "repair.sources-evaluated",
+      "disjointObservations": ["repair.sources-declined"],
+      "exhaustiveDisjoint": true
+    }
+  ]
+}
+```
+
+Validate before running (`node tools/qualification/preflight.mjs --manifest=<manifest.json>`) and
+evaluate after a diagnostic run (`--observations=<counters.json|checkpoint.json.gz> [--json]`).
+
+**Observation container contract:**
+- **Checkpoint envelope:** a plain object carrying the reserved `mechanismCounters` property (e.g.,
+  QEI `createRun()` checkpoints `{ row, mechanismCounters }`). `extractMechanismCounters()` and the
+  CLI always unwrap `mechanismCounters` unconditionally and ignore outer properties, so outer fields
+  can never satisfy declared checks; non-plain `mechanismCounters` values (`0`, arrays, etc.) fail
+  closed as `invalid-evidence` and `null`/`undefined` as `missing-evidence`.
+- **Flat counter map:** a plain ordinary or `Object.create(null)` object without `mechanismCounters`
+  and without nested object/container properties, mapping declared counter names to non-negative safe
+  integers. Typed arrays, `Date`, `Map`, `Set`, and custom prototypes fail closed as
+  `invalid-evidence`. Individual `mechanismChecks` entries reject unknown fields (catching typos such
+  as `totalObservations` or `prerequisiteObservation`), while unrelated top-level manifest fields
+  remain compatible.
+
+**CLI exit status and probabilistic `continue-exposure` semantics:**
+
+| `preflight.mjs` exit | `valid` | `mechanismExercise.status` | `exploratoryAction` | Runner action |
+| ---: | --- | --- | --- | --- |
+| `0` | `true` | `exercised` or `not-declared` | `proceed` / `no-checks-declared` | Proceed (relevance established; not qualification) |
+| `1` | `true` | `unexercised` (`stopExploratory: false`) | `continue-exposure` | Continue probabilistic exposure and re-evaluate cumulative counters |
+| `1` | `true` | `unexercised` (`stopExploratory: true`) | `stop-unexercised` / `stop-exposure-exhausted` | Stop; fix trigger/setup or investigate reachability before repeating |
+| `1` | `true` | `missing-evidence` / `invalid-evidence` | `stop-missing-evidence` / `stop-invalid-evidence` | Stop immediately; never treat missing/invalid evidence as continuable or success |
+| `1` | `false` | any | any | Stop immediately; fix manifest declaration errors before running |
+| `2` | — | — | — | CLI usage error (missing/malformed flags) |
+
+An unexercised probabilistic check still exits `1` so shell callers never mistake incomplete exposure
+for an exercised run. Exploratory campaign runners pass `--json` and gate continuation explicitly on
+both `valid === true` and `stopExploratory === false`:
+
+```js
+// Inside an exploratory loop after writing cumulative counters to `obsPath`:
+const { exitCode, payload } = runPreflightJson(manifestPath, obsPath);
+if (!payload.valid) throw new Error(`invalid manifest: ${payload.errors.join('; ')}`);
+const mech = payload.mechanismExercise;
+if (exitCode === 0 && (mech.status === 'exercised' || mech.status === 'not-declared')) {
+	// Relevance established (not correctness/qualification); proceed to planned repetitions.
+} else if (
+	mech.status === 'unexercised' &&
+	mech.stopExploratory === false &&
+	mech.exploratoryAction === 'continue-exposure'
+) {
+	// Probabilistic event needs further exposure; run next diagnostic repetition.
+} else {
+	// Stop on deterministic unexercised, exhausted exposure, missing-evidence, or invalid-evidence.
+	throw new Error(`exploratory stop (${mech.status}/${mech.exploratoryAction})`);
+}
+```
