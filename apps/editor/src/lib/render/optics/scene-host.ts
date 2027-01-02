@@ -1530,7 +1530,7 @@ export function createSceneHost(
 		let addedEntry = false;
 		let resident = false;
 		let entryRef: ActiveContinuation | null = entry ?? null;
-		let heldBefore: string | null = null;
+		const heldBefore = generations.stats().generationId;
 		try {
 			if (previous) await previous.settled;
 			// No reply says that it was cancelled.
@@ -1652,6 +1652,7 @@ export function createSceneHost(
 					} else if ('status' in refused) {
 						const stopped = entry.stopped || token.stopped || context.signal.aborted;
 						releaseEntry(entry, stopped ? (entry.stopReason ?? 'cancelled') : refused.reason);
+						await entry.continuation.drain?.();
 						reply =
 							stopped || refused.status === 'cancelled' || refused.status === 'superseded'
 								? null
@@ -1710,6 +1711,8 @@ export function createSceneHost(
 			if (token.stopped || context.signal.aborted) {
 				await endPlanarAhead();
 				await entryRef?.continuation.drain?.();
+			} else if (entryRef?.continuation.released) {
+				await entryRef.continuation.drain?.();
 			}
 			if (causticRunning === token) causticRunning = null;
 			if (resident) {

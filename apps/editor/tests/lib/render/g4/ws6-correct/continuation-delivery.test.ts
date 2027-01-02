@@ -1552,6 +1552,27 @@ describe('WS6 scene-host continuation recipe (real producer)', () => {
 			expect(created.causticContinuationCount()).toBe(0);
 			expect(created.capacity.stats().byClass['job-scratch'].cpu).toBe(0);
 
+			// Pre-install error must preserve the incumbent generation and report worker-caustic-error
+			// (regression guard for `heldBefore` initialization in `causticMilestoneProduct`).
+			const preInstallError = await product<{
+				reply: Ws6MilestoneReply<CausticResidentPublished> | null;
+			}>(23, SCENE_RECIPES.causticMilestone.name, {
+				epoch,
+				job: null as unknown as CausticJob,
+				plan,
+				request: {
+					...baseRequest,
+					continuationId: 'cont-pre-install-error',
+					step: 0,
+					ranges: plan.milestones[0]!.ranges,
+					finalSeal: false,
+				},
+			});
+			expect(preInstallError.reply?.outcome).toBe('withheld');
+			expect(preInstallError.reply?.reason).toBe('worker-caustic-error');
+			expect(created.generations.inspect(secondGeneration)).not.toBeNull();
+			expect(created.causticContinuationCount()).toBe(0);
+
 			// Protocol refusal: a step-one request without a live continuation.
 			const missing = await product<{
 				reply: Ws6MilestoneReply<CausticResidentPublished> | null;

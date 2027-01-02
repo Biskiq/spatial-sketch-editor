@@ -4,7 +4,8 @@
  *
  * A base can be committed to on its own, before the fine plan is known. It names all that an
  * extension has to share with it, and an extension appends whole turns of roots, and the rest of the
- * gather, that the base had reserved. No production route uses this yet.
+ * gather, that the base had reserved. The production base-first route (`ws6-base-first.ts`,
+ * `ws6-caustic-continuation.ts`) commits and extends through this authority.
  */
 import { compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
 import {
