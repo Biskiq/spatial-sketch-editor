@@ -18,6 +18,7 @@ node apps/editor/tests/e2e/g4-stage-6b/mounted.mjs --lane=ws1 --missing
 node tools/qualification/report.mjs apps/editor/tests/e2e/g4-stage-6b/witnesses.mjs --lane=ws1 --gates
 node tools/qualification/coord.mjs status
 node tools/qualification/witnesses/run.mjs
+node tools/qualification/preflight.mjs --manifest=<manifest.json> --observations=<checkpoint.json.gz>
 ```
 
 | Lane | Runs | Waits on WS6/WS8 |
@@ -96,6 +97,17 @@ stores on the same host still respect each other's reservations.
   replays and component-level invalidation while failing closed on any sampling/support/RNG drift).
   [`tools/qualification/witnesses/run.mjs`](../../../tools/qualification/witnesses/run.mjs) runs 10
   independent FP64 mathematical/physical witnesses (`W01–W10`, <0.5 s) before expensive campaigns.
+- **Mechanism-exercise verification:** Experiment manifests may optionally declare `mechanismChecks`
+  validated by `validateExperimentManifest()` (rejecting unknown fields within check declarations
+  while preserving unrelated top-level manifest fields) and evaluated post-run via
+  `evaluateMechanismChecks()` or `preflight.mjs --manifest=<path> --observations=<path> [--json]`
+  (accepting flat plain-object counter maps or checkpoint envelopes using the reserved
+  `mechanismCounters` field). Exits `0` only when the manifest is valid and all declared checks are
+  `exercised` (or none declared); unexercised, missing, or invalid runs exit `1` (probabilistic
+  `continue-exposure` runs are identified via `--json` with `valid: true` and `stopExploratory: false`;
+  see [experimental-efficiency.md](./experimental-efficiency.md#mechanism-exercise-verification-mechanismchecks-for-cp1017)).
+  An exercised mechanism establishes experimental relevance only — never correctness, performance, or
+  qualification.
 
 A new witness calls `gate(id, check)` unconditionally and wraps observations that may be absent
 in `need()`.

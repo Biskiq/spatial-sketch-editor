@@ -286,8 +286,80 @@ low-scope gaps are ranked below by expected downstream benefit across CP09–17:
 | Rank | Concrete gap in existing QEI tooling | Minimal targeted extension | Expected downstream benefit |
 | ---: | --- | --- | --- |
 | 1 | **Exploratory paired-stopping helper absent from production utilities:** `stats-research/study.mjs` studied pair-3 non-binding futility, but `stats.mjs` / `preflight.mjs` expose no callable paired-difference CI / exploratory-futility evaluator against a predeclared material margin. | Add one pure exploratory paired-stopping helper in `stats.mjs` (explicitly tagged non-acceptance; never alters formal ≥8-pair gates). | High · prevents wasted 6–10 round mounted campaigns across CP09–17 when an optimization misses its upper bound or regresses by pair 2–3. |
-| 2 | **No mechanism-exercise assertion contract in manifest preflight:** `validateExperimentManifest()` checks seeds, power and defect controls, but neither `preflight.mjs` nor runners check event-triggered minimum-exercise counters (e.g., `base-visible` cancel hits, non-declined repair counts). | Add an optional `mechanismChecks` schema in `preflight.mjs` that flags zero-hit exercises as `mechanism-unexercised` (diagnostic/exploratory). | High · catches inert fault, cancellation, repair and domain-dispatch runs immediately (preventing CP09C-style 40/40 `allocate`-only runs). |
+| 2 | **Mechanism-exercise assertion contract in manifest preflight (implemented):** `validateExperimentManifest()` and `evaluateMechanismChecks()` in `preflight.mjs` validate optional `mechanismChecks` declarations and evaluate observed counters (`--observations=<json|json.gz>`) into `exercised`, `unexercised`, `missing-evidence`, or `invalid-evidence`. | Implemented via optional `mechanismChecks` in `preflight.mjs` (`stopExploratory` stops deterministic unexercised runs early while allowing repeated exposure for `mode: "probabilistic"` events; relevance-only scope). | High · catches inert fault, cancellation, repair and domain-dispatch runs immediately (preventing CP09C-style 40/40 `allocate`-only runs) before commissioning repeated runs. |
 | 3 | **No critical-path / stage-overlap summary in `report.mjs`:** `qei.mjs` records sequential phase durations, not concurrent internal stage intervals (`planReadyMs` vs `gatherDoneMs` vs `baseInstallMs`, active vs suspended worker time). | Add an optional stage-span/critical-path summary formatter in `report.mjs` reading existing telemetry timestamps when present. | Medium-High · makes critical-path verification a single-run readout across CP09–11 and WS7 without adding a new profiler. |
 | 4 | **No forecast-vs-actual cost & reuse-rate readout:** `mounted.mjs --plan` forecasts medians and manifests record `elapsedMs`/`status`/`voided`, but `report.mjs` has no `--costs` aggregate view. | Add a ~50-line `--costs` summary in `report.mjs` reporting forecast vs actual wall time, wasted-run share and retained-evidence reuse rate. | Medium · automates expenditure tracking across CP09–17 using data already written to QEI manifests. |
 | 5 | **Remaining `illustrative-oracle` FP64 witnesses (`W02`, `W05`, `W07`, `W10`) and `W09` repair scope:** `W09` checks `kept-cuts`/`kept-overlaps` only; miss-span closure and `W02`/`W05`/`W07`/`W10` do not yet call production modules directly. | Wire production adapters incrementally as CP10–15 expose pure CPU helpers (especially CP10 repair closure and CP12 aperture overlap). | Medium · expands sub-second (<0.3 s) CPU falsification directly onto CP10–15 production code. |
 | 6 | **CP10–17 mechanism selectors & CP05 judge replay parity:** `DEFAULT_MOUNTED_MECHANISMS` covers Stage 6b WS0–WS8 only, and `evidence-store.mjs` stored-statistics replay is not yet parity-verified against CP05's full `judge.py`. | Add CP09–17 mechanism entries only as their witnesses land, and add a targeted `judge.py` parity check if CP05/CP12–14 references adopt `evidence-store.mjs` for judge reads. | Low-Medium · keeps focused `--mechanism=` execution and millisecond numerical replays aligned with later checkpoints. |
+
+### Mechanism-exercise verification (`mechanismChecks`) for CP10–17
+
+Experiment manifests may optionally declare `mechanismChecks` (omitted manifests behave unchanged).
+An exercised check establishes **experimental relevance only** — never correctness, performance, or
+formal qualification — and never alters formal acceptance gates or statistical stopping rules:
+
+```json
+{
+  "mechanismChecks": [
+    {
+      "id": "incremental-repair-applied",
+      "observation": "repair.sources-repaired",
+      "minCount": 1,
+      "mode": "deterministic",
+      "totalObservation": "repair.sources-evaluated",
+      "disjointObservations": ["repair.sources-declined"],
+      "exhaustiveDisjoint": true
+    }
+  ]
+}
+```
+
+Validate before running (`node tools/qualification/preflight.mjs --manifest=<manifest.json>`) and
+evaluate after a diagnostic run (`--observations=<counters.json|checkpoint.json.gz> [--json]`).
+
+**Observation container contract:**
+- **Checkpoint envelope:** a plain object carrying the reserved `mechanismCounters` property (e.g.,
+  QEI `createRun()` checkpoints `{ row, mechanismCounters }`). `extractMechanismCounters()` and the
+  CLI always unwrap `mechanismCounters` unconditionally and ignore outer properties, so outer fields
+  can never satisfy declared checks; non-plain `mechanismCounters` values (`0`, arrays, etc.) fail
+  closed as `invalid-evidence` and `null`/`undefined` as `missing-evidence`.
+- **Flat counter map:** a plain ordinary or `Object.create(null)` object without `mechanismCounters`
+  and without nested object/container properties, mapping declared counter names to non-negative safe
+  integers. Typed arrays, `Date`, `Map`, `Set`, and custom prototypes fail closed as
+  `invalid-evidence`. Individual `mechanismChecks` entries reject unknown fields (catching typos such
+  as `totalObservations` or `prerequisiteObservation`), while unrelated top-level manifest fields
+  remain compatible.
+
+**CLI exit status and probabilistic `continue-exposure` semantics:**
+
+| `preflight.mjs` exit | `valid` | `mechanismExercise.status` | `exploratoryAction` | Runner action |
+| ---: | --- | --- | --- | --- |
+| `0` | `true` | `exercised` or `not-declared` | `proceed` / `no-checks-declared` | Proceed (relevance established; not qualification) |
+| `1` | `true` | `unexercised` (`stopExploratory: false`) | `continue-exposure` | Continue probabilistic exposure and re-evaluate cumulative counters |
+| `1` | `true` | `unexercised` (`stopExploratory: true`) | `stop-unexercised` / `stop-exposure-exhausted` | Stop; fix trigger/setup or investigate reachability before repeating |
+| `1` | `true` | `missing-evidence` / `invalid-evidence` | `stop-missing-evidence` / `stop-invalid-evidence` | Stop immediately; never treat missing/invalid evidence as continuable or success |
+| `1` | `false` | any | any | Stop immediately; fix manifest declaration errors before running |
+| `2` | — | — | — | CLI usage error (missing/malformed flags) |
+
+An unexercised probabilistic check still exits `1` so shell callers never mistake incomplete exposure
+for an exercised run. Exploratory campaign runners pass `--json` and gate continuation explicitly on
+both `valid === true` and `stopExploratory === false`:
+
+```js
+// Inside an exploratory loop after writing cumulative counters to `obsPath`:
+const { exitCode, payload } = runPreflightJson(manifestPath, obsPath);
+if (!payload.valid) throw new Error(`invalid manifest: ${payload.errors.join('; ')}`);
+const mech = payload.mechanismExercise;
+if (exitCode === 0 && (mech.status === 'exercised' || mech.status === 'not-declared')) {
+	// Relevance established (not correctness/qualification); proceed to planned repetitions.
+} else if (
+	mech.status === 'unexercised' &&
+	mech.stopExploratory === false &&
+	mech.exploratoryAction === 'continue-exposure'
+) {
+	// Probabilistic event needs further exposure; run next diagnostic repetition.
+} else {
+	// Stop on deterministic unexercised, exhausted exposure, missing-evidence, or invalid-evidence.
+	throw new Error(`exploratory stop (${mech.status}/${mech.exploratoryAction})`);
+}
+```
