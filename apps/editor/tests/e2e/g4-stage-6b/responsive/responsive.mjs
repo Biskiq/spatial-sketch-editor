@@ -3,6 +3,7 @@
 // after that, when an edit is taken back and when the view changes.
 //
 //   OUT=<folder> [ED=<editor of another checkout>] [G4=off] [LIVE=off|alternate] [PACER=off] [ORPHANS=held] [WORLD=gallery|hall]
+//   [AHEAD=off: a settled solve traces nothing before its plan, for an editor from before a base was shown ahead]
 //   [STEPS=cold,edit,orbit,reverse,preview,stage,cancel] [SETTLE=cold,orbit,…] [SECONDS=8] [BURST=<ms moving>,<ms resting>]
 //   [LIMIT=150] [GPU=1] [PROFILE=1] [HEAPS=1] [RAW=1] node responsive.mjs <tag>
 //
@@ -71,6 +72,7 @@ const plugins = [
 	changed('unpaced-frames', process.env.PACER === 'off', '/renderer-generation.ts', 'target.setAnimationLoop(pacer.pace(loop));', 'target.setAnimationLoop(loop);'),
 	// Work of the worker that nobody waits for any more waits for the hand to rest.
 	changed('held-orphans', process.env.ORPHANS === 'held', '/optics/client.ts', "?? 'coarse';", "?? 'refinement';"),
+	changed('no-ahead', process.env.AHEAD === 'off', '/g4/ws6-caustic-continuation.ts', 'if (next && !relightMode) traceAhead(', 'if (next && !next) traceAhead('),
 	changed('told-live-caustics', true, '/live-light/stage.ts', 'const { shown } = caustics.encode(encoder, view);', `const { shown } = caustics.encode(encoder, view);
 		if (!ahead) globalThis.__thrownFor = { at: performance.now(), view };`),
 	changed('told-live-frames', true, '/live-light/stage.ts', '			unsent = false;\n		},\n		/** Whether what is on screen', `			unsent = false;
