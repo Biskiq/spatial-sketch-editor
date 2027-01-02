@@ -35,8 +35,10 @@ import {
 	evaluateMechanismChecks,
 	extractMechanismCounters,
 	formatMechanismExerciseReport,
+	MECHANISM_CHECK_ALLOWED_FIELDS,
 	MECHANISM_CHECK_MODES,
 	MECHANISM_CLAIM_BOUNDARY,
+	MECHANISM_COUNTERS_ENVELOPE_KEY,
 	MECHANISM_EXERCISE_STATUSES,
 	validateMechanismChecks,
 } from './mechanism-exercise.mjs';
@@ -46,8 +48,10 @@ export {
 	evaluateMechanismChecks,
 	extractMechanismCounters,
 	formatMechanismExerciseReport,
+	MECHANISM_CHECK_ALLOWED_FIELDS,
 	MECHANISM_CHECK_MODES,
 	MECHANISM_CLAIM_BOUNDARY,
+	MECHANISM_COUNTERS_ENVELOPE_KEY,
 	MECHANISM_EXERCISE_STATUSES,
 	validateMechanismChecks,
 };

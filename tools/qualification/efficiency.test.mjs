@@ -1795,14 +1795,8 @@ test('missing, negative, non-finite, malformed, and contradictory evidence never
 			'cancel.phase.allocate': 10,
 			'cancel.phase.settled': 0,
 		},
-		// Prototype inheritance must never count as an observed counter
-		Object.create({
-			'cancel.trials': 40,
-			'cancel.phase.base-visible': 30,
-			'cancel.phase.allocate': 10,
-			'cancel.phase.settled': 0,
-			'provisional.published': 1,
-		}),
+		// Null-prototype map missing required counters must still fail as missing-evidence
+		Object.create(null),
 	]) {
 		const res = evaluateMechanismChecks(manifest, missingObs);
 		assert.equal(res.status, 'missing-evidence');
@@ -1816,6 +1810,16 @@ test('missing, negative, non-finite, malformed, and contradictory evidence never
 		['array', [40]],
 		['string', '40'],
 		['number', 40],
+		[
+			'custom-prototype-inherited',
+			Object.create({
+				'cancel.trials': 40,
+				'cancel.phase.base-visible': 30,
+				'cancel.phase.allocate': 10,
+				'cancel.phase.settled': 0,
+				'provisional.published': 1,
+			}),
+		],
 		[
 			'negative-count',
 			{
@@ -2301,4 +2305,245 @@ test('end-to-end QEI integration: preflight CLI evaluates gzipped createRun chec
 	// extractMechanismCounters unwraps QEI checkpoints and passes flat maps through unchanged
 	assert.deepEqual(extractMechanismCounters({ row: {}, mechanismCounters: { a: 1 } }), { a: 1 });
 	assert.deepEqual(extractMechanismCounters({ a: 1 }), { a: 1 });
+});
+
+test('hardening regressions: malformed checkpoint envelopes, unknown declaration fields, non-plain containers, and CLI continue-exposure semantics', () => {
+	const runPreflightCli = (manifestObj, obsObj) => {
+		const mPath = join(repo, `hardening-manifest-${Math.random().toString(36).slice(2)}.json`);
+		const oPath = join(repo, `hardening-obs-${Math.random().toString(36).slice(2)}.json`);
+		writeFileSync(mPath, JSON.stringify(manifestObj));
+		writeFileSync(oPath, JSON.stringify(obsObj));
+		try {
+			const stdout = execFileSync(
+				process.execPath,
+				[
+					join(WORKSPACE, 'tools/qualification/preflight.mjs'),
+					`--manifest=${mPath}`,
+					`--observations=${oPath}`,
+					'--json',
+				],
+				{ encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
+			);
+			return { exitCode: 0, payload: JSON.parse(stdout) };
+		} catch (err) {
+			return { exitCode: err.status, payload: JSON.parse(err.stdout) };
+		}
+	};
+
+	const hitsManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'hits-hardening-check',
+		// Unrelated top-level manifest fields MUST remain compatible
+		checkpoint: 'CP10',
+		owner: 'A4',
+		mechanismChecks: [{ id: 'hits-check', observation: 'hits', minCount: 1 }],
+	};
+	assert.equal(validateExperimentManifest(hitsManifest).valid, true);
+
+	// P1a: Exact reproduced malformed checkpoint envelope MUST fail closed (never fall through to outer hits=1)
+	const malformedEnvelope = { row: { completed: true }, mechanismCounters: 0, hits: 1 };
+	const extractedMalformed = evaluateMechanismChecks(
+		hitsManifest,
+		extractMechanismCounters(malformedEnvelope),
+	);
+	assert.equal(extractedMalformed.status, 'invalid-evidence');
+	assert.equal(extractedMalformed.reasonCode, 'malformed-observations');
+	assert.equal(extractedMalformed.exercised, false);
+	assert.equal(extractedMalformed.stopExploratory, true);
+
+	// Passing raw envelope directly to evaluateMechanismChecks also fails closed
+	const directEnvelope = evaluateMechanismChecks(hitsManifest, malformedEnvelope);
+	assert.equal(directEnvelope.status, 'invalid-evidence');
+	assert.equal(directEnvelope.reasonCode, 'malformed-observations');
+	assert.equal(directEnvelope.exercised, false);
+
+	const directValidEnvelope = evaluateMechanismChecks(hitsManifest, {
+		row: { completed: true },
+		mechanismCounters: { hits: 1 },
+		hits: 1,
+	});
+	assert.equal(directValidEnvelope.status, 'invalid-evidence');
+	assert.equal(directValidEnvelope.exercised, false);
+
+	// Real CLI against exact reproduced malformed checkpoint exits 1 with invalid-evidence
+	const cliMalformed = runPreflightCli(hitsManifest, malformedEnvelope);
+	assert.equal(cliMalformed.exitCode, 1);
+	assert.equal(cliMalformed.payload.valid, true);
+	assert.equal(cliMalformed.payload.mechanismExercise.status, 'invalid-evidence');
+	assert.equal(cliMalformed.payload.mechanismExercise.exercised, false);
+	assert.equal(cliMalformed.payload.mechanismExercise.stopExploratory, true);
+
+	// Outer properties on checkpoint envelopes cannot satisfy declared checks
+	const cliOuterOnly = runPreflightCli(hitsManifest, {
+		row: { completed: true },
+		mechanismCounters: {},
+		hits: 1,
+	});
+	assert.equal(cliOuterOnly.exitCode, 1);
+	assert.equal(cliOuterOnly.payload.mechanismExercise.status, 'missing-evidence');
+
+	const cliNullCounters = runPreflightCli(hitsManifest, {
+		row: { completed: true },
+		mechanismCounters: null,
+		hits: 1,
+	});
+	assert.equal(cliNullCounters.exitCode, 1);
+	assert.equal(cliNullCounters.payload.mechanismExercise.status, 'missing-evidence');
+
+	const cliZeroInnerOuterOne = runPreflightCli(hitsManifest, {
+		row: { completed: true },
+		mechanismCounters: { hits: 0 },
+		hits: 1,
+	});
+	assert.equal(cliZeroInnerOuterOne.exitCode, 1);
+	assert.equal(cliZeroInnerOuterOne.payload.mechanismExercise.status, 'unexercised');
+
+	// Valid envelope uses inner mechanismCounters only (ignores outer hits=999)
+	const cliValidEnvelope = runPreflightCli(hitsManifest, {
+		row: { completed: true },
+		mechanismCounters: { hits: 1 },
+		hits: 999,
+	});
+	assert.equal(cliValidEnvelope.exitCode, 0);
+	assert.equal(cliValidEnvelope.payload.mechanismExercise.status, 'exercised');
+	assert.equal(cliValidEnvelope.payload.mechanismExercise.checks[0].observed, 1);
+
+	// Nested envelope & checkpoint missing mechanismCounters (nested row object) fail closed
+	const cliNestedEnvelope = runPreflightCli(hitsManifest, {
+		mechanismCounters: { mechanismCounters: { hits: 1 } },
+	});
+	assert.equal(cliNestedEnvelope.exitCode, 1);
+	assert.equal(cliNestedEnvelope.payload.mechanismExercise.status, 'invalid-evidence');
+
+	const cliMissingEnvelopeField = runPreflightCli(hitsManifest, {
+		row: { completed: true },
+		hits: 1,
+	});
+	assert.equal(cliMissingEnvelopeField.exitCode, 1);
+	assert.equal(cliMissingEnvelopeField.payload.mechanismExercise.status, 'invalid-evidence');
+
+	// Legitimate flat counter map works via both programmatic API and CLI
+	const cliFlat = runPreflightCli(hitsManifest, { hits: 1, unrelatedCounter: 0 });
+	assert.equal(cliFlat.exitCode, 0);
+	assert.equal(cliFlat.payload.mechanismExercise.status, 'exercised');
+
+	// Reserved envelope key cannot be declared as an observation counter name
+	for (const badReserved of [
+		[{ id: 'r1', observation: 'mechanismCounters', minCount: 1 }],
+		[{ id: 'r2', observation: 'hits', minCount: 1, totalObservation: 'mechanismCounters' }],
+		[{ id: 'r3', observation: 'hits', minCount: 1, disjointObservations: ['mechanismCounters'] }],
+		[
+			{
+				id: 'r4',
+				observation: 'hits',
+				minCount: 1,
+				prerequisiteObservations: ['mechanismCounters'],
+			},
+		],
+	]) {
+		assert.equal(validateMechanismChecks(badReserved).valid, false);
+	}
+
+	// P1b: Unknown declaration fields (exact reproduced typos) are rejected before execution & in CLI
+	const typoTotalManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		mechanismChecks: [{ id: 'c1', observation: 'hits', minCount: 1, totalObservations: 'trials' }],
+	};
+	const typoPrereqManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		mechanismChecks: [
+			{
+				id: 'c2',
+				observation: 'hits',
+				minCount: 1,
+				prerequisiteObservation: ['provisional.published'],
+			},
+		],
+	};
+	for (const typoManifest of [typoTotalManifest, typoPrereqManifest]) {
+		assert.equal(validateExperimentManifest(typoManifest).valid, false);
+		const evalTypo = evaluateMechanismChecks(typoManifest, {
+			hits: 10,
+			trials: 1,
+			'provisional.published': 0,
+		});
+		assert.equal(evalTypo.status, 'invalid-evidence');
+		assert.equal(evalTypo.reasonCode, 'invalid-declaration');
+		assert.equal(evalTypo.exercised, false);
+
+		const cliTypo = runPreflightCli(typoManifest, { hits: 10 });
+		assert.equal(cliTypo.exitCode, 1);
+		assert.equal(cliTypo.payload.valid, false);
+		assert.equal(cliTypo.payload.mechanismExercise.reasonCode, 'invalid-declaration');
+	}
+
+	// P2a: Unintended containers (Date, TypedArrays, Map, Set, RegExp, custom class) rejected;
+	// ordinary objects and null-prototype counter maps preserved
+	class CustomContainer {}
+	const unintendedContainers = [
+		['Date', Object.assign(new Date(), { hits: 1 })],
+		['Uint32Array', Object.assign(new Uint32Array(2), { hits: 1 })],
+		['Int32Array', Object.assign(new Int32Array(2), { hits: 1 })],
+		['Map', Object.assign(new Map(), { hits: 1 })],
+		['Set', Object.assign(new Set(), { hits: 1 })],
+		['RegExp', Object.assign(/hits/, { hits: 1 })],
+		['CustomClass', Object.assign(new CustomContainer(), { hits: 1 })],
+	];
+	for (const [label, container] of unintendedContainers) {
+		const res = evaluateMechanismChecks(hitsManifest, container);
+		assert.equal(res.status, 'invalid-evidence', `expected invalid-evidence for ${label}`);
+		assert.equal(res.reasonCode, 'malformed-observations', `expected malformed for ${label}`);
+		assert.equal(res.exercised, false, `${label} must never produce exercised`);
+		assert.equal(res.stopExploratory, true);
+	}
+
+	const nullProtoCounters = Object.assign(Object.create(null), { hits: 2 });
+	const nullProtoRes = evaluateMechanismChecks(hitsManifest, nullProtoCounters);
+	assert.equal(nullProtoRes.status, 'exercised');
+	assert.equal(nullProtoRes.exercised, true);
+
+	// P2b: CLI semantics for probabilistic continue-exposure vs missing/invalid evidence & invalid manifest
+	const probManifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cp14-cli-prob-runner',
+		mechanismChecks: [
+			{
+				id: 'rare-sliver',
+				observation: 'sliver.hits',
+				minCount: 1,
+				mode: 'probabilistic',
+				totalObservation: 'sliver.trials',
+				minExposure: 500,
+			},
+		],
+	};
+
+	// Rep 1: unexercised probabilistic run -> CLI exits 1, valid=true, stopExploratory=false, continue-exposure
+	const probRep1 = runPreflightCli(probManifest, { 'sliver.trials': 200, 'sliver.hits': 0 });
+	assert.equal(probRep1.exitCode, 1);
+	assert.equal(probRep1.payload.valid, true);
+	assert.equal(probRep1.payload.mechanismExercise.status, 'unexercised');
+	assert.equal(probRep1.payload.mechanismExercise.stopExploratory, false);
+	assert.equal(probRep1.payload.mechanismExercise.exploratoryAction, 'continue-exposure');
+
+	// Missing or invalid evidence exits 1 with stopExploratory=true (never continuable!)
+	const probMissing = runPreflightCli(probManifest, { 'sliver.trials': 200 });
+	assert.equal(probMissing.exitCode, 1);
+	assert.equal(probMissing.payload.mechanismExercise.status, 'missing-evidence');
+	assert.equal(probMissing.payload.mechanismExercise.stopExploratory, true);
+
+	// Invalid manifest (seed collision) exits 1 with valid=false even if observations say continue-exposure
+	const badSeedProb = runPreflightCli(
+		{ ...probManifest, seeds: { pilot: 101, production: 101 } },
+		{ 'sliver.trials': 200, 'sliver.hits': 0 },
+	);
+	assert.equal(badSeedProb.exitCode, 1);
+	assert.equal(badSeedProb.payload.valid, false);
+
+	// Rep 2: exercised -> CLI exits 0, valid=true, status=exercised, proceed
+	const probRep2 = runPreflightCli(probManifest, { 'sliver.trials': 400, 'sliver.hits': 1 });
+	assert.equal(probRep2.exitCode, 0);
+	assert.equal(probRep2.payload.valid, true);
+	assert.equal(probRep2.payload.mechanismExercise.status, 'exercised');
+	assert.equal(probRep2.payload.mechanismExercise.exploratoryAction, 'proceed');
 });

@@ -19,10 +19,28 @@ export const MECHANISM_EXERCISE_STATUSES = Object.freeze([
 	'invalid-evidence',
 	'not-declared',
 ]);
+export const MECHANISM_COUNTERS_ENVELOPE_KEY = 'mechanismCounters';
+export const MECHANISM_CHECK_ALLOWED_FIELDS = Object.freeze([
+	'id',
+	'observation',
+	'minCount',
+	'mode',
+	'totalObservation',
+	'disjointObservations',
+	'exhaustiveDisjoint',
+	'prerequisiteObservations',
+	'minExposure',
+	'description',
+]);
+const ALLOWED_CHECK_FIELDS = new Set(MECHANISM_CHECK_ALLOWED_FIELDS);
 export const MECHANISM_CLAIM_BOUNDARY =
 	'An exercised mechanism establishes experimental relevance only; it does not establish correctness, performance, or qualification.';
 
-const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+function isPlainObject(v) {
+	if (!v || typeof v !== 'object') return false;
+	const proto = Object.getPrototypeOf(v);
+	return proto === Object.prototype || proto === null;
+}
 const isObservationKey = (v) => typeof v === 'string' && v.trim().length > 0 && v === v.trim();
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim().length > 0;
 
@@ -33,6 +51,15 @@ function describeValue(v) {
 	} catch {
 		return String(v);
 	}
+}
+
+function describeContainerKind(v) {
+	if (Array.isArray(v)) return 'array';
+	if (v && typeof v === 'object') {
+		const tag = Object.prototype.toString.call(v).slice(8, -1);
+		return tag || 'object';
+	}
+	return typeof v;
 }
 
 function makeResult(fields) {
@@ -54,6 +81,12 @@ function validateKeyList(rawList, fieldLabel, forbiddenKeys, itemErrors) {
 	for (const key of rawList) {
 		if (!isObservationKey(key)) {
 			itemErrors.push(`${fieldLabel} contains invalid key ${describeValue(key)}`);
+			continue;
+		}
+		if (key === MECHANISM_COUNTERS_ENVELOPE_KEY) {
+			itemErrors.push(
+				`${fieldLabel} cannot use reserved checkpoint envelope key "${MECHANISM_COUNTERS_ENVELOPE_KEY}"`,
+			);
 			continue;
 		}
 		if (forbiddenKeys.has(key)) {
@@ -106,8 +139,23 @@ export function validateMechanismChecks(mechanismChecks) {
 		else seenIds.add(id);
 		const label = id ? `mechanismCheck "${id}"` : prefix;
 
-		const observation = isObservationKey(raw.observation) ? raw.observation : null;
-		if (!observation) itemErrors.push(`${label}.observation must be a non-empty trimmed string`);
+		const unknownFields = Object.keys(raw).filter((k) => !ALLOWED_CHECK_FIELDS.has(k));
+		if (unknownFields.length > 0) {
+			itemErrors.push(
+				`${label} contains unknown field(s): ${unknownFields.join(', ')} (allowed: ${MECHANISM_CHECK_ALLOWED_FIELDS.join(', ')})`,
+			);
+		}
+
+		let observation = null;
+		if (!isObservationKey(raw.observation)) {
+			itemErrors.push(`${label}.observation must be a non-empty trimmed string`);
+		} else if (raw.observation === MECHANISM_COUNTERS_ENVELOPE_KEY) {
+			itemErrors.push(
+				`${label}.observation cannot use reserved checkpoint envelope key "${MECHANISM_COUNTERS_ENVELOPE_KEY}"`,
+			);
+		} else {
+			observation = raw.observation;
+		}
 
 		const validMinCount = Number.isSafeInteger(raw.minCount) && raw.minCount >= 1;
 		if (!validMinCount) {
@@ -132,6 +180,10 @@ export function validateMechanismChecks(mechanismChecks) {
 		if (raw.totalObservation !== undefined) {
 			if (!isObservationKey(raw.totalObservation)) {
 				itemErrors.push(`${label}.totalObservation must be a non-empty trimmed string`);
+			} else if (raw.totalObservation === MECHANISM_COUNTERS_ENVELOPE_KEY) {
+				itemErrors.push(
+					`${label}.totalObservation cannot use reserved checkpoint envelope key "${MECHANISM_COUNTERS_ENVELOPE_KEY}"`,
+				);
 			} else if (observation && raw.totalObservation === observation) {
 				itemErrors.push(`${label}.totalObservation must differ from observation "${observation}"`);
 			} else {
@@ -216,16 +268,17 @@ export function validateMechanismChecks(mechanismChecks) {
 }
 
 /**
- * Extract observed mechanism counters from either a flat `{ [key]: count }` map
- * or a QEI checkpoint/diagnostic payload containing `mechanismCounters`.
+ * Extract observed mechanism counters under the explicit two-form contract:
+ * 1. Checkpoint envelope: plain object with own reserved property `mechanismCounters`.
+ *    Always unwraps `payload.mechanismCounters` unconditionally so outer properties
+ *    (e.g. `row` or outer numeric fields) can never satisfy declared checks; malformed
+ *    `mechanismCounters` values propagate to fail closed.
+ * 2. Flat counter map: plain object (ordinary or null-prototype) without
+ *    `mechanismCounters` and without nested object/container properties.
  */
 export function extractMechanismCounters(payload) {
-	if (
-		isPlainObject(payload) &&
-		Object.hasOwn(payload, 'mechanismCounters') &&
-		typeof payload.mechanismCounters !== 'number'
-	) {
-		return payload.mechanismCounters;
+	if (isPlainObject(payload) && Object.hasOwn(payload, MECHANISM_COUNTERS_ENVELOPE_KEY)) {
+		return payload[MECHANISM_COUNTERS_ENVELOPE_KEY];
 	}
 	return payload;
 }
@@ -556,9 +609,7 @@ export function evaluateMechanismChecks(manifestOrChecks, observations) {
 		});
 	}
 
-	if (!isPlainObject(observations)) {
-		const kind = Array.isArray(observations) ? 'array' : typeof observations;
-		const reason = `observations must be a plain object mapping counter names to non-negative integers (got ${kind})`;
+	const makeMalformedResult = (reason, action) => {
 		const checks = decl.checks.map((check) => ({
 			...checkMeta(check),
 			status: 'invalid-evidence',
@@ -569,7 +620,7 @@ export function evaluateMechanismChecks(manifestOrChecks, observations) {
 			observed: null,
 			total: null,
 			reason,
-			action: 'fix diagnostic counter serialization to emit a plain key->count object',
+			action,
 		}));
 		return makeResult({
 			status: 'invalid-evidence',
@@ -583,6 +634,40 @@ export function evaluateMechanismChecks(manifestOrChecks, observations) {
 			counts: { ...zeroCounts, invalidEvidence: checks.length },
 			reasons: [reason],
 		});
+	};
+
+	if (!isPlainObject(observations)) {
+		const kind = describeContainerKind(observations);
+		return makeMalformedResult(
+			`observations must be a plain object mapping counter names to non-negative integers (got ${kind})`,
+			'fix diagnostic counter serialization to emit a plain key->count object',
+		);
+	}
+
+	if (Object.hasOwn(observations, MECHANISM_COUNTERS_ENVELOPE_KEY)) {
+		return makeMalformedResult(
+			`observations contains reserved checkpoint envelope field "${MECHANISM_COUNTERS_ENVELOPE_KEY}"; unwrap checkpoint envelopes with extractMechanismCounters() before evaluation`,
+			'pass a flat counter map or unwrap the checkpoint envelope via extractMechanismCounters() so outer properties cannot satisfy checks',
+		);
+	}
+
+	const declaredKeys = new Set();
+	for (const check of decl.checks) {
+		declaredKeys.add(check.observation);
+		if (check.totalObservation) declaredKeys.add(check.totalObservation);
+		for (const k of check.disjointObservations) declaredKeys.add(k);
+		for (const k of check.prerequisiteObservations) declaredKeys.add(k);
+	}
+	const nestedNonCounterKeys = Object.keys(observations).filter((k) => {
+		if (declaredKeys.has(k)) return false;
+		const v = observations[k];
+		return (v !== null && typeof v === 'object') || typeof v === 'function';
+	});
+	if (nestedNonCounterKeys.length > 0) {
+		return makeMalformedResult(
+			`flat counter map contains nested non-counter property(ies): ${nestedNonCounterKeys.join(', ')} (checkpoint payloads must wrap counters under "${MECHANISM_COUNTERS_ENVELOPE_KEY}")`,
+			'emit a flat key->count map or wrap counters under the reserved mechanismCounters checkpoint field',
+		);
 	}
 
 	const checks = decl.checks.map((check) => evaluateSingleCheck(check, observations));

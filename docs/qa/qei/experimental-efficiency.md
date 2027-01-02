@@ -315,7 +315,51 @@ formal qualification — and never alters formal acceptance gates or statistical
 ```
 
 Validate before running (`node tools/qualification/preflight.mjs --manifest=<manifest.json>`) and
-evaluate after a diagnostic run (`--observations=<counters.json|checkpoint.json.gz>`). Deterministic
-checks set `stopExploratory: true` when unexercised so exploratory campaigns halt before commissioning
-redundant repetitions; genuinely probabilistic checks (`mode: "probabilistic"`, optional `minExposure`)
-return `exploratoryAction: "continue-exposure"` until either exercised or `minExposure` is exhausted.
+evaluate after a diagnostic run (`--observations=<counters.json|checkpoint.json.gz> [--json]`).
+
+**Observation container contract:**
+- **Checkpoint envelope:** a plain object carrying the reserved `mechanismCounters` property (e.g.,
+  QEI `createRun()` checkpoints `{ row, mechanismCounters }`). `extractMechanismCounters()` and the
+  CLI always unwrap `mechanismCounters` unconditionally and ignore outer properties, so outer fields
+  can never satisfy declared checks; non-plain `mechanismCounters` values (`0`, arrays, etc.) fail
+  closed as `invalid-evidence` and `null`/`undefined` as `missing-evidence`.
+- **Flat counter map:** a plain ordinary or `Object.create(null)` object without `mechanismCounters`
+  and without nested object/container properties, mapping declared counter names to non-negative safe
+  integers. Typed arrays, `Date`, `Map`, `Set`, and custom prototypes fail closed as
+  `invalid-evidence`. Individual `mechanismChecks` entries reject unknown fields (catching typos such
+  as `totalObservations` or `prerequisiteObservation`), while unrelated top-level manifest fields
+  remain compatible.
+
+**CLI exit status and probabilistic `continue-exposure` semantics:**
+
+| `preflight.mjs` exit | `valid` | `mechanismExercise.status` | `exploratoryAction` | Runner action |
+| ---: | --- | --- | --- | --- |
+| `0` | `true` | `exercised` or `not-declared` | `proceed` / `no-checks-declared` | Proceed (relevance established; not qualification) |
+| `1` | `true` | `unexercised` (`stopExploratory: false`) | `continue-exposure` | Continue probabilistic exposure and re-evaluate cumulative counters |
+| `1` | `true` | `unexercised` (`stopExploratory: true`) | `stop-unexercised` / `stop-exposure-exhausted` | Stop; fix trigger/setup or investigate reachability before repeating |
+| `1` | `true` | `missing-evidence` / `invalid-evidence` | `stop-missing-evidence` / `stop-invalid-evidence` | Stop immediately; never treat missing/invalid evidence as continuable or success |
+| `1` | `false` | any | any | Stop immediately; fix manifest declaration errors before running |
+| `2` | — | — | — | CLI usage error (missing/malformed flags) |
+
+An unexercised probabilistic check still exits `1` so shell callers never mistake incomplete exposure
+for an exercised run. Exploratory campaign runners pass `--json` and gate continuation explicitly on
+both `valid === true` and `stopExploratory === false`:
+
+```js
+// Inside an exploratory loop after writing cumulative counters to `obsPath`:
+const { exitCode, payload } = runPreflightJson(manifestPath, obsPath);
+if (!payload.valid) throw new Error(`invalid manifest: ${payload.errors.join('; ')}`);
+const mech = payload.mechanismExercise;
+if (exitCode === 0 && (mech.status === 'exercised' || mech.status === 'not-declared')) {
+	// Relevance established (not correctness/qualification); proceed to planned repetitions.
+} else if (
+	mech.status === 'unexercised' &&
+	mech.stopExploratory === false &&
+	mech.exploratoryAction === 'continue-exposure'
+) {
+	// Probabilistic event needs further exposure; run next diagnostic repetition.
+} else {
+	// Stop on deterministic unexercised, exhausted exposure, missing-evidence, or invalid-evidence.
+	throw new Error(`exploratory stop (${mech.status}/${mech.exploratoryAction})`);
+}
+```
