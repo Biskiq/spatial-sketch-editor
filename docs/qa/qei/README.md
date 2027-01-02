@@ -39,7 +39,14 @@ qualification. `--allow-contended` runs anyway and records diagnostic evidence.
 
 For the full G4 experimental cost audit, 8-class numerical reuse policy, reusable FP64 witnesses,
 statistical experimentation study, concurrent-agent hardware protocol (`coord.mjs`), and CP05–17
-playbook, see [experimental-efficiency.md](./experimental-efficiency.md).
+playbook, see [experimental-efficiency.md](./experimental-efficiency.md). Before launching mounted
+or multi-minute runs for CP09–17, apply the
+[analytical-first optimization contract](../../plans/t2-light-and-form/g4-synthesis.md#analytical-first-optimization):
+hand-bound complexity, populations, memory coexistence and critical path first, run cheap
+falsifiers (`witnesses/run.mjs`, focused tests, `--plan` / `PLAN=1`) with event-triggered proof
+that the target mechanism executed, record forecast vs actual cost and downstream reuse, and stop
+exploratory repetitions when additional runs cannot change the decision. Formal acceptance runs
+remain full-strength under the guarantees below.
 
 Evidence is stored in `<git common dir>/qei/`, shared by all worktrees and never committed.
 Machine-level hardware reservations (`coord.mjs` and `heavy-qualification.lock`) live in a

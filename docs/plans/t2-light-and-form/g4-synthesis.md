@@ -295,14 +295,123 @@ On authorization, freeze one integrated design and evidence manifest. Reconcile 
 
 ## Evidence and decisions
 
+### Analytical-first optimization
+
+Apply the same analytical-first discipline that governed Layout compiler optimization
+([SL findings](../../../apps/editor/perf/sl-family/FINDINGS.md);
+[planning guidance](../../README.md#planning-non-trivial-work)) across CP09–17 and adoption work.
+Expensive mounted GPU campaigns measure real hardware behavior; they are never a substitute for
+understanding whether a mechanism can materially move the delivered metric.
+
+1. **Hand-calculate before coding or mounting.** Before implementing an optimization or commissioning
+   a multi-minute campaign, record a brief analytical sheet covering:
+   - *Algorithmic complexity and scaling:* big-O behavior in World size, sources, receivers, slices
+     and dirty subsets, plus whether an `O(World)` scan or global return remains on the path.
+   - *Work populations:* exact census of units that actually execute or can contribute (sources,
+     replicates, roots, slices, leaves, exchange rows, pixels, passes) rather than proxies.
+   - *Memory traffic and coexistence:* bytes read, written, copied, uploaded and read back, plus peak
+     live old + new coexistence against [I2](./i2-qualification.md) and device caps.
+   - *Critical-path dependencies:* serialized chain from input/request to presented draw versus
+     parallel branches that finish off the critical path (see [below](#how-fast-could-the-whole-solve-be)).
+   - *Quantitative prediction:* predicted saving, theoretical upper bound (Amdahl / population
+     ceiling), displaced costs (extra setup, tail latency, memory pressure, invalidation/replay,
+     copies) and the remaining bottleneck once the target term shrinks.
+2. **Separate four investigation modes.** Do not conflate them or apply formal-qualification
+   repetition to structural questions:
+   - *Structural analysis* (hand bounds, dependency audit, work census, memory/traffic accounting,
+     zero GPU runs) — answers whether an improvement is mathematically possible and worth building.
+   - *Causal investigation* (cheapest decisive falsifying probe, single-variable ablation, focused
+     micro-benchmark or single instrumented trace, 1 run or ≤2–3 exploratory pairs) — tests whether
+     the predicted mechanism dominates on real code.
+   - *Correctness verification* (exact differential parity against frozen reference or force-fresh
+     baseline, negative controls, mutation checks, `W01–W10` FP64 witnesses, CPU/GPU parity) — proves
+     laws, ownership, closure and exactness before timing.
+   - *Formal qualification* (frozen-head paired mounted M2 / QEI acceptance, independent FP64
+     references, full WS6/Stage 6b statistical acceptance) — certifies adoption once on a frozen tree.
+3. **Analytical investigation first; repeated measurement where irreducible.** Analytical work must
+   precede measurement whenever the question is structural: whether a stage lies on the critical
+   path, whether a dirty-fraction or hit-rate break-even is attainable, whether coexistence fits the
+   memory budget, whether an `O(World)` scan caps scaling, or whether a control is inert or
+   underpowered (`tools/qualification/preflight.mjs --manifest`). Repeated measurements remain
+   necessary once the mechanism is analytically justified and verified, to quantify what hand models
+   cannot predict: real M2 GPU queue contention, driver/thermal/GC tails, stochastic estimator
+   variance/SE/coverage, physical memory-pressure knees, and formal paired AB/BA adoption or WS7
+   acceptance.
+4. **Prove mechanism exercise with event-triggered instrumentation.** Every optimization probe, fault
+   test or cancellation run must emit event-triggered counters or timestamps proving the targeted
+   mechanism actually executed in the intended state/window (for example, actual overlap timestamps,
+   reused vs retraced root counts and decline reasons, cache misses at the consumer, or cancellation
+   counts inside the target phase). A passing run that never entered the claimed window is an inert
+   check, not evidence.
+5. **Exploratory stopping without weakening formal qualification.** During *exploratory* structural
+   or causal work, stop as soon as additional repetitions cannot change the engineering decision: a
+   single counterexample falsifies a universal claim, a critical-path trace showing zero wait stops
+   an overlap investigation, and an exploratory 2–3 pair screen whose upper bound sits below the
+   material target or shows a clear regression stops before 8–10 pairs. Never apply exploratory
+   stopping to claim a formal *pass*, and never relax physical fidelity, sampling populations (R8,
+   root/update counts, 8+ AB/BA pairs), independent references, WS6 sparse/bounded-score screens or
+   Stage 6b acceptance rules.
+6. **Forecast cost, log spend and reuse evidence under QEI.** Before any multi-minute or mounted run,
+   forecast duration (`mounted.mjs --plan`, `parity.mjs --plan`, `PLAN=1 photons.mjs`) and check
+   hardware leases (`coord.mjs`). Record forecast vs actual expenditure (wall time, runs, voids) and
+   expected downstream reuse alongside the decision, and enforce the
+   [8-class reuse and invalidation contract](../../qa/qei/experimental-efficiency.md#3-evidence-reuse-and-8-class-invalidation-matrix-workstream-4).
+
+**Worked example 1 · CP09C planning overlap.**
+*Hand analysis:* On Hall, cold fine planning completes in ~24–25 s while receiver gather takes
+~32–33 s (followed by ~4.5 s base installation and ~2 s draw). Because planning finishes ~7–8 s
+before gather on a parallel branch, overlapping fine planning with base tracing is off the cold
+critical path: the theoretical upper bound on cold first-light savings from removing planning wait
+alone is ~0 s (material only when planning is artificially delayed past gather, while disabling
+trace-ahead alone already recovers ~0.4–0.5 s without splitting the solve). Meanwhile, displaced
+costs are predictable upfront: holding base state alongside extension and gather buffers pushes live
+GPU accounting near the 1,023 MiB ceiling (exposing post-device-loss `optical-budget` stalls when
+<1 MiB remains free), adds an extra base install/draw transaction (~+0.9–1.6 s settled tail), and
+widens rollback states.
+*Cheapest falsifier & mechanism proof:* One instrumented dependency-timestamp trace (`planReadyMs` vs
+`gatherDoneMs` vs `baseInstallMs`) falsifies planning wait as the cold critical path without multi-round
+mounted repetition. Likewise, event-triggered phase tagging on cancellation trials immediately flags
+when 40/40 trials land in `allocate` and 0/40 land in the `base-visible` window, catching an inert
+test before it is cited as coverage.
+*Where repeated measurement remains necessary:* Once the actual critical-path stage (gather/base
+delivery) is targeted and coexistence/faults are resolved, frozen-head paired mounted runs remain
+necessary to measure real M2 frame tails, cancellation p95 inside the verified `base-visible` window,
+and paired AB/BA first-light versus settled trade-offs.
+
+**Worked example 2 · CP10 incremental repair.**
+*Hand analysis:* In `apps/editor/src/lib/render/gpu-photons/resident-photons.ts`, each root note is
+`ROOT_NOTE_WORDS = 8` words (32 B) across `NOTED_SLICES = 4` × `SLICE_ROOTS = 16,384` = `65,536`
+noted roots/replicate (`8 × 65,536 × 32 B = 16 MiB` per source; 96 MiB across 6 sources, temporarily
+doubling the active source's notes plus `32 B × totalDirty` during copy-on-write repair). Every dirty
+root is traced twice (subtract old + trace new), so for dirty fraction `d` and unnoted suffix
+`N_suffix = N_total − N_noted`, trace work cannot drop when `d ≥ 0.25` (`REPAIR_SHARE = 1/4`) or
+when `N_total > 65,536` declines repair with `prefix-too-long`. Even with a separately keyed noted
+prefix, trace savings are bounded above by `(N_noted / N_total) · (1 − 2d)`, and end-to-end
+edit-to-lit savings are bounded strictly below `f_trace · (N_noted / N_total) · (1 − 2d)` minus
+`O(N_noted)` note-filter scan/copy, CPU `rowsNow` remapping, gather repair, reconstruction and
+global D1 return coupling (where 7.32% dirty exchange segments dirtied 73.41% of rows in D, and
+retaining 11,772/14,224 rows still left 3,579 ms vs 4,247 ms reconstruction).
+*Cheapest falsifier & mechanism proof:* Before mounted edit timelines, run `W09` (`kept-cuts` /
+`kept-overlaps` production adapter, <10 ms), CPU closure/prefix-split unit tests (occluder in a
+recorded miss span, suffix > 65,536, ABA/eviction, exact-key Undo), and focused
+`ONLY=repair,resident-repair,gather-repair` (`photons.mjs`, warm problem cache) while logging
+per-source `repairDeclined`, `dirtyRoots / notedRoots`, unnoted suffix roots, scan/copy bytes and
+all-source timing sums (including misses/fallbacks). A single run showing `prefix-too-long`,
+`d ≥ 0.25`, or an `O(World)` downstream scan falsifies the expected saving without an 8-pair
+mounted campaign.
+*Where repeated measurement remains necessary:* After break-even and exact fresh-parity/closure pass,
+paired CRN and alternating AB/BA mounted edit journeys on the floor M2 remain necessary to verify
+real end-to-end edit-to-lit savings, coexistence peaks and queue behavior against force-fresh.
+
 ### Fast iteration
 
-1. **Declare and falsify cheaply first.** Before running any room-scale or mounted experiment, state
-   the decision, mechanism, comparator, primary/protected endpoints, and what observation would
-   falsify the change. Follow the cheapest-credible-falsifier ladder:
+1. **Declare, bound and falsify cheaply first.** Complete the
+   [analytical-first sheet](#analytical-first-optimization) and state the decision, mechanism,
+   comparator, primary/protected endpoints and falsifier before running any room-scale or mounted
+   experiment. Climb the cheapest-credible-falsifier ladder strictly from cheapest to costliest:
    - Run the independent FP64 witness suite (`node tools/qualification/witnesses/run.mjs`, <0.5 s) and
      focused CPU/contract tests before launching multi-minute simulations or Chromium.
-   - Estimate measurement cost and check prerequisites before execution (`mounted.mjs --plan`,
+   - Forecast measurement cost and check prerequisites before execution (`mounted.mjs --plan`,
      `parity.mjs --plan`, `PLAN=1 photons.mjs`, and `validateExperimentManifest()` /
      `assessControlDiscriminability()` in `tools/qualification/stats.mjs` to catch inert or
      underpowered controls and impossible systematic floors upfront).
