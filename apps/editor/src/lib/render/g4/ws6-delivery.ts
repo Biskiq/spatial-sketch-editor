@@ -177,6 +177,11 @@ export type Ws6DeliveryHooks<TCandidate> = {
 	/** Release an uninstalled candidate transfer (rejected, stale, cancelled, withheld). */
 	readonly releaseCandidate: (candidate: TCandidate, reason: string) => void;
 	/**
+	 * A reply to the first step that was here before the transaction, as the one of a base is. It is
+	 * this transaction's from then on: it installs the candidate or releases it, whatever ends it.
+	 */
+	readonly received?: Ws6MilestoneReply<TCandidate>;
+	/**
 	 * With it, the plan of the configuration is a base: its one step ends nothing. This is asked for the
 	 * whole plan once that step is installed, and `null` says that none will come.
 	 */
@@ -480,8 +485,12 @@ export function createWs6DeliveryTransaction<TCandidate>(
 	let stepDone = 0;
 	let lastProgress: Ws6Progress | null = null;
 	let released = false;
+	let received = hooks.received ?? null;
 
 	function releaseContinuationOnce(reason: string): void {
+		const unused = received?.candidate;
+		received = null;
+		if (unused !== undefined) hooks.releaseCandidate(unused, reason);
 		if (released) return;
 		released = true;
 		hooks.releaseContinuation(continuationId, reason);
@@ -600,7 +609,9 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			const dispatchStartedAtMs = hooks.now();
 			let reply: Ws6MilestoneReply<TCandidate> | null;
 			try {
-				reply = await hooks.dispatch(request);
+				const here = step === 0 ? received : null;
+				if (here) received = null;
+				reply = here ?? (await hooks.dispatch(request));
 			} catch (error) {
 				// A cancelled transaction reports cancelled even when its pending dispatch
 				// rejects (for example, after the transport aborts on the same signal).
@@ -680,7 +691,12 @@ export function createWs6DeliveryTransaction<TCandidate>(
 			if (outcome === 'withheld') {
 				if (candidate !== undefined) hooks.releaseCandidate(candidate, 'withheld');
 				releaseContinuationOnce('withheld');
-				const reasons = reply.reason ? [reply.reason] : ['withheld'];
+				const reasons = [
+					reply.reason ?? 'withheld',
+					...(reply.flags?.failedPhysicalLaw ? ['failed-physical-law'] : []),
+					...(reply.flags?.invalidSolver ? ['invalid-solver'] : []),
+					...(reply.flags?.inadmissibleGeneration ? ['inadmissible-generation'] : []),
+				];
 				hooks.onWithheld?.({ step, reasons });
 				return finish({
 					status: 'withheld',

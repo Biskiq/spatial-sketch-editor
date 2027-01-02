@@ -282,6 +282,8 @@ type RetainedProduct = {
 	serial: number;
 	/** First-light/in-flight refinement product; never a settled proof for reuse. */
 	provisional: boolean;
+	/** A base: not the whole population of its plan, so it is never settled, not even as limited. */
+	readonly partial?: boolean;
 };
 
 /** A settled product on its way to another view. */
@@ -337,6 +339,12 @@ const CAPACITY_REFUSAL =
 	/^(capacity-|budget-|receiver-leaf-budget-exceeded|forward-reservation-refused)/;
 /** A look that broke before it was installed: the worker still holds the one before it. */
 const REFINEMENT_FAULT = /^worker-caustic-error$/;
+/** The light itself failed a check. What was shown of it before is withdrawn, and not traced again. */
+const PHYSICAL_FAILURE = new Set([
+	'failed-physical-law',
+	'invalid-solver',
+	'inadmissible-generation',
+]);
 
 const PICTURE_POLL_MS = 50;
 /** A view that has not come to rest by then gets its picture later. */
@@ -601,7 +609,8 @@ export function createCausticController(options: {
 	 */
 	function keepAsLimited(targetKey: string, reason: string, told = reason): boolean {
 		const fault = REFINEMENT_FAULT.test(reason);
-		if (current?.key !== targetKey || !(fault || CAPACITY_REFUSAL.test(reason))) return false;
+		if (current?.key !== targetKey || current.partial || !(fault || CAPACITY_REFUSAL.test(reason)))
+			return false;
 		current.provisional = false;
 		withheld++;
 		lastStatus = 'published';
@@ -893,6 +902,7 @@ export function createCausticController(options: {
 			},
 		};
 		type Allocated = Extract<Ws6AllocationReply, { ok: true }>;
+		type Refusal = Extract<Ws6AllocationReply, { ok: false }>['outcome'];
 		/** The one job that a plan is asked for by, and that a base is traced by. */
 		const allocateJob: CausticJob = { ...job, budget: degradedBudget };
 		/** Why this update went back to the sealed route, if it did. */
@@ -905,6 +915,8 @@ export function createCausticController(options: {
 				readonly reply: Ws6MilestoneReply<CausticResidentPublished>;
 				/** The whole plan, or `null` where none came that can be used. */
 				readonly whole: Promise<Allocated | null>;
+				/** What the planner answered, where it answered with no plan. */
+				readonly refusal: () => Refusal | null;
 			},
 		): void => {
 			if (disposed || controller.signal.aborted || key !== nextKey) return;
@@ -966,6 +978,8 @@ export function createCausticController(options: {
 				{
 					...(base
 						? {
+								// The base was traced while its plan was made; its reply is here.
+								received: base.reply,
 								extend: async () => {
 									const reply = await base.whole;
 									if (!reply) return null;
@@ -1011,8 +1025,6 @@ export function createCausticController(options: {
 						return { ok: true };
 					},
 					dispatch: async (request) => {
-						// The base was traced while its plan was made; its reply is here.
-						if (base && request.step === 0) return base.reply;
 						if (!options.client.causticMilestone) return null;
 						const purpose = request.finalSeal
 							? 'settled'
@@ -1069,6 +1081,7 @@ export function createCausticController(options: {
 							route,
 							serial,
 							provisional: !meta.final,
+							...(base && meta.step === 0 ? { partial: true } : {}),
 						};
 						lastDependencyProof = bindCausticProductDependencies(dependencies);
 						sawUnsettled = false;
@@ -1115,6 +1128,7 @@ export function createCausticController(options: {
 					result.status !== 'settled' &&
 					result.status !== 'limited' &&
 					result.status !== 'cancelled' &&
+					![result.reason ?? '', ...result.reasons].some((why) => PHYSICAL_FAILURE.has(why)) &&
 					!stale()
 				) {
 					const why = reasonOf(result) ?? result.reason ?? result.status;
@@ -1127,7 +1141,9 @@ export function createCausticController(options: {
 						beginTransaction(whole.plan, whole.allocation);
 						return;
 					}
-					keepBaseProvisional(why);
+					const refused = base.refusal();
+					if (refused) settleRefusal(refused);
+					else keepBaseProvisional(why);
 					return;
 				}
 				endTurn(controller);
@@ -1142,6 +1158,11 @@ export function createCausticController(options: {
 					if (current?.key === nextKey) current.provisional = false;
 					lastStatus = 'published';
 					lastReason = result.status === 'limited' ? result.reason : null;
+				} else if (
+					(result.status === 'withheld' || result.status === 'capacity-limited') &&
+					holdsBase(reasonOf(result) ?? result.reason ?? '')
+				) {
+					keepBaseProvisional(reasonOf(result) ?? result.reason ?? 'withheld');
 				} else if (
 					(result.status === 'withheld' || result.status === 'capacity-limited') &&
 					keepAsLimited(nextKey, result.reason ?? '', reasonOf(result) ?? undefined)
@@ -1236,6 +1257,7 @@ export function createCausticController(options: {
 			};
 			/** Where the light of a base came first, its transaction waits here for the plan. */
 			let settleWhole: ((reply: Allocated | null) => void) | null = null;
+			let refusal: Refusal | null = null;
 			const deliver = ({ plan, reply }: Ws6BaseDelivery<CausticResidentPublished>): void => {
 				const usable =
 					!stale() &&
@@ -1247,7 +1269,7 @@ export function createCausticController(options: {
 					return;
 				}
 				const whole = new Promise<Allocated | null>((resolve) => (settleWhole = resolve));
-				beginTransaction(plan, null, { ids, reply, whole });
+				beginTransaction(plan, null, { ids, reply, whole, refusal: () => refusal });
 			};
 			void allocate(allocateJob, nextKey, controller.signal, { ids, deliver }).then(
 				async (reply) => {
@@ -1258,6 +1280,7 @@ export function createCausticController(options: {
 						} catch {
 							// As if no plan came.
 						}
+						if (reply && !reply.ok) refusal = reply.outcome;
 						settleWhole(usable ? (reply as Allocated) : null);
 						return;
 					}
@@ -1274,49 +1297,7 @@ export function createCausticController(options: {
 						return;
 					}
 					if (!reply.ok) {
-						finishRunning(controller);
-						const outcome = reply.outcome;
-						const reason = reasonOf(outcome);
-						lastStatus = outcome.status;
-						lastReason = reason;
-						if (outcome.status === 'absent') {
-							absent++;
-							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-absent');
-							outcomeKey = nextKey;
-							outcomeStatus = 'absent';
-							outcomeDependencies = dependencies;
-							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-							emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
-						} else if (outcome.status === 'withheld' && keepAsLimited(nextKey, reason ?? '')) {
-							// First light stays; the design it lacked room for is not retried.
-						} else if (outcome.status === 'withheld') {
-							withheld++;
-							releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-withheld');
-							outcomeKey = nextKey;
-							outcomeStatus = 'withheld';
-							outcomeDependencies = dependencies;
-							lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
-							emit('withheld', nextKey, reason ?? 'ws6-allocation-withheld');
-						} else if (outcome.status === 'cancelled') {
-							markProvisionalFor(nextKey);
-							cancelled++;
-							emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
-							retryAfter = { serial, key: nextKey, resumes: since };
-							key = null;
-						} else if (outcome.status === 'superseded') {
-							markProvisionalFor(nextKey);
-							superseded++;
-							emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
-							retryAfter = { serial, key: nextKey, resumes: since };
-							key = null;
-						} else {
-							markProvisionalFor(nextKey);
-							stepDownDegradationInternal();
-							failed++;
-							emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
-							retryAfter = { serial, key: nextKey, resumes: since };
-							key = null;
-						}
+						settleRefusal(reply.outcome);
 						return;
 					}
 					let invalid: string | null;
@@ -1374,6 +1355,58 @@ export function createCausticController(options: {
 				},
 			);
 		};
+		/** Whether a refusal for `reason` leaves a base on screen, which stays a base. */
+		const holdsBase = (reason: string): boolean =>
+			current?.key === nextKey &&
+			current.partial === true &&
+			(CAPACITY_REFUSAL.test(reason) || REFINEMENT_FAULT.test(reason));
+		/** What follows from a planner that answered with no plan, for whatever is on screen. */
+		const settleRefusal = (outcome: Refusal): void => {
+			finishRunning(controller);
+			const reason = reasonOf(outcome);
+			lastStatus = outcome.status;
+			lastReason = reason;
+			if (outcome.status === 'absent') {
+				absent++;
+				releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-absent');
+				outcomeKey = nextKey;
+				outcomeStatus = 'absent';
+				outcomeDependencies = dependencies;
+				lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+				emit('absent', nextKey, reason ?? 'ws6-allocation-absent');
+			} else if (outcome.status === 'withheld' && holdsBase(reason ?? '')) {
+				keepBaseProvisional(reason ?? 'ws6-allocation-withheld');
+			} else if (outcome.status === 'withheld' && keepAsLimited(nextKey, reason ?? '')) {
+				// First light stays; the design it lacked room for is not retried.
+			} else if (outcome.status === 'withheld') {
+				withheld++;
+				releaseProvisionalFor(nextKey, reason ?? 'ws6-allocation-withheld');
+				outcomeKey = nextKey;
+				outcomeStatus = 'withheld';
+				outcomeDependencies = dependencies;
+				lastDependencyProof = bindCausticOutcomeDependencies(dependencies);
+				emit('withheld', nextKey, reason ?? 'ws6-allocation-withheld');
+			} else if (outcome.status === 'cancelled') {
+				markProvisionalFor(nextKey);
+				cancelled++;
+				emit('cancelled', nextKey, reason ?? 'ws6-allocation-cancelled');
+				retryAfter = { serial, key: nextKey, resumes: since };
+				key = null;
+			} else if (outcome.status === 'superseded') {
+				markProvisionalFor(nextKey);
+				superseded++;
+				emit('superseded', nextKey, reason ?? 'ws6-allocation-superseded');
+				retryAfter = { serial, key: nextKey, resumes: since };
+				key = null;
+			} else {
+				markProvisionalFor(nextKey);
+				stepDownDegradationInternal();
+				failed++;
+				emit('failed', nextKey, reason ?? 'ws6-allocation-failed');
+				retryAfter = { serial, key: nextKey, resumes: since };
+				key = null;
+			}
+		};
 		/**
 		 * The base is shown and nothing can follow it. It stays what it is, a base, which nothing reads
 		 * as settled; the update is asked again when something changes.
@@ -1382,7 +1415,8 @@ export function createCausticController(options: {
 			finishRunning(controller);
 			markProvisionalFor(nextKey);
 			withheld++;
-			lastStatus = 'published';
+			// A base that was refused its installation left nothing on screen.
+			lastStatus = current?.key === nextKey ? 'published' : 'withheld';
 			lastReason = `ws6-base-only:${why}`;
 			if (lastReport)
 				lastReport = {
@@ -1941,7 +1975,10 @@ export function createCausticController(options: {
 				// must not short-circuit recovery when that stop clears.
 				if (
 					proof.outcome === 'reusable' &&
-					!(current.provisional && current.key === nextKey && running === null)
+					!(
+						(current.partial || (current.provisional && current.key === nextKey)) &&
+						running === null
+					)
 				) {
 					key = nextKey;
 					const schedulingChanged =
