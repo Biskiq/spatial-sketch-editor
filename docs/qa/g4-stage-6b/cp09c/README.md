@@ -128,6 +128,25 @@ With the review fixes: G4 and optics tests 177 files, 1,577 passed; `test:arch` 
   planner's memory budget can differ because the base solve holds memory meanwhile is not checked.
 - Corrupted retained-evidence cases beyond the existing deterministic tests.
 
+## Editor comparison and evidence reuse
+
+Frozen candidate: `455a2dddc`. Arms: the accepted control (`ba41a2142`), the control with tracing
+ahead of the plan switched off, and the candidate. [`compare.sh`](./compare.sh) runs three rounds in
+Gallery and Hall with the arm order turning each round. Light after edits (`measure.mjs`) and a hand
+on the view (`responsive.mjs`) are separate runs, since input changes when light arrives.
+
+A record is reused only where sources, harness, host, GPU and configuration are the same, the tree is
+clean and no fault is set. No physical solution is cached: every run starts a new browser.
+
+| Final-campaign item | Covered by the comparison | Left to run |
+| --- | --- | --- |
+| Paired cold and edit timings, probes by ID and pass, terminal reports | Yes | None |
+| Input latency and presentation gaps | Yes | None |
+| Detached Preview base-first; Hall GPU peak | No | None: run on the same sources before the freeze |
+| Fault injection, including late plan, late base, broken relay and perturbed base | No | One run each |
+| Cancellation, 40 trials, and cancel while the base is shown | No | Both arms |
+| Device-loss sequence | No | Repeat on the frozen sources |
+
 ## Reproduce
 
 Run from the repository root, one GPU job at a time:
