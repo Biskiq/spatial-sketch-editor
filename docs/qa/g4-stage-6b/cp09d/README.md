@@ -28,6 +28,7 @@
 2. **Deterministic `traceAhead` drain on `extend()` refusal or release (`apps/editor/src/lib/render/optics/scene-host.ts`):**
    - `ws6-caustic-continuation.ts:extend()` intentionally overlaps GPU `traceAhead` of step 1 with CPU deferred scoring (`deferred.countSteps`). If `extend()` subsequently returned a non-cancellation refusal (`capacity-admission-refused` or `ws6-extension-evidence-lost`), `scene-host.ts` released the entry but only awaited `entryRef.continuation.drain()` when `token.stopped || context.signal.aborted`, allowing an abandoned `traceAhead` to outlive the refused milestone and overlap with the fallback transaction.
    - **Fix:** Await `entry.continuation.drain?.()` immediately after `releaseEntry` on `extend()` refusal and whenever `entryRef?.continuation.released` in `causticMilestoneProduct`'s `finally` block.
+   - **Regression coverage:** Added `apps/editor/tests/lib/render/g4/ws6-correct/base-extension-refusal-drain.test.ts` verifying that on `capacity-admission-refused` during `extend()`, in-flight `traceAhead` drains and releases its `job-scratch` leases (`{ gpu: 0, cpu: 0 }`) before the refusal returns and before the fallback sealed solve begins. Negative control verified: removing the two `drain()` awaits in `scene-host.ts` fails the test immediately at `expect(traceState.drained).toBe(true)`.
 3. **Comment hygiene (`apps/editor/src/lib/render/g4/ws6-plan-commitment.ts`):**
    - Updated the stale CP09B file header note (`"No production route uses this yet."`) to reflect active production use via `ws6-base-first.ts` and `ws6-caustic-continuation.ts`.
 
@@ -82,31 +83,37 @@
 
 ### Recomputed within-round paired results (`cp09c-runs.json`, 3 balanced rounds, 36 runs)
 
-All values in seconds; paired deltas are `CP09C − comparator` (negative = faster). Both matched paired medians and independent arm medians are shown to preserve their distinction.
+Programmatically recomputed from [`cp09c-runs.json`](../cp09c/cp09c-runs.json). All values in seconds; paired deltas are `CP09C − comparator` (negative = faster). Three distinct milestones are separated: **First draw** (`own[0].drawn`, first current light drawn), **Final-gen draw** (`own[-1].drawn`, first draw of the final generation), and **Settled** (`clocks.settled`; `own[-1].finalDrawn` matches within ≤0.16 s in all runs). Both matched paired medians and independent arm medians are shown to preserve their distinction.
 
 | World, step | Metric | Control med | No-ahead med | CP09C med | Paired `CP09C − Control` med [r1, r2, r3] | Paired `CP09C − No-ahead` med [r1, r2, r3] |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Gallery cold | First draw | 24.50 | 24.02 | 22.84 | **−2.03** [−2.03, −1.66, −2.57] | **−1.18** [−0.69, −1.18, −2.98] |
-| Gallery cold | Final draw | 29.44 | 29.89 | 29.42 | −0.02 [+0.07, −0.02, −1.16] | −0.46 [+0.84, −0.46, −2.13] |
+| Gallery cold | Final-gen draw | 26.84 | 27.12 | 26.73 | −0.11 [−0.05, −0.11, −1.25] | −0.39 [+0.70, −0.39, −2.25] |
 | Gallery cold | Settled | 29.44 | 29.88 | 29.29 | −0.15 [−0.07, −0.15, −1.16] | −0.59 [+0.70, −0.59, −2.14] |
 | Gallery edit | First draw | 16.96 | 17.16 | 15.08 | **−1.02** [−0.99, −1.87, −1.02] | **−0.88** [−0.80, −2.08, −0.88] |
+| Gallery edit | Final-gen draw | 19.42 | 20.29 | 19.12 | −0.30 [+0.02, −0.30, −0.42] | −0.50 [−0.41, −1.61, −0.50] |
 | Gallery edit | Settled | 22.07 | 22.93 | 21.80 | −0.28 [−0.02, −0.28, −0.40] | −0.44 [−0.44, −1.53, −0.44] |
 | Gallery supersede | First draw | 17.36 | 16.33 | 15.39 | **−1.97** [−1.88, −1.97, −6.74] | **−1.25** [−1.25, −0.94, −2.27] |
+| Gallery supersede | Final-gen draw | 20.24 | 19.57 | 19.84 | −0.76 [−0.76, −0.40, −5.50] | −0.61 [−0.61, +0.27, −1.17] |
 | Gallery supersede | Settled | 22.79 | 22.14 | 22.55 | −0.85 [−0.85, −0.23, −5.94] | −0.61 [−0.61, +0.41, −1.16] |
 | Hall cold | First draw | 41.43 | 40.51 | 40.83 | **−2.02** [−2.02, −2.12, +0.49] | **−0.98** [−0.98, −3.08, +1.42] |
-| Hall cold | Final draw | 49.98 | 50.31 | 53.83 | **+1.85** [+0.55, +1.85, +4.39] | +1.18 [+1.18, −0.22, +4.07] |
+| Hall cold | Final-gen draw | 46.24 | 46.62 | 49.96 | **+1.98** [+0.65, +1.98, +4.49] | +1.09 [+1.09, −0.13, +4.12] |
 | Hall cold | Settled | 49.98 | 50.31 | 53.83 | **+1.82** [+0.71, +1.82, +4.41] | +1.18 [+1.18, −0.22, +4.07] |
 | Hall edit | First draw | 28.35 | 26.00 | 26.32 | **−2.10** [−2.84, −1.46, −2.10] | **−1.06** [−1.06, −1.55, +0.32] |
+| Hall edit | Final-gen draw | 34.01 | 32.88 | 35.05 | +0.77 [−0.69, +0.77, +1.04] | +0.87 [+0.87, +0.81, +2.17] |
 | Hall edit | Settled | 37.71 | 36.70 | 39.27 | +1.00 [−0.67, +1.00, +1.57] | +0.76 [+0.69, +0.76, +2.57] |
 | Hall supersede | First draw | 29.05 | 28.05 | 25.07 | **−2.91** [−2.91, −0.92, −4.74] | **−1.37** [−1.37, +0.09, −4.95] |
+| Hall supersede | Final-gen draw | 35.39 | 34.73 | 33.94 | −0.06 [−0.06, +2.20, −1.91] | +1.32 [+1.32, +2.86, −2.70] |
 | Hall supersede | Settled | 39.37 | 38.52 | 37.56 | −0.09 [−0.09, +2.20, −2.00] | +0.81 [+0.81, +3.04, −3.04] |
 
-### Diagnosis of the Hall cold settle regression (from existing `cp09c-runs.json` marks)
+### Diagnosis of the Hall cold final-gen and settle regression (from existing `cp09c-runs.json` marks)
 
-The Hall cold settle regression (**+1.82 s paired median** `[+0.71, +1.82, +4.41]`, versus **+3.85 s difference of independent medians** `53.83 vs 49.98 s`) is fully explained by two displaced-work mechanisms visible in the per-round marks:
+The Hall cold final-generation draw (**+1.98 s paired median** `[+0.65, +1.98, +4.49]`, independent medians `46.24 → 49.96 s`) and settled draw (**+1.82 s paired median** `[+0.71, +1.82, +4.41]`, independent medians `49.98 → 53.83 s`) show two supported contributors in the per-round marks:
 
-1. **Displaced step-1 `traceAhead` (~+1.2 s):** In the control, the full plan is known before step 0 reconstructs, so step 1 traces ahead on the GPU during step 0 reconstruction (`step-arrived → gathered` for step 1 is only `1.0–1.3 s`). In `noahead` and CP09C, step 1 cannot trace ahead during base reconstruction (`base_inst → ext_inst` rises from `5.65–6.32 s` in control to `6.89–7.39 s` in `noahead`).
-2. **Deferred scoring + post-base dispatch gap (+1.3–2.3 s):** In CP09C, `extend()` runs CPU deferred scoring (`1.29–2.27 s`) while step 1 traces (`base_inst → ext_inst` is `8.05–9.08 s`, i.e., `+2.4–3.1 s` over control). In Rounds 2 and 3, the page's base installation and initial G3 draw (`base_inst → base_drawn` ~1.9 s) also delayed `step-arrived` by `2.23–2.32 s` after `plan-done` (vs `51 ms` in Round 1), adding to the settle tail. Subtracting the `~2.0 s` earlier base delivery in Rounds 1–2 from the `+2.4–3.1 s` longer `base → ext` interval reproduces the observed paired settle delta.
+1. **Displaced step-1 `traceAhead`:** In the control, the full plan is available before step 0 reconstructs, so step 1 traces ahead on the GPU during step 0 reconstruction (`step-arrived → gathered` for step 1 is `1.0–1.3 s`, `base_inst → ext_inst` is `5.65–6.32 s`). In `noahead` and CP09C, step 1 cannot trace ahead during base reconstruction (`base_inst → ext_inst` rises to `6.89–7.39 s` in `noahead`).
+2. **Deferred scoring and post-base dispatch gap:** In CP09C, `extend()` runs CPU deferred scoring (`1.29–2.27 s`) alongside step-1 tracing (`base_inst → ext_inst` is `8.05–9.08 s`). In Rounds 2 and 3, `step-arrived` also trailed `plan-done` by `2.23–2.32 s` (vs `51 ms` in Round 1), coinciding with page-side base installation and initial draw (`base_inst → base_drawn` ~1.9 s).
+
+**Uncertainty preserved:** Because GPU tracing, CPU deferred scoring, and main-thread presentation/draw work overlap asynchronously across only three rounds (with round-to-round spread `+0.65` to `+4.49 s`), these marks identify supported contributors rather than an exact additive decomposition.
 
 ### Responsiveness, resource cost, and architectural value
 
@@ -126,8 +133,9 @@ The Hall cold settle regression (**+1.82 s paired median** `[+0.71, +1.82, +4.41
   - **Equivalence justification:** CP09D modifies only two error/refusal-path guards in `scene-host.ts` (`heldBefore` initialization in `catch`, and `drain()` on `extend()` refusal/release) plus a comment in `ws6-plan-commitment.ts`. None alters normal-path sampling, physics, scheduling, memory peaks, or draw timing.
 - **Newly collected in CP09D:**
   - Pre-install error regression test in `continuation-delivery.test.ts` (35/35 pass).
-  - Focused CP09 deterministic suite: 8 files, 137/137 passed.
-  - Complete affected render suites (`tests/lib/render/{g4,optics,gpu-photons,gpu-view}`): **209 files, 1,787 / 1,787 passed**.
+  - Extension-refusal drain regression test in `base-extension-refusal-drain.test.ts` (1/1 pass; negative control confirmed: removing the `drain()` awaits fails immediately on `expect(traceState.drained).toBe(true)`).
+  - Focused CP09 deterministic suite: 9 files, 138/138 passed.
+  - Complete affected render suites (`tests/lib/render/{g4,optics,gpu-photons,gpu-view}`): **210 files, 1,788 / 1,788 passed** (209/1,787 at `319c51e01` + `base-extension-refusal-drain.test.ts`).
   - Static, architecture, type, docs, and build gates: `test:arch` (**12 files, 298 / 298**), `svelte-check` (**0 errors**, 17 existing warnings), `biome lint` (**0 errors**), `check:docs` (**pass**), `npm run build` (**pass**).
 - **Rejected observations (preserved as historical failed controls):**
   - CP09A early speedup projections and scratch runs (bypassed publication transaction and hid `missing-sampled-strata` / `field-noise-missed` limits).
@@ -169,25 +177,39 @@ The Hall cold settle regression (**+1.82 s paired median** `[+0.71, +1.82, +4.41
 
 ---
 
-## 7. PR #651 landing boundary and mergeability assessment
+## 7. PR #651 landing boundary, actual default-path behaviour and mergeability assessment
 
 PR #651 completes the architectural scope of **CP06, CP08, and CP09**.
 
-- **Default-path isolation & disabled-state overhead:**
-  - `execution-mode.ts` and `world-skylight.svelte.ts` G4 activation gates are **unchanged** from `main` (`dc228d383`). PR #651 does not activate any new G4 default.
-  - Non-G4 / shared rendering touches are limited to `frame-pacing.ts` (CP06 frame pacer) and `renderer-generation.ts`; visitor bundle isolation is verified by `npm run test:arch` (298/298, including `visitor.arch.test.ts`).
-- **Remaining transitional implementations:**
-  - `firstLightJob` remains only for `incumbent` and non-`tileHelpers` CPU paths (bypassed immediately by `design-ready` on resident GPU).
-  - `scoredOfBlock` remains as a tested CPU deferred-scoring helper.
-  - No secondary renderer, no speculative CP10 abstractions, and no new dependencies were introduced.
-- **Integration with current `main`:**
-  - `feat/g4-responsive-resident-progressive` is 8 commits behind `origin/main` (`f00c22957`: PRs #652, #653, #654). Read-only `git merge-tree HEAD origin/main` confirms a **clean, conflict-free merge**.
-- **Evidence applicability:**
-  - CP06/CP08 (`ed3a5f09e`), CP09B (`e281cbb67`), and CP09C (`f0cb86360`) evidence remains applicable to the consolidated CP09D tree because CP09D changes only error/refusal-path guards and documentation.
-- **Rollback:**
-  - Reverting PR #651 cleanly restores `dc228d383` with no schema, persisted-format, or external contract migration. Within G4, `ws6-base-first` can also be bypassed back to the sealed route by omitting the optional `base` requester in `caustic-controller.ts` without touching storage or downstream consumers.
+### Actual execution trace (editor Stage & visitor `/p/[publicationId]` vs `main` at `dc228d383`)
+
+Tracing real runtime execution on both entry points establishes that **PR #651 is NOT dormant off-path code**:
+
+- **Ordinary editor Stage** (`WorldReflectionScope` → `world-reflection-context.svelte.ts` → `world-skylight.svelte.ts` → `caustic-controller.ts`, plus `CanvasHost.svelte` → `renderer-generation.ts`):
+  - On `main` (`dc228d383`), `resolveG4ExecutionMode()` (`execution-mode.ts:10`) **already defaults to `'resident-integrated'`**, and `world-reflection-context.svelte.ts:206` sets `causticQualificationEnabled = true` (with production `!import.meta.env.DEV` omitting `telemetry` so `causticGate` defaults to `true`).
+  - PR #651 actively changes that live default path: `renderer-generation.ts:128,188` wraps `renderer.setAnimationLoop` with `createFramePacer` (`frame-pacing.ts`), `scene-host.ts` and `gpu-photons/*`/`gpu-view/*`/`diffuse/*` run the CP08 resident GPU path, and `caustic-controller.ts:1274` unconditionally passes `{ ids, deliver }` to `causticAllocate`, activating CP09 base-first tracing and extension on every WebGPU World solve.
+- **Public visitor route** (`/p/[publicationId]/+page.svelte` → `VisitorPreviewSurface.svelte`):
+  - Imports `CanvasHost.svelte` (which instantiates `createRendererGeneration` → `createFramePacer` on the shared animation loop) and `WorldReflectionScope.svelte` (which shares the same `world-reflection-context.svelte.ts` → `world-skylight.svelte.ts` → `caustic-controller.ts` runtime-safe pipeline as on `main`).
+
+### Classification of PR #651 changes
+
+| Category | Changes |
+| --- | --- |
+| **Independently justified production corrections** | Skyless (`studio-no-d1`) resident light retrieval (`ws6-caustic-continuation.ts`, `resident-light.ts`); token-scoped `job-scratch` ownership, `hostGone: true` readback CPU release, `stopped()` checkpoints & abort `drain()` (`capacity.ts`, `scene-host.ts`, `resident-light.ts`); `wasLeft(device)` device-loss budget-halving fix (`device.ts`, `pilot-sums.ts`, `record-runner.ts`, `resident-display.ts`, `resident-photons.ts`, `shared-tables.ts`, `tile-gpu.ts`); CP09B shared-charge identity & idempotent session-end (`shared-charge.ts`, `resident-photons.ts`); CP09C provisional continuation release on stopped allocate (`f0cb86360`); CP09D `heldBefore` + `extend()` refusal `drain()` (`319c51e01`). |
+| **Active changes to existing default behaviour** | **CP06:** `createFramePacer` (`frame-pacing.ts`) installed in `renderer-generation.ts` on both editor Stage and visitor `CanvasHost` loops (WebGPU-only pacing, `AHEAD = 2`; trade-off: Gallery orbit input p50 `160–198 → 72–78 ms` vs one-off `367 ms` Gallery cold material-rebuild block). **CP08:** resident GPU computation, shared capacity, and relay recovery on the already-active `resident-integrated` default. **CP09:** `caustic-controller.ts:1274` unconditionally passes the `base` requester to `causticAllocate`, activating base-first publication and extension on WebGPU. |
+| **Dormant progressive integration work** | Staged reflected gather (`gather-populations.ts` with `staged: true`; production passes `gather: null` in `ws6-base-first.ts` and runs full gather in the base). `scoredOfBlock` (`ws6-deferred-scoring.ts`; tested CPU-block helper with no production caller). |
+| **Shared init, memory, or bundle cost when G4 is disabled** | `renderer-generation.ts` allocates one `FramePacer` closure (~100 B, zero GPU buffers; pass-through when `webgpuDevice(renderer)` is `null` on WebGL2). When `causticGate()` is `false` (DEV toggle) or on non-WebGPU backends (`webgpu-required`), `causticController.read()` returns `null` / withholds without scheduling a caustic solve (`causticController` construction itself is unchanged from `main`). Visitor bundle adds `frame-pacing.ts` (84 lines) via `CanvasHost` → `renderer-generation.ts`; visitor isolation passes `npm run test:arch` (298/298, including `visitor.arch.test.ts`). |
+
+### Compliance with `g4-roadmap.md` landing and rollback rules
+
+- **Exact conflict with off-path dormancy rule (`g4-roadmap.md` line 110):** The roadmap permits merging small off-path increments only when dormant isolation is proved, and otherwise requires holding the smallest coupled stack for integrated review and deciding activation explicitly with owner approval. Because `main` (`dc228d383`) already defaults to `resident-integrated` with `causticController` active on both editor Stage and `VisitorPreviewSurface`, PR #651 **cannot claim dormant off-path isolation**: merging it directly activates CP06 frame pacing, CP08 resident GPU changes, and CP09 base-first delivery on the default path.
+- **Smallest viable landing alternatives (for explicit owner decision):**
+  1. **(Recommended — coupled active landing):** Authorize landing PR #651 as the smallest coupled CP06+CP08+CP09 stack onto `main` after independent CP09D review and `merge gate`, accepting the active default-path changes (which are backed by CP06/CP08/CP09C mounted evidence on both Stage and Preview).
+  2. **(If owner requires CP09 base-first to stay dormant until C3):** Omit the optional `{ ids, deliver }` base requester in `caustic-controller.ts:1274` unless enabled by an internal test selector (1-line change; CP09 falls back to the sealed route while keeping all CP09 code tested). Note that CP06 (`frame-pacing.ts`) and CP08 (`scene-host.ts` / `gpu-photons/*`) remain active on the coupled default path unless separately reverted.
+- **Integration with current `main`:** `feat/g4-responsive-resident-progressive` is 8 commits behind `origin/main` (`f00c22957`: PRs #652, #653, #654). Read-only `git merge-tree HEAD origin/main` confirms a **clean, conflict-free merge**.
+- **Rollback:** Reverting PR #651 cleanly restores `dc228d383` with zero schema, persisted-format, or external contract migration. CP09 base-first alone can be rolled back to the sealed route by omitting the `base` argument in `caustic-controller.ts:1274`.
 - **Merge blockers vs inherited/transferred obligations:**
-  - **Genuine merge blockers:** None identified beyond completing independent CP09D acceptance review, marking PR #651 ready for review, and passing the `merge gate` CI check on the final head.
+  - **Landing gate / owner decision required:** Explicit owner authorization to land active default-path CP06+CP08+CP09 behaviour (or choice of alternative 2 for CP09 dormancy), completion of independent CP09D review, and passing `merge gate` on the ready PR.
   - **Inherited / transferred obligations (not PR #651 merge blockers):** GPU trace/readback cancellation `>50 ms` (CP11 / WS7), C24 continuous interaction (deferred), CP17 returned-light deficit, Hall orbit/edit frame gaps, worker watchdog breaches, Gallery 367 ms material rebuild, Layout ~110 ms edit prep, long unread cancel messages, and Hall 1 GiB fixed-device fit.
 
 ---
