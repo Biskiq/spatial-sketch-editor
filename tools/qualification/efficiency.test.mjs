@@ -2547,3 +2547,78 @@ test('hardening regressions: malformed checkpoint envelopes, unknown declaration
 	assert.equal(probRep2.payload.mechanismExercise.status, 'exercised');
 	assert.equal(probRep2.payload.mechanismExercise.exploratoryAction, 'proceed');
 });
+
+test('preflight CLI rejects unknown, duplicate, and malformed flags with exit code 2 while preserving manifest-only mode', () => {
+	const cliPath = join(WORKSPACE, 'tools/qualification/preflight.mjs');
+	const mPath = join(repo, 'cli-args-manifest.json');
+	const mPath2 = join(repo, 'cli-args-manifest-2.json');
+	const oZeroPath = join(repo, 'cli-args-zero-hits.json');
+	const oHitPath = join(repo, 'cli-args-hit.json');
+
+	const manifest = {
+		...BASE_EXPERIMENT_MANIFEST,
+		id: 'cli-args-check',
+		mechanismChecks: [{ id: 'hits-check', observation: 'hits', minCount: 1 }],
+	};
+	writeFileSync(mPath, JSON.stringify(manifest));
+	writeFileSync(mPath2, JSON.stringify(manifest));
+	writeFileSync(oZeroPath, JSON.stringify({ hits: 0 }));
+	writeFileSync(oHitPath, JSON.stringify({ hits: 1 }));
+
+	const invokeCli = (args) => {
+		try {
+			const stdout = execFileSync(process.execPath, [cliPath, ...args], {
+				encoding: 'utf8',
+				stdio: ['pipe', 'pipe', 'pipe'],
+			});
+			return { exitCode: 0, stdout, stderr: '' };
+		} catch (err) {
+			return { exitCode: err.status, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+		}
+	};
+
+	// Legitimate manifest-only validation continues to exit 0
+	const manifestOnly = invokeCli([`--manifest=${mPath}`]);
+	assert.equal(manifestOnly.exitCode, 0);
+	assert.match(manifestOnly.stdout, /VALID/);
+
+	const manifestOnlyJson = invokeCli([`--manifest=${mPath}`, '--json']);
+	assert.equal(manifestOnlyJson.exitCode, 0);
+	assert.equal(JSON.parse(manifestOnlyJson.stdout).valid, true);
+
+	// Correct --observations with zero hits exits 1
+	const zeroHits = invokeCli([`--manifest=${mPath}`, `--observations=${oZeroPath}`]);
+	assert.equal(zeroHits.exitCode, 1);
+	assert.match(zeroHits.stdout, /UNEXERCISED/);
+
+	// Reproduced typo --observation= (singular) MUST exit 2 rather than silently exiting 0
+	const typoObs = invokeCli([`--manifest=${mPath}`, `--observation=${oZeroPath}`]);
+	assert.equal(typoObs.exitCode, 2);
+	assert.match(typoObs.stderr, /unknown flag "--observation"/);
+	assert.match(typoObs.stderr, /usage:/);
+
+	// Unknown, duplicate conflicting, and malformed argument forms all exit 2
+	const invalidInvocations = [
+		['missing-manifest', []],
+		['unknown-flag', [`--manifest=${mPath}`, '--unknown=1']],
+		['duplicate-manifest', [`--manifest=${mPath}`, `--manifest=${mPath2}`]],
+		[
+			'duplicate-observations',
+			[`--manifest=${mPath}`, `--observations=${oZeroPath}`, `--observations=${oHitPath}`],
+		],
+		['duplicate-json', [`--manifest=${mPath}`, '--json', '--json']],
+		['empty-manifest', ['--manifest=']],
+		['bare-manifest', ['--manifest', mPath]],
+		['empty-observations', [`--manifest=${mPath}`, '--observations=']],
+		['bare-observations', [`--manifest=${mPath}`, '--observations']],
+		['json-with-value', [`--manifest=${mPath}`, '--json=false']],
+		['stray-positional', [`--manifest=${mPath}`, oZeroPath]],
+		['short-flag', [`--manifest=${mPath}`, '-j']],
+		['bare-double-dash', [`--manifest=${mPath}`, '--']],
+	];
+	for (const [label, args] of invalidInvocations) {
+		const res = invokeCli(args);
+		assert.equal(res.exitCode, 2, `expected exit code 2 for ${label} (got ${res.exitCode})`);
+		assert.match(res.stderr, /usage:/, `expected usage line on stderr for ${label}`);
+	}
+});

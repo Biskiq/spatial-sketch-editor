@@ -874,25 +874,62 @@ function loadJsonOrGzipFile(filePath) {
 	return JSON.parse(readFileSync(full, 'utf8'));
 }
 
+const PREFLIGHT_CLI_USAGE =
+	'usage: preflight.mjs --manifest=<path.json> [--observations=<path.json|path.json.gz>] [--json]';
+
+function parsePreflightCliArgs(argv) {
+	const flags = { manifest: undefined, observations: undefined, json: false };
+	const seen = new Set();
+	for (const arg of argv) {
+		if (!arg.startsWith('--') || arg === '--') {
+			return { ok: false, error: `unexpected argument "${arg}"` };
+		}
+		const eq = arg.indexOf('=');
+		const key = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+		const hasValue = eq !== -1;
+		const value = hasValue ? arg.slice(eq + 1) : null;
+
+		if (key === 'manifest' || key === 'observations') {
+			if (seen.has(key)) {
+				return { ok: false, error: `duplicate flag "--${key}"` };
+			}
+			if (!hasValue || value.trim().length === 0) {
+				return {
+					ok: false,
+					error: `flag "--${key}" requires a non-empty value (--${key}=<path>)`,
+				};
+			}
+			seen.add(key);
+			flags[key] = value;
+			continue;
+		}
+		if (key === 'json') {
+			if (seen.has('json')) {
+				return { ok: false, error: 'duplicate flag "--json"' };
+			}
+			if (hasValue) {
+				return { ok: false, error: 'flag "--json" does not take a value' };
+			}
+			seen.add('json');
+			flags.json = true;
+			continue;
+		}
+		return { ok: false, error: `unknown flag "--${key}"` };
+	}
+	if (flags.manifest === undefined) {
+		return { ok: false, error: 'missing required flag "--manifest=<path.json>"' };
+	}
+	return { ok: true, flags };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const flags = Object.fromEntries(
-		process.argv
-			.slice(2)
-			.filter((a) => a.startsWith('--'))
-			.map((a) => {
-				const [k, ...v] = a.slice(2).split('=');
-				return [k, v.length ? v.join('=') : true];
-			}),
-	);
-	if (
-		typeof flags.manifest !== 'string' ||
-		(flags.observations !== undefined && typeof flags.observations !== 'string')
-	) {
-		console.error(
-			'usage: preflight.mjs --manifest=<path.json> [--observations=<path.json|path.json.gz>] [--json]',
-		);
+	const parsed = parsePreflightCliArgs(process.argv.slice(2));
+	if (!parsed.ok) {
+		console.error(`error: ${parsed.error}`);
+		console.error(PREFLIGHT_CLI_USAGE);
 		process.exit(2);
 	}
+	const { flags } = parsed;
 	const manifest = JSON.parse(readFileSync(resolve(flags.manifest), 'utf8'));
 	const result = validateExperimentManifest(manifest);
 
